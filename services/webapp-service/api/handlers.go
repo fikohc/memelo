@@ -206,7 +206,7 @@ func (h *Handlers) UpdateMemeMedia(c echo.Context) error {
 		params.ThumbnailS3Path = &s3path
 	}
 
-	result, err := h.proxy.UpdateMeme(c.Request().Context(), h.accountId, id, params)
+	result, err := h.upload.UpdateMediaByS3Path(c.Request().Context(), h.accountId, id, params)
 	if err != nil {
 		h.log.Error("update meme media failed", "error", err)
 		return echo.NewHTTPError(http.StatusBadGateway, "upstream update failed")
