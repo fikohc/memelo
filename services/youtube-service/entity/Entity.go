@@ -1,10 +1,10 @@
 package entity
 
 import (
-	"sync"
 	"time"
 
 	"github.com/fikohc/memelo/common/temp"
+	"github.com/google/uuid"
 )
 
 type DownloadRequest struct {
@@ -18,21 +18,31 @@ type VideoDownloadResult struct {
 	S3Data   temp.S3BackedData
 }
 
-type JobState int32
+type JobStatus string
 
 const (
-	JobStatePending JobState = 1
-	JobStateRunning JobState = 2
-	JobStateDone    JobState = 3
-	JobStateFailed  JobState = 4
+	// JobStatusCreated is a job not finished yet; it is running while its lease is live.
+	JobStatusCreated   JobStatus = "created"
+	JobStatusCompleted JobStatus = "completed"
+	JobStatusFailed    JobStatus = "failed"
+	// JobStatusCleaned is an expired job whose S3 objects were deleted.
+	JobStatusCleaned JobStatus = "cleaned"
 )
 
 type DownloadJob struct {
-	JobId        string
-	State        JobState
-	Result       *VideoDownloadResult
-	Error        error
-	CreatedAt    time.Time
-	EffectiveTTL time.Duration // negative means never expire
-	Mu           sync.RWMutex
+	Id        uuid.UUID `gorm:"type:uuid;primaryKey"`
+	Url       string    `gorm:"not null"`
+	Status    JobStatus `gorm:"not null"`
+	StartDate time.Time
+	// TtlSeconds < 0 means the job never expires.
+	TtlSeconds int64
+	// S3Ids are the temp-bucket paths of the downloaded objects.
+	S3Ids    []string `gorm:"serializer:json"`
+	MimeType string
+	Error    string
+	// LockedBy and LockedUntil are the lease of the pod processing the job.
+	LockedBy    *string
+	LockedUntil *time.Time
 }
+
+func (DownloadJob) TableName() string { return "download_job" }

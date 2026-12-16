@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -13,85 +15,212 @@ import (
 	"github.com/fikohc/memelo/common/temp"
 	"github.com/fikohc/memelo/youtube-service/conf"
 	"github.com/fikohc/memelo/youtube-service/entity"
+	ytstorage "github.com/fikohc/memelo/youtube-service/storage"
 	"github.com/google/uuid"
 )
 
+var ErrJobNotFound = ytstorage.ErrJobNotFound
+
+// Causes of a cancelled job context, besides service shutdown.
+var (
+	errJobTimeout = errors.New("job timed out")
+	errLeaseLost  = errors.New("job lease lost")
+)
+
+// cleanupBatchSize caps how many expired jobs one CleanExpiredJobs call cleans.
+const cleanupBatchSize = 100
+
+// finishTimeout bounds the DB writes that record a job result; they run even
+// when the job context was cancelled, so a finished download is not lost.
+const finishTimeout = 10 * time.Second
+
 type VideoJobService interface {
-	RunSync(ctx context.Context, req entity.DownloadRequest) (*entity.VideoDownloadResult, error)
-	CreateJob(ctx context.Context, req entity.DownloadRequest) (string, error)
-	GetJob(ctx context.Context, jobId string) (*entity.DownloadJob, error)
+	CreateJob(ctx context.Context, req entity.DownloadRequest) (uuid.UUID, error)
+	GetJob(ctx context.Context, jobId uuid.UUID) (*entity.DownloadJob, error)
+	// ResumeJobs claims up to limit unfinished jobs with a free lease and runs them.
+	ResumeJobs(ctx context.Context, limit int) (int, error)
+	// CleanExpiredJobs deletes the S3 objects of jobs past their TTL and marks them cleaned.
+	CleanExpiredJobs(ctx context.Context) (int, error)
+	// Shutdown stops the running jobs and releases their leases, so other pods take them over.
+	Shutdown(ctx context.Context) error
 }
 
 type videoJobServiceImpl struct {
 	downloader     YouTubeDownloader[temp.S3BackedData]
 	tmpDataService commonservice.TmpDataService
-	semaphore      chan struct{}
-	jobs           sync.Map
+	s3             ytstorage.TmpDataServiceS3OperationsAdapter
+	jobStorage     ytstorage.DownloadJobStorage
+	owner          string
 	jobTTL         time.Duration
-	log            *slog.Logger
+	lease          time.Duration
+	// jobTimeout bounds one run of a job; the heartbeat would otherwise keep a
+	// hung download leased forever.
+	jobTimeout time.Duration
+	// runCtx is cancelled on Shutdown to stop the running downloads.
+	runCtx    context.Context
+	cancelRun context.CancelFunc
+	running   sync.WaitGroup
+	log       *slog.Logger
 }
 
-func (s *videoJobServiceImpl) RunSync(ctx context.Context, req entity.DownloadRequest) (*entity.VideoDownloadResult, error) {
-	s.semaphore <- struct{}{}
-	defer func() { <-s.semaphore }()
-	store, err := s.downloadAndStore(ctx, req)
+func (s *videoJobServiceImpl) CreateJob(ctx context.Context, req entity.DownloadRequest) (uuid.UUID, error) {
+	ttlSeconds := resolveTtlSeconds(req.RetentionSeconds, s.jobTTL)
+	job, err := s.jobStorage.CreateLeased(ctx, req.YoutubeURL, ttlSeconds, s.owner, s.lease)
 	if err != nil {
-		return nil, fmt.Errorf("downloadAndStore: %w", err)
+		return uuid.Nil, fmt.Errorf("create job: %w", err)
 	}
 
-	ttl := resolveEffectiveTTL(req.RetentionSeconds, s.jobTTL)
-	if ttl >= 0 {
-		go func() {
-			time.Sleep(ttl)
-			s.log.Info("Cleaning up sync s3 object", "s3Path", store.S3Path)
-			helper.QuietClose(store.S3Data, s.log)
-		}()
-	}
-
-	return store, nil
+	s.startJob(job)
+	return job.Id, nil
 }
 
-func (s *videoJobServiceImpl) CreateJob(_ context.Context, req entity.DownloadRequest) (string, error) {
-	jobId := uuid.NewString()
-	job := &entity.DownloadJob{
-		JobId:        jobId,
-		State:        entity.JobStatePending,
-		CreatedAt:    time.Now(),
-		EffectiveTTL: resolveEffectiveTTL(req.RetentionSeconds, s.jobTTL),
+func (s *videoJobServiceImpl) GetJob(ctx context.Context, jobId uuid.UUID) (*entity.DownloadJob, error) {
+	return s.jobStorage.Get(ctx, jobId)
+}
+
+func (s *videoJobServiceImpl) ResumeJobs(ctx context.Context, limit int) (int, error) {
+	jobs, err := s.jobStorage.ClaimCreated(ctx, s.owner, s.lease, limit)
+	if err != nil {
+		return 0, fmt.Errorf("claim created jobs: %w", err)
 	}
-	s.jobs.Store(jobId, job)
 
-	go func() {
-		s.semaphore <- struct{}{}
-		defer func() { <-s.semaphore }()
+	for i := range jobs {
+		s.log.Info("Resuming job", "jobId", jobs[i].Id, "startDate", jobs[i].StartDate)
+		s.startJob(&jobs[i])
+	}
+	return len(jobs), nil
+}
 
-		job.Mu.Lock()
-		job.State = entity.JobStateRunning
-		job.Mu.Unlock()
+func (s *videoJobServiceImpl) CleanExpiredJobs(ctx context.Context) (int, error) {
+	jobs, err := s.jobStorage.ClaimExpired(ctx, s.owner, s.lease, cleanupBatchSize)
+	if err != nil {
+		return 0, fmt.Errorf("claim expired jobs: %w", err)
+	}
 
-		result, err := s.downloadAndStore(context.Background(), req)
-
-		job.Mu.Lock()
-		if err != nil {
-			job.State = entity.JobStateFailed
-			job.Error = err
-			s.log.Error("async job failed", "jobId", jobId, "error", err)
-		} else {
-			job.State = entity.JobStateDone
-			job.Result = result
+	cleaned := 0
+	for _, job := range jobs {
+		if err := s.deleteObjects(ctx, job.S3Ids); err != nil {
+			// The lease lapses and a later run retries the job.
+			s.log.Error("Clean expired job failed", "jobId", job.Id, "error", err)
+			continue
 		}
-		job.Mu.Unlock()
-	}()
 
-	return jobId, nil
+		ok, err := s.jobStorage.MarkCleaned(ctx, job.Id, s.owner)
+		if err != nil {
+			s.log.Error("Mark job cleaned failed", "jobId", job.Id, "error", err)
+			continue
+		}
+		if ok {
+			cleaned++
+			s.log.Info("Cleaned up expired job", "jobId", job.Id, "s3Ids", job.S3Ids)
+		}
+	}
+	return cleaned, nil
 }
 
-func (s *videoJobServiceImpl) GetJob(_ context.Context, jobId string) (*entity.DownloadJob, error) {
-	val, ok := s.jobs.Load(jobId)
-	if !ok {
-		return nil, fmt.Errorf("job %q not found", jobId)
+func (s *videoJobServiceImpl) Shutdown(ctx context.Context) error {
+	s.cancelRun()
+
+	done := make(chan struct{})
+	go func() {
+		s.running.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		s.log.Warn("Running jobs did not stop before shutdown timeout")
 	}
-	return val.(*entity.DownloadJob), nil
+
+	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancel()
+	if err := s.jobStorage.ReleaseOwned(releaseCtx, s.owner); err != nil {
+		return fmt.Errorf("release job leases: %w", err)
+	}
+	return nil
+}
+
+func (s *videoJobServiceImpl) startJob(job *entity.DownloadJob) {
+	s.running.Add(1)
+	go func() {
+		defer s.running.Done()
+		s.runJob(job)
+	}()
+}
+
+// runJob downloads the video of a job this pod holds the lease of and records
+// the result. If the pod shuts down or loses the lease, the job is left
+// unfinished for the next lease holder; if it times out, it fails.
+func (s *videoJobServiceImpl) runJob(job *entity.DownloadJob) {
+	log := s.log.With("jobId", job.Id)
+	leaseCtx, cancelLease := context.WithCancelCause(s.runCtx)
+	defer cancelLease(nil)
+	ctx, cancel := context.WithTimeoutCause(leaseCtx, s.jobTimeout, errJobTimeout)
+	defer cancel()
+	go s.heartbeat(ctx, cancelLease, job.Id)
+
+	result, err := s.downloadAndStore(ctx, entity.DownloadRequest{YoutubeURL: job.Url})
+
+	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer finishCancel()
+
+	if err != nil {
+		if errors.Is(context.Cause(ctx), errJobTimeout) {
+			err = fmt.Errorf("%w after %s", errJobTimeout, s.jobTimeout)
+		} else if ctx.Err() != nil {
+			log.Warn("Job interrupted, leaving it to the next lease holder", "cause", context.Cause(ctx), "error", err)
+			return
+		}
+		log.Error("Job failed", "error", err)
+		if _, err := s.jobStorage.Fail(finishCtx, job.Id, s.owner, err.Error()); err != nil {
+			log.Error("Record job failure failed", "error", err)
+		}
+		return
+	}
+
+	ok, err := s.jobStorage.Complete(finishCtx, job.Id, s.owner, []string{result.S3Path}, result.MimeType)
+	if err != nil || !ok {
+		// The job was not recorded as ours, so nothing will ever clean this upload.
+		log.Warn("Job result not recorded, deleting upload", "ok", ok, "error", err)
+		helper.QuietClose(result.S3Data, s.log)
+		return
+	}
+	// The upload is not closed: it must outlive the job and is deleted after the TTL.
+	log.Info("Job completed", "s3Path", result.S3Path)
+}
+
+// heartbeat renews the job lease until ctx ends, and cancels the job if the
+// lease was lost to another pod.
+func (s *videoJobServiceImpl) heartbeat(ctx context.Context, cancel context.CancelCauseFunc, jobId uuid.UUID) {
+	ticker := time.NewTicker(s.lease / 3)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			ok, err := s.jobStorage.ExtendLease(ctx, jobId, s.owner, s.lease)
+			if err != nil {
+				// Retry on the next tick; the lease is still valid for a while.
+				s.log.Warn("Extend job lease failed", "jobId", jobId, "error", err)
+				continue
+			}
+			if !ok {
+				s.log.Warn("Job lease lost, stopping job", "jobId", jobId)
+				cancel(errLeaseLost)
+				return
+			}
+		}
+	}
+}
+
+func (s *videoJobServiceImpl) deleteObjects(ctx context.Context, s3Ids []string) error {
+	for _, s3Id := range s3Ids {
+		if err := s.s3.Delete(ctx, s3Id); err != nil {
+			return fmt.Errorf("delete s3 object %s: %w", s3Id, err)
+		}
+	}
+	return nil
 }
 
 // downloadAndStore downloads the video, uploads to temp S3, and returns the result.
@@ -122,64 +251,50 @@ func (s *videoJobServiceImpl) downloadAndStore(ctx context.Context, req entity.D
 	}, nil
 }
 
-func (s *videoJobServiceImpl) startTTLCleaner() {
-	go func() {
-		ticker := time.NewTicker(s.jobTTL / 2)
-		defer ticker.Stop()
-		for range ticker.C {
-			now := time.Now()
-			s.jobs.Range(func(key, value any) bool {
-				job := value.(*entity.DownloadJob)
-				job.Mu.RLock()
-				ttl := job.EffectiveTTL
-				elapsed := now.Sub(job.CreatedAt)
-				job.Mu.RUnlock()
-				if ttl < 0 || elapsed <= ttl {
-					return true
-				}
-				job.Mu.Lock()
-				s3Path := ""
-				if job.Result != nil {
-					s3Path = job.Result.S3Path
-					if job.Result.S3Data != nil {
-						helper.QuietClose(job.Result.S3Data, s.log)
-						job.Result.S3Data = nil
-					}
-				}
-				job.Mu.Unlock()
-				s.log.Info("Cleaned up expired job", "jobId", job.JobId, "s3Path", s3Path)
-				s.jobs.Delete(key)
-				return true
-			})
-		}
-	}()
-}
-
-// resolveEffectiveTTL maps the per-request retention_seconds value to a duration.
+// resolveTtlSeconds maps the per-request retention_seconds value to the job TTL in seconds.
 // < 0 → never expire (returns -1); > 0 → that many seconds; = 0 → defaultTTL.
-func resolveEffectiveTTL(retentionSeconds int32, defaultTTL time.Duration) time.Duration {
+func resolveTtlSeconds(retentionSeconds int32, defaultTTL time.Duration) int64 {
 	switch {
 	case retentionSeconds < 0:
 		return -1
 	case retentionSeconds > 0:
-		return time.Duration(retentionSeconds) * time.Second
+		return int64(retentionSeconds)
 	default:
-		return defaultTTL
+		return int64(defaultTTL / time.Second)
 	}
+}
+
+// newOwnerId identifies this process in job leases: the hostname (the pod name
+// in k8s) plus a random suffix, so two processes on one host don't collide.
+func newOwnerId() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "youtube-service"
+	}
+	return host + "-" + uuid.NewString()[:8]
 }
 
 func NewVideoJobService(
 	cfg *conf.Config,
 	downloader YouTubeDownloader[temp.S3BackedData],
 	tmpDataService commonservice.TmpDataService,
+	s3 ytstorage.TmpDataServiceS3OperationsAdapter,
+	jobStorage ytstorage.DownloadJobStorage,
 ) (VideoJobService, error) {
+	runCtx, cancelRun := context.WithCancel(context.Background())
 	svc := &videoJobServiceImpl{
 		downloader:     downloader,
 		tmpDataService: tmpDataService,
-		semaphore:      make(chan struct{}, cfg.YouTube.MaxConcurrentDownloads),
+		s3:             s3,
+		jobStorage:     jobStorage,
+		owner:          newOwnerId(),
 		jobTTL:         time.Duration(cfg.YouTube.JobTtlSeconds) * time.Second,
+		lease:          time.Duration(cfg.YouTube.LeaseSeconds) * time.Second,
+		jobTimeout:     time.Duration(cfg.YouTube.JobTimeoutSeconds) * time.Second,
+		runCtx:         runCtx,
+		cancelRun:      cancelRun,
 		log:            slog.With("service", "VideoJobService"),
 	}
-	svc.startTTLCleaner()
+	svc.log.Info("Job lease owner", "owner", svc.owner)
 	return svc, nil
 }

@@ -4,7 +4,6 @@ option go_package = "github.com/fikohc/memelo/gen/proto/v1";
 package proto.memelo.v1;
 
 service YouTubeService {
-  rpc DownloadVideoSync(DownloadVideoRequest) returns (DownloadVideoSyncResponse);
   rpc DownloadVideoAsync(DownloadVideoRequest) returns (DownloadVideoAsyncResponse);
   rpc GetDownloadJobStatus(GetDownloadJobStatusRequest) returns (GetDownloadJobStatusResponse);
 }
@@ -14,11 +13,6 @@ message DownloadVideoRequest {
   // retention_seconds controls how long the job and its S3 object are kept.
   // < 0: never expire; > 0: expire after N seconds; = 0: use service default.
   int32 retention_seconds = 2;
-}
-
-message DownloadVideoSyncResponse {
-  string s3_path = 1;
-  string mime_type = 2;
 }
 
 message DownloadVideoAsyncResponse {
@@ -35,6 +29,8 @@ enum DownloadJobState {
   JOB_STATE_RUNNING = 2;
   JOB_STATE_DONE = 3;
   JOB_STATE_FAILED = 4;
+  // The job expired and its S3 object was deleted.
+  JOB_STATE_CLEANED = 5;
 }
 
 message GetDownloadJobStatusResponse {

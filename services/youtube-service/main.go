@@ -65,9 +65,17 @@ func main() {
 		fx.Supply(cfg),
 		fx.Provide(ytstorage.NewTmpDataServiceS3Adapter),
 		fx.Provide(ytstorage.NewTmpDataService),
+		fx.Provide(ytstorage.NewGormDb),
+		fx.Provide(ytstorage.NewDownloadJobStorage),
 		fx.Provide(service.NewYouTubeDownloader),
 		fx.Provide(service.NewVideoJobService),
 		fx.Provide(api.NewYouTubeServiceApi),
+		fx.Invoke(func(cfg *conf.Config) error {
+			return ytstorage.RunMigrations(cfg, slog.With("service", "Migrator"))
+		}),
+		// Registered before Startup so on stop the server shuts down first,
+		// and no new job starts after the scheduler released its leases.
+		fx.Invoke(service.StartJobScheduler),
 		fx.Invoke(Startup),
 	).Run()
 }

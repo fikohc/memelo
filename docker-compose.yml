@@ -189,7 +189,7 @@ services:
       TEMP_STORAGE_SECRETKEY: ${MINIO_SECRET_KEY:-minio123}
       TEMP_STORAGE_SECURE: ${MINIO_SECURE:-false}
       TEMP_STORAGE_BUCKET: ${TEMP_STORAGE_BUCKET:-memelo-temp}
-      YOUTUBE_MAXCONCURRENTDOWNLOADS: ${YOUTUBE_MAX_CONCURRENT_DOWNLOADS:-4}
+      POSTGRES_DSN: postgres://${POSTGRES_USER:-memelo}:${POSTGRES_PASSWORD:-memelo}@postgres:5432/youtube?sslmode=disable
       YOUTUBE_APIKEY: ${YOUTUBE_PROVIDER_APIKEY:-}
     restart: unless-stopped
     ports:
@@ -205,6 +205,8 @@ services:
       retries: 6
       start_period: 20s
     depends_on:
+      postgres:
+        condition: service_healthy
       minio:
         condition: service_healthy
       storage-service:

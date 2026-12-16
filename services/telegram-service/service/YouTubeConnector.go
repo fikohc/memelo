@@ -61,6 +61,8 @@ func toJobStateString(state v1.DownloadJobState) string {
 		return "done"
 	case v1.DownloadJobState_JOB_STATE_FAILED:
 		return "failed"
+	case v1.DownloadJobState_JOB_STATE_CLEANED:
+		return "cleaned"
 	default:
 		return "unknown"
 	}

@@ -2,36 +2,21 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"connectrpc.com/connect"
 	v1 "github.com/fikohc/memelo/gen/proto/v1"
 	"github.com/fikohc/memelo/youtube-service/entity"
 	"github.com/fikohc/memelo/youtube-service/service"
+	"github.com/google/uuid"
 )
 
 type YouTubeServiceApi struct {
 	jobService service.VideoJobService
 	log        *slog.Logger
-}
-
-func (api *YouTubeServiceApi) DownloadVideoSync(ctx context.Context, req *v1.DownloadVideoRequest) (*v1.DownloadVideoSyncResponse, error) {
-	dlReq, err := api.parseRequest(req)
-	if err != nil {
-		return nil, err
-	}
-
-	result, err := api.jobService.RunSync(ctx, dlReq)
-	if err != nil {
-		api.log.ErrorContext(ctx, "DownloadVideoSync failed", "url", req.YoutubeUrl, "error", err)
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-
-	return &v1.DownloadVideoSyncResponse{
-		S3Path:   result.S3Path,
-		MimeType: result.MimeType,
-	}, nil
 }
 
 func (api *YouTubeServiceApi) DownloadVideoAsync(ctx context.Context, req *v1.DownloadVideoRequest) (*v1.DownloadVideoAsyncResponse, error) {
@@ -46,35 +31,41 @@ func (api *YouTubeServiceApi) DownloadVideoAsync(ctx context.Context, req *v1.Do
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
-	return &v1.DownloadVideoAsyncResponse{JobId: jobId}, nil
+	return &v1.DownloadVideoAsyncResponse{JobId: jobId.String()}, nil
 }
 
 func (api *YouTubeServiceApi) GetDownloadJobStatus(ctx context.Context, req *v1.GetDownloadJobStatusRequest) (*v1.GetDownloadJobStatusResponse, error) {
 	if req.JobId == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("job_id is required"))
 	}
-
-	job, err := api.jobService.GetJob(ctx, req.JobId)
+	jobId, err := uuid.Parse(req.JobId)
 	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid job_id: %w", err))
+	}
+
+	job, err := api.jobService.GetJob(ctx, jobId)
+	if errors.Is(err, service.ErrJobNotFound) {
 		return nil, connect.NewError(connect.CodeNotFound, err)
 	}
-
-	job.Mu.RLock()
-	defer job.Mu.RUnlock()
+	if err != nil {
+		api.log.ErrorContext(ctx, "GetDownloadJobStatus failed", "jobId", req.JobId, "error", err)
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 
 	resp := &v1.GetDownloadJobStatusResponse{
-		JobId: job.JobId,
-		State: toProtoJobState(job.State),
+		JobId: job.Id.String(),
+		State: toProtoJobState(job),
 	}
 
-	if job.Result != nil {
-		resp.S3Path = &job.Result.S3Path
-		resp.MimeType = &job.Result.MimeType
+	if job.Status == entity.JobStatusCompleted {
+		if len(job.S3Ids) > 0 {
+			resp.S3Path = &job.S3Ids[0]
+		}
+		resp.MimeType = &job.MimeType
 	}
 
-	if job.Error != nil {
-		errStr := job.Error.Error()
-		resp.Error = &errStr
+	if job.Error != "" {
+		resp.Error = &job.Error
 	}
 
 	return resp, nil
@@ -90,16 +81,20 @@ func (api *YouTubeServiceApi) parseRequest(req *v1.DownloadVideoRequest) (entity
 	}, nil
 }
 
-func toProtoJobState(state entity.JobState) v1.DownloadJobState {
-	switch state {
-	case entity.JobStatePending:
+func toProtoJobState(job *entity.DownloadJob) v1.DownloadJobState {
+	switch job.Status {
+	case entity.JobStatusCreated:
+		// An unfinished job is running while some pod holds a live lease on it.
+		if job.LockedUntil != nil && job.LockedUntil.After(time.Now()) {
+			return v1.DownloadJobState_JOB_STATE_RUNNING
+		}
 		return v1.DownloadJobState_JOB_STATE_PENDING
-	case entity.JobStateRunning:
-		return v1.DownloadJobState_JOB_STATE_RUNNING
-	case entity.JobStateDone:
+	case entity.JobStatusCompleted:
 		return v1.DownloadJobState_JOB_STATE_DONE
-	case entity.JobStateFailed:
+	case entity.JobStatusFailed:
 		return v1.DownloadJobState_JOB_STATE_FAILED
+	case entity.JobStatusCleaned:
+		return v1.DownloadJobState_JOB_STATE_CLEANED
 	default:
 		return v1.DownloadJobState_JOB_STATE_UNSPECIFIED
 	}

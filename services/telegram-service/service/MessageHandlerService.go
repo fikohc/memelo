@@ -173,6 +173,8 @@ func (m MessageHandlerServiceImpl) ProcessYouTubeMessage(ctx context.Context, me
 					break poll
 				case "failed":
 					return nil, fmt.Errorf("messageHandlerService: YouTube download failed: %s", jobStatus.Error)
+				case "cleaned":
+					return nil, errors.New("messageHandlerService: YouTube download expired before it was used")
 				}
 			}
 		}
