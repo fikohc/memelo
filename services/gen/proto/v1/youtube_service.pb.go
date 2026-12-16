@@ -29,6 +29,8 @@ const (
 	DownloadJobState_JOB_STATE_RUNNING     DownloadJobState = 2
 	DownloadJobState_JOB_STATE_DONE        DownloadJobState = 3
 	DownloadJobState_JOB_STATE_FAILED      DownloadJobState = 4
+	// The job expired and its S3 object was deleted.
+	DownloadJobState_JOB_STATE_CLEANED DownloadJobState = 5
 )
 
 // Enum value maps for DownloadJobState.
@@ -39,6 +41,7 @@ var (
 		2: "JOB_STATE_RUNNING",
 		3: "JOB_STATE_DONE",
 		4: "JOB_STATE_FAILED",
+		5: "JOB_STATE_CLEANED",
 	}
 	DownloadJobState_value = map[string]int32{
 		"JOB_STATE_UNSPECIFIED": 0,
@@ -46,6 +49,7 @@ var (
 		"JOB_STATE_RUNNING":     2,
 		"JOB_STATE_DONE":        3,
 		"JOB_STATE_FAILED":      4,
+		"JOB_STATE_CLEANED":     5,
 	}
 )
 
@@ -130,58 +134,6 @@ func (x *DownloadVideoRequest) GetRetentionSeconds() int32 {
 	return 0
 }
 
-type DownloadVideoSyncResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	S3Path        string                 `protobuf:"bytes,1,opt,name=s3_path,json=s3Path,proto3" json:"s3_path,omitempty"`
-	MimeType      string                 `protobuf:"bytes,2,opt,name=mime_type,json=mimeType,proto3" json:"mime_type,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *DownloadVideoSyncResponse) Reset() {
-	*x = DownloadVideoSyncResponse{}
-	mi := &file_proto_v1_youtube_service_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DownloadVideoSyncResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DownloadVideoSyncResponse) ProtoMessage() {}
-
-func (x *DownloadVideoSyncResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_youtube_service_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DownloadVideoSyncResponse.ProtoReflect.Descriptor instead.
-func (*DownloadVideoSyncResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_youtube_service_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *DownloadVideoSyncResponse) GetS3Path() string {
-	if x != nil {
-		return x.S3Path
-	}
-	return ""
-}
-
-func (x *DownloadVideoSyncResponse) GetMimeType() string {
-	if x != nil {
-		return x.MimeType
-	}
-	return ""
-}
-
 type DownloadVideoAsyncResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
@@ -191,7 +143,7 @@ type DownloadVideoAsyncResponse struct {
 
 func (x *DownloadVideoAsyncResponse) Reset() {
 	*x = DownloadVideoAsyncResponse{}
-	mi := &file_proto_v1_youtube_service_proto_msgTypes[2]
+	mi := &file_proto_v1_youtube_service_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -203,7 +155,7 @@ func (x *DownloadVideoAsyncResponse) String() string {
 func (*DownloadVideoAsyncResponse) ProtoMessage() {}
 
 func (x *DownloadVideoAsyncResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_youtube_service_proto_msgTypes[2]
+	mi := &file_proto_v1_youtube_service_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -216,7 +168,7 @@ func (x *DownloadVideoAsyncResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadVideoAsyncResponse.ProtoReflect.Descriptor instead.
 func (*DownloadVideoAsyncResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_youtube_service_proto_rawDescGZIP(), []int{2}
+	return file_proto_v1_youtube_service_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *DownloadVideoAsyncResponse) GetJobId() string {
@@ -235,7 +187,7 @@ type GetDownloadJobStatusRequest struct {
 
 func (x *GetDownloadJobStatusRequest) Reset() {
 	*x = GetDownloadJobStatusRequest{}
-	mi := &file_proto_v1_youtube_service_proto_msgTypes[3]
+	mi := &file_proto_v1_youtube_service_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -247,7 +199,7 @@ func (x *GetDownloadJobStatusRequest) String() string {
 func (*GetDownloadJobStatusRequest) ProtoMessage() {}
 
 func (x *GetDownloadJobStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_youtube_service_proto_msgTypes[3]
+	mi := &file_proto_v1_youtube_service_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -260,7 +212,7 @@ func (x *GetDownloadJobStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDownloadJobStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetDownloadJobStatusRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_youtube_service_proto_rawDescGZIP(), []int{3}
+	return file_proto_v1_youtube_service_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *GetDownloadJobStatusRequest) GetJobId() string {
@@ -283,7 +235,7 @@ type GetDownloadJobStatusResponse struct {
 
 func (x *GetDownloadJobStatusResponse) Reset() {
 	*x = GetDownloadJobStatusResponse{}
-	mi := &file_proto_v1_youtube_service_proto_msgTypes[4]
+	mi := &file_proto_v1_youtube_service_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -295,7 +247,7 @@ func (x *GetDownloadJobStatusResponse) String() string {
 func (*GetDownloadJobStatusResponse) ProtoMessage() {}
 
 func (x *GetDownloadJobStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_youtube_service_proto_msgTypes[4]
+	mi := &file_proto_v1_youtube_service_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -308,7 +260,7 @@ func (x *GetDownloadJobStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDownloadJobStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetDownloadJobStatusResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_youtube_service_proto_rawDescGZIP(), []int{4}
+	return file_proto_v1_youtube_service_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *GetDownloadJobStatusResponse) GetJobId() string {
@@ -354,10 +306,7 @@ const file_proto_v1_youtube_service_proto_rawDesc = "" +
 	"\x14DownloadVideoRequest\x12\x1f\n" +
 	"\vyoutube_url\x18\x01 \x01(\tR\n" +
 	"youtubeUrl\x12+\n" +
-	"\x11retention_seconds\x18\x02 \x01(\x05R\x10retentionSeconds\"Q\n" +
-	"\x19DownloadVideoSyncResponse\x12\x17\n" +
-	"\as3_path\x18\x01 \x01(\tR\x06s3Path\x12\x1b\n" +
-	"\tmime_type\x18\x02 \x01(\tR\bmimeType\"3\n" +
+	"\x11retention_seconds\x18\x02 \x01(\x05R\x10retentionSeconds\"3\n" +
 	"\x1aDownloadVideoAsyncResponse\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"4\n" +
 	"\x1bGetDownloadJobStatusRequest\x12\x15\n" +
@@ -372,15 +321,15 @@ const file_proto_v1_youtube_service_proto_rawDesc = "" +
 	"\b_s3_pathB\f\n" +
 	"\n" +
 	"_mime_typeB\b\n" +
-	"\x06_error*\x85\x01\n" +
+	"\x06_error*\x9c\x01\n" +
 	"\x10DownloadJobState\x12\x19\n" +
 	"\x15JOB_STATE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11JOB_STATE_PENDING\x10\x01\x12\x15\n" +
 	"\x11JOB_STATE_RUNNING\x10\x02\x12\x12\n" +
 	"\x0eJOB_STATE_DONE\x10\x03\x12\x14\n" +
-	"\x10JOB_STATE_FAILED\x10\x042\xd7\x02\n" +
-	"\x0eYouTubeService\x12f\n" +
-	"\x11DownloadVideoSync\x12%.proto.memelo.v1.DownloadVideoRequest\x1a*.proto.memelo.v1.DownloadVideoSyncResponse\x12h\n" +
+	"\x10JOB_STATE_FAILED\x10\x04\x12\x15\n" +
+	"\x11JOB_STATE_CLEANED\x10\x052\xef\x01\n" +
+	"\x0eYouTubeService\x12h\n" +
 	"\x12DownloadVideoAsync\x12%.proto.memelo.v1.DownloadVideoRequest\x1a+.proto.memelo.v1.DownloadVideoAsyncResponse\x12s\n" +
 	"\x14GetDownloadJobStatus\x12,.proto.memelo.v1.GetDownloadJobStatusRequest\x1a-.proto.memelo.v1.GetDownloadJobStatusResponseB\xaf\x01\n" +
 	"\x13com.proto.memelo.v1B\x13YoutubeServiceProtoP\x01Z%github.com/fikohc/memelo/gen/proto/v1\xa2\x02\x03PMX\xaa\x02\x0fProto.Memelo.V1\xca\x02\x0fProto\\Memelo\\V1\xe2\x02\x1bProto\\Memelo\\V1\\GPBMetadata\xea\x02\x11Proto::Memelo::V1b\x06proto3"
@@ -398,25 +347,22 @@ func file_proto_v1_youtube_service_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_v1_youtube_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_proto_v1_youtube_service_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_proto_v1_youtube_service_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_proto_v1_youtube_service_proto_goTypes = []any{
 	(DownloadJobState)(0),                // 0: proto.memelo.v1.DownloadJobState
 	(*DownloadVideoRequest)(nil),         // 1: proto.memelo.v1.DownloadVideoRequest
-	(*DownloadVideoSyncResponse)(nil),    // 2: proto.memelo.v1.DownloadVideoSyncResponse
-	(*DownloadVideoAsyncResponse)(nil),   // 3: proto.memelo.v1.DownloadVideoAsyncResponse
-	(*GetDownloadJobStatusRequest)(nil),  // 4: proto.memelo.v1.GetDownloadJobStatusRequest
-	(*GetDownloadJobStatusResponse)(nil), // 5: proto.memelo.v1.GetDownloadJobStatusResponse
+	(*DownloadVideoAsyncResponse)(nil),   // 2: proto.memelo.v1.DownloadVideoAsyncResponse
+	(*GetDownloadJobStatusRequest)(nil),  // 3: proto.memelo.v1.GetDownloadJobStatusRequest
+	(*GetDownloadJobStatusResponse)(nil), // 4: proto.memelo.v1.GetDownloadJobStatusResponse
 }
 var file_proto_v1_youtube_service_proto_depIdxs = []int32{
 	0, // 0: proto.memelo.v1.GetDownloadJobStatusResponse.state:type_name -> proto.memelo.v1.DownloadJobState
-	1, // 1: proto.memelo.v1.YouTubeService.DownloadVideoSync:input_type -> proto.memelo.v1.DownloadVideoRequest
-	1, // 2: proto.memelo.v1.YouTubeService.DownloadVideoAsync:input_type -> proto.memelo.v1.DownloadVideoRequest
-	4, // 3: proto.memelo.v1.YouTubeService.GetDownloadJobStatus:input_type -> proto.memelo.v1.GetDownloadJobStatusRequest
-	2, // 4: proto.memelo.v1.YouTubeService.DownloadVideoSync:output_type -> proto.memelo.v1.DownloadVideoSyncResponse
-	3, // 5: proto.memelo.v1.YouTubeService.DownloadVideoAsync:output_type -> proto.memelo.v1.DownloadVideoAsyncResponse
-	5, // 6: proto.memelo.v1.YouTubeService.GetDownloadJobStatus:output_type -> proto.memelo.v1.GetDownloadJobStatusResponse
-	4, // [4:7] is the sub-list for method output_type
-	1, // [1:4] is the sub-list for method input_type
+	1, // 1: proto.memelo.v1.YouTubeService.DownloadVideoAsync:input_type -> proto.memelo.v1.DownloadVideoRequest
+	3, // 2: proto.memelo.v1.YouTubeService.GetDownloadJobStatus:input_type -> proto.memelo.v1.GetDownloadJobStatusRequest
+	2, // 3: proto.memelo.v1.YouTubeService.DownloadVideoAsync:output_type -> proto.memelo.v1.DownloadVideoAsyncResponse
+	4, // 4: proto.memelo.v1.YouTubeService.GetDownloadJobStatus:output_type -> proto.memelo.v1.GetDownloadJobStatusResponse
+	3, // [3:5] is the sub-list for method output_type
+	1, // [1:3] is the sub-list for method input_type
 	1, // [1:1] is the sub-list for extension type_name
 	1, // [1:1] is the sub-list for extension extendee
 	0, // [0:1] is the sub-list for field type_name
@@ -427,14 +373,14 @@ func file_proto_v1_youtube_service_proto_init() {
 	if File_proto_v1_youtube_service_proto != nil {
 		return
 	}
-	file_proto_v1_youtube_service_proto_msgTypes[4].OneofWrappers = []any{}
+	file_proto_v1_youtube_service_proto_msgTypes[3].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_youtube_service_proto_rawDesc), len(file_proto_v1_youtube_service_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   5,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

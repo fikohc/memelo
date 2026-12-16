@@ -10,6 +10,7 @@ elastic:
 postgres:
   authDb: "melo-test-auth"
   telegramDb: "melo-test-telegram"
+  youtubeDb: "melo-test-youtube"
 
 ingress:
   webappDomain: "webapp.test.cluster.memelo.cloud"   # e.g. test.example.com

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -48,22 +49,19 @@ func (d *youTubeDownloaderImpl[T]) Download(ctx context.Context, videoURL string
 }
 
 func (d *youTubeDownloaderImpl[T]) createJob(ctx context.Context, videoURL string) (string, error) {
-	params := url.Values{}
-	params.Set("format", d.cfg.VideoFormat)
-	params.Set("url", videoURL)
-	params.Set("apikey", d.cfg.ApiKey)
-	params.Set("max_duration", strconv.Itoa(d.cfg.MaxDuration))
-
-	reqURL := "https://" + d.cfg.ApiHost + "/ajax/download.php?" + params.Encode()
+	reqURL := d.jobRequestURL(videoURL, d.cfg.ApiKey)
+	// Request errors quote the URL and end up in logs and job records, so they
+	// get this one, without the API key.
+	safeURL := d.jobRequestURL(videoURL, "REDACTED")
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return "", fmt.Errorf("YouTubeDownloader: failed to build job request: %w", err)
+		return "", fmt.Errorf("YouTubeDownloader: failed to build job request: %w", withURL(err, safeURL))
 	}
 
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("YouTubeDownloader: job request failed: %w", err)
+		return "", fmt.Errorf("YouTubeDownloader: job request failed: %w", withURL(err, safeURL))
 	}
 	defer resp.Body.Close()
 
@@ -81,6 +79,24 @@ func (d *youTubeDownloaderImpl[T]) createJob(ctx context.Context, videoURL strin
 
 	d.log.InfoContext(ctx, "download job created", "job_id", result.ID)
 	return result.ID, nil
+}
+
+func (d *youTubeDownloaderImpl[T]) jobRequestURL(videoURL string, apiKey string) string {
+	params := url.Values{}
+	params.Set("format", d.cfg.VideoFormat)
+	params.Set("url", videoURL)
+	params.Set("apikey", apiKey)
+	params.Set("max_duration", strconv.Itoa(d.cfg.MaxDuration))
+	return "https://" + d.cfg.ApiHost + "/ajax/download.php?" + params.Encode()
+}
+
+// withURL replaces the request URL quoted by a *url.Error in err.
+func withURL(err error, safeURL string) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		urlErr.URL = safeURL
+	}
+	return err
 }
 
 func (d *youTubeDownloaderImpl[T]) pollProgress(ctx context.Context, jobID string) (string, error) {

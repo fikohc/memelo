@@ -8,13 +8,24 @@ import (
 )
 
 type YouTubeConfig struct {
-	TempDir                string
-	MaxConcurrentDownloads int
-	JobTtlSeconds          int
+	TempDir       string
+	JobTtlSeconds int
+	// StartupJobLimit caps how many unfinished jobs a pod takes from the table
+	// at startup and on each scheduler tick.
+	StartupJobLimit int
+	// LeaseSeconds is how long a job stays claimed by a pod without a heartbeat.
+	LeaseSeconds int
+	// JobTimeoutSeconds bounds one run of a job; a job that times out fails.
+	JobTimeoutSeconds      int
+	CleanupIntervalSeconds int
 	ApiKey                 string
 	ApiHost                string
 	VideoFormat            string
 	MaxDuration            int
+}
+
+type PostgresConfig struct {
+	Dsn string
 }
 
 type Config struct {
@@ -22,6 +33,7 @@ type Config struct {
 	Log         *commonconfig.LoggingConfig      `mapstructure:"log"`
 	TempStorage *commonconfig.MediaStorageConfig `mapstructure:"temp-storage"`
 	YouTube     *YouTubeConfig                   `mapstructure:"youtube"`
+	Postgres    *PostgresConfig                  `mapstructure:"postgres"`
 }
 
 func NewConfig() (*Config, error) {

@@ -33,9 +33,6 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// YouTubeServiceDownloadVideoSyncProcedure is the fully-qualified name of the YouTubeService's
-	// DownloadVideoSync RPC.
-	YouTubeServiceDownloadVideoSyncProcedure = "/proto.memelo.v1.YouTubeService/DownloadVideoSync"
 	// YouTubeServiceDownloadVideoAsyncProcedure is the fully-qualified name of the YouTubeService's
 	// DownloadVideoAsync RPC.
 	YouTubeServiceDownloadVideoAsyncProcedure = "/proto.memelo.v1.YouTubeService/DownloadVideoAsync"
@@ -46,7 +43,6 @@ const (
 
 // YouTubeServiceClient is a client for the proto.memelo.v1.YouTubeService service.
 type YouTubeServiceClient interface {
-	DownloadVideoSync(context.Context, *v1.DownloadVideoRequest) (*v1.DownloadVideoSyncResponse, error)
 	DownloadVideoAsync(context.Context, *v1.DownloadVideoRequest) (*v1.DownloadVideoAsyncResponse, error)
 	GetDownloadJobStatus(context.Context, *v1.GetDownloadJobStatusRequest) (*v1.GetDownloadJobStatusResponse, error)
 }
@@ -62,12 +58,6 @@ func NewYouTubeServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 	baseURL = strings.TrimRight(baseURL, "/")
 	youTubeServiceMethods := v1.File_proto_v1_youtube_service_proto.Services().ByName("YouTubeService").Methods()
 	return &youTubeServiceClient{
-		downloadVideoSync: connect.NewClient[v1.DownloadVideoRequest, v1.DownloadVideoSyncResponse](
-			httpClient,
-			baseURL+YouTubeServiceDownloadVideoSyncProcedure,
-			connect.WithSchema(youTubeServiceMethods.ByName("DownloadVideoSync")),
-			connect.WithClientOptions(opts...),
-		),
 		downloadVideoAsync: connect.NewClient[v1.DownloadVideoRequest, v1.DownloadVideoAsyncResponse](
 			httpClient,
 			baseURL+YouTubeServiceDownloadVideoAsyncProcedure,
@@ -85,18 +75,8 @@ func NewYouTubeServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // youTubeServiceClient implements YouTubeServiceClient.
 type youTubeServiceClient struct {
-	downloadVideoSync    *connect.Client[v1.DownloadVideoRequest, v1.DownloadVideoSyncResponse]
 	downloadVideoAsync   *connect.Client[v1.DownloadVideoRequest, v1.DownloadVideoAsyncResponse]
 	getDownloadJobStatus *connect.Client[v1.GetDownloadJobStatusRequest, v1.GetDownloadJobStatusResponse]
-}
-
-// DownloadVideoSync calls proto.memelo.v1.YouTubeService.DownloadVideoSync.
-func (c *youTubeServiceClient) DownloadVideoSync(ctx context.Context, req *v1.DownloadVideoRequest) (*v1.DownloadVideoSyncResponse, error) {
-	response, err := c.downloadVideoSync.CallUnary(ctx, connect.NewRequest(req))
-	if response != nil {
-		return response.Msg, err
-	}
-	return nil, err
 }
 
 // DownloadVideoAsync calls proto.memelo.v1.YouTubeService.DownloadVideoAsync.
@@ -119,7 +99,6 @@ func (c *youTubeServiceClient) GetDownloadJobStatus(ctx context.Context, req *v1
 
 // YouTubeServiceHandler is an implementation of the proto.memelo.v1.YouTubeService service.
 type YouTubeServiceHandler interface {
-	DownloadVideoSync(context.Context, *v1.DownloadVideoRequest) (*v1.DownloadVideoSyncResponse, error)
 	DownloadVideoAsync(context.Context, *v1.DownloadVideoRequest) (*v1.DownloadVideoAsyncResponse, error)
 	GetDownloadJobStatus(context.Context, *v1.GetDownloadJobStatusRequest) (*v1.GetDownloadJobStatusResponse, error)
 }
@@ -131,12 +110,6 @@ type YouTubeServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewYouTubeServiceHandler(svc YouTubeServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	youTubeServiceMethods := v1.File_proto_v1_youtube_service_proto.Services().ByName("YouTubeService").Methods()
-	youTubeServiceDownloadVideoSyncHandler := connect.NewUnaryHandlerSimple(
-		YouTubeServiceDownloadVideoSyncProcedure,
-		svc.DownloadVideoSync,
-		connect.WithSchema(youTubeServiceMethods.ByName("DownloadVideoSync")),
-		connect.WithHandlerOptions(opts...),
-	)
 	youTubeServiceDownloadVideoAsyncHandler := connect.NewUnaryHandlerSimple(
 		YouTubeServiceDownloadVideoAsyncProcedure,
 		svc.DownloadVideoAsync,
@@ -151,8 +124,6 @@ func NewYouTubeServiceHandler(svc YouTubeServiceHandler, opts ...connect.Handler
 	)
 	return "/proto.memelo.v1.YouTubeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case YouTubeServiceDownloadVideoSyncProcedure:
-			youTubeServiceDownloadVideoSyncHandler.ServeHTTP(w, r)
 		case YouTubeServiceDownloadVideoAsyncProcedure:
 			youTubeServiceDownloadVideoAsyncHandler.ServeHTTP(w, r)
 		case YouTubeServiceGetDownloadJobStatusProcedure:
@@ -165,10 +136,6 @@ func NewYouTubeServiceHandler(svc YouTubeServiceHandler, opts ...connect.Handler
 
 // UnimplementedYouTubeServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedYouTubeServiceHandler struct{}
-
-func (UnimplementedYouTubeServiceHandler) DownloadVideoSync(context.Context, *v1.DownloadVideoRequest) (*v1.DownloadVideoSyncResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("proto.memelo.v1.YouTubeService.DownloadVideoSync is not implemented"))
-}
 
 func (UnimplementedYouTubeServiceHandler) DownloadVideoAsync(context.Context, *v1.DownloadVideoRequest) (*v1.DownloadVideoAsyncResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("proto.memelo.v1.YouTubeService.DownloadVideoAsync is not implemented"))

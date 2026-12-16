@@ -237,11 +237,17 @@ temp-storage:
   Bucket: {{ .Values.s3.tempBucket }}
   Secure: {{ .Values.s3.secure }}
 
+postgres:
+  Dsn: "postgres://{{ .Values.secrets.postgresUser }}:{{ .Values.secrets.postgresPassword }}@{{ .Values.secrets.postgresHost }}:{{ .Values.secrets.postgresPort }}/{{ .Values.postgres.youtubeDb }}?sslmode=disable"
+
 youtube:
   MaxVideoSizeBytes: 524288000
   TempDir: "/tmp"
-  MaxConcurrentDownloads: 4
   JobTtlSeconds: 3600
+  StartupJobLimit: 10
+  LeaseSeconds: 300
+  JobTimeoutSeconds: 900
+  CleanupIntervalSeconds: 60
   ApiKey: {{ .Values.secrets.youtubeProviderApiKey }}
   ApiHost: p.savenow.to
   VideoFormat: "720"

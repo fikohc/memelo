@@ -11,10 +11,16 @@ temp-storage:
   Bucket: melo-temp
   Secure: false
 
+postgres:
+  Dsn: "postgres://postgres:postgres@localhost:5432/melo-youtube?sslmode=disable"
+
 youtube:
   TempDir: ""
-  MaxConcurrentDownloads: 4
   JobTtlSeconds: 3600
+  StartupJobLimit: 10
+  LeaseSeconds: 300
+  JobTimeoutSeconds: 900
+  CleanupIntervalSeconds: 60
   ApiKey: ""
   ApiHost: p.savenow.to
   VideoFormat: "720"
