@@ -19,3 +19,13 @@ ingress:
 telegram:
   # Telegram fetches photos by URL only up to 5 MB, so upload anything bigger.
   largeMediaThresholdMb: 5
+
+providers:
+  # Native Gemini passes videos by presigned URL; OpenRouter needs base64 data URLs (OOM risk).
+  extractor: gemini
+  embedder: gemini
+
+gemini:
+  extractorModelImage: "gemini-3-flash-preview"
+  extractorModelVideo: "gemini-3-flash-preview"
+  extractorModelAudio: "gemini-3-flash-preview"
