@@ -50,7 +50,7 @@ server:
   ListenAddress: :{{ (index .Values.services "storage-service").port }}
 
 extracting:
-  embedding-dimensions: 1408
+  embedding-dimensions: {{ .Values.extracting.embeddingDimensions | int64 }}
   video-slice-interval-sec: {{ .Values.extracting.videoSliceIntervalSec }}
   separate-audio: {{ .Values.extracting.separateAudio }}
 
