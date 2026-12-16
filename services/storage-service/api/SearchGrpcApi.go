@@ -256,8 +256,6 @@ func (api *SearchServiceApi) CreateMeme(ctx context.Context, req *v1.CreateMemeR
 	defer helper.QuietClose(data, api.slogger)
 
 	meme, err = api.crud.CreateMeme(ctx, accountIdUuid, metadataType, data)
-
-	defer helper.QuietClose(data, api.slogger)
 	if err != nil || meme == nil {
 		api.slogger.ErrorContext(ctx, "CreateMeme error", "err", err)
 		return nil, err
@@ -324,7 +322,8 @@ func (api *SearchServiceApi) GetRandomMeme(ctx context.Context, req *v1.GetRando
 
 func (api *SearchServiceApi) toData(ctx context.Context, media *v1.MediaDataDto) (temp.S3BackedData, error) {
 	if media.GetS3Path() != "" {
-		result, err := api.dataService.WrapInternalS3Path(ctx, media.GetS3Path())
+		// The caller owns the object: Close() must not delete it.
+		result, err := api.dataService.WrapExternalS3Path(ctx, media.GetS3Path())
 		if err != nil {
 			return nil, fmt.Errorf("failed to create backed temp by s3 path: %w", err)
 		}

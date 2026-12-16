@@ -180,10 +180,12 @@ func (m MessageHandlerServiceImpl) ProcessYouTubeMessage(ctx context.Context, me
 			return nil, fmt.Errorf("messageHandlerService: YouTube download failed: unexpected mime type: %s", jobStatus.MimeType)
 		}
 
-		s3Media, err := m.tmpDataService.WrapInternalS3Path(ctx, jobStatus.S3Path)
+		// youtube-service owns the downloaded object and deletes it after the job TTL.
+		s3Media, err := m.tmpDataService.WrapExternalS3Path(ctx, jobStatus.S3Path)
 		if err != nil {
-			return nil, fmt.Errorf("messageHandlerService: youtube WrapInternalS3Path failed: %w", err)
+			return nil, fmt.Errorf("messageHandlerService: youtube WrapExternalS3Path failed: %w", err)
 		}
+		defer helper.QuietClose(s3Media, m.slogger)
 
 		result, err := m.storage.CreateMeme(ctx, s3Media, "video", m.staticAccountId)
 		if err != nil {
