@@ -78,6 +78,8 @@ ffmpeg:
 extracting:
   separateAudio: true
   videoSliceIntervalSec: 15
+  # Must match the embedder model's output size and the ES index mapping (changing it needs a reindex).
+  embeddingDimensions: 1408
 
 providers:
   extractor: openrouter
