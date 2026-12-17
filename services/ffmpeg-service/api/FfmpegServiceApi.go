@@ -2,13 +2,16 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/fikohc/memelo/ffmpeg-service/entity"
 	"github.com/fikohc/memelo/ffmpeg-service/service"
 	v1 "github.com/fikohc/memelo/gen/proto/v1"
+	"github.com/google/uuid"
 )
 
 type FfmpegServiceApi struct {
@@ -28,7 +31,7 @@ func (api *FfmpegServiceApi) SubmitJob(ctx context.Context, req *v1.SubmitFfmpeg
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
-	return &v1.SubmitFfmpegJobResponse{JobId: jobId}, nil
+	return &v1.SubmitFfmpegJobResponse{JobId: jobId.String()}, nil
 }
 
 func (api *FfmpegServiceApi) GetJobStatus(ctx context.Context, req *v1.GetFfmpegJobStatusRequest) (*v1.GetFfmpegJobStatusResponse, error) {
@@ -36,21 +39,29 @@ func (api *FfmpegServiceApi) GetJobStatus(ctx context.Context, req *v1.GetFfmpeg
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("job_id is required"))
 	}
 
-	job, err := api.jobService.GetJob(ctx, req.JobId)
+	jobId, err := uuid.Parse(req.JobId)
 	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid job_id: %w", err))
+	}
+
+	job, err := api.jobService.GetJob(ctx, jobId)
+	if errors.Is(err, service.ErrJobNotFound) {
 		return nil, connect.NewError(connect.CodeNotFound, err)
 	}
-
-	job.Mu.RLock()
-	defer job.Mu.RUnlock()
-
-	resp := &v1.GetFfmpegJobStatusResponse{
-		JobId: job.JobId,
-		State: toProtoJobState(job.State),
+	if err != nil {
+		api.log.ErrorContext(ctx, "GetJobStatus failed", "jobId", req.JobId, "error", err)
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
-	if job.Result != nil {
-		resp.OutputS3Path = &job.Result.OutputS3Path
+	resp := &v1.GetFfmpegJobStatusResponse{
+		JobId: job.Id.String(),
+		State: toProtoJobState(job),
+	}
+
+	if job.Status == entity.JobStatusCompleted {
+		if job.Result.OutputS3Path != "" {
+			resp.OutputS3Path = &job.Result.OutputS3Path
+		}
 		for _, slice := range job.Result.Slices {
 			resp.Slices = append(resp.Slices, &v1.VideoSliceResult{
 				S3Path:           slice.S3Path,
@@ -60,9 +71,8 @@ func (api *FfmpegServiceApi) GetJobStatus(ctx context.Context, req *v1.GetFfmpeg
 		}
 	}
 
-	if job.Error != nil {
-		errStr := job.Error.Error()
-		resp.Error = &errStr
+	if job.Error != "" {
+		resp.Error = &job.Error
 	}
 
 	return resp, nil
@@ -99,16 +109,20 @@ func (api *FfmpegServiceApi) parseRequest(req *v1.SubmitFfmpegJobRequest) (entit
 	return jobReq, nil
 }
 
-func toProtoJobState(state entity.JobState) v1.FfmpegJobState {
-	switch state {
-	case entity.JobStatePending:
+func toProtoJobState(job *entity.FfmpegJob) v1.FfmpegJobState {
+	switch job.Status {
+	case entity.JobStatusCreated:
+		// An unfinished job is running while some pod holds a live lease on it.
+		if job.LockedUntil != nil && job.LockedUntil.After(time.Now()) {
+			return v1.FfmpegJobState_FFMPEG_JOB_STATE_RUNNING
+		}
 		return v1.FfmpegJobState_FFMPEG_JOB_STATE_PENDING
-	case entity.JobStateRunning:
-		return v1.FfmpegJobState_FFMPEG_JOB_STATE_RUNNING
-	case entity.JobStateDone:
+	case entity.JobStatusCompleted:
 		return v1.FfmpegJobState_FFMPEG_JOB_STATE_DONE
-	case entity.JobStateFailed:
+	case entity.JobStatusFailed:
 		return v1.FfmpegJobState_FFMPEG_JOB_STATE_FAILED
+	case entity.JobStatusCleaned:
+		return v1.FfmpegJobState_FFMPEG_JOB_STATE_CLEANED
 	default:
 		return v1.FfmpegJobState_FFMPEG_JOB_STATE_UNSPECIFIED
 	}

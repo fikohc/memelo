@@ -89,6 +89,8 @@ func pollJob(
 			return resp, nil
 		case v1.FfmpegJobState_FFMPEG_JOB_STATE_FAILED:
 			return resp, fmt.Errorf("pollJob: job %s failed: %s", jobId, resp.GetError())
+		case v1.FfmpegJobState_FFMPEG_JOB_STATE_CLEANED:
+			return resp, fmt.Errorf("pollJob: job %s expired before it was used", jobId)
 		}
 
 		if time.Now().After(deadline) {

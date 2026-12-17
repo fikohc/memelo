@@ -15,8 +15,24 @@ type FfmpegConfig struct {
 }
 
 type JobConfig struct {
+	// MaxConcurrentJobs caps how many jobs run ffmpeg at once in a pod; the
+	// others keep their lease and wait for a slot.
 	MaxConcurrentJobs int
 	JobTtlSeconds     int
+	// StartupJobLimit caps how many unfinished jobs a pod takes from the table
+	// at startup and on each scheduler tick.
+	StartupJobLimit int
+	// LeaseSeconds is how long a job stays claimed by a pod without a heartbeat.
+	LeaseSeconds int
+	// JobTimeoutSeconds bounds one run of a job; a job that times out fails.
+	JobTimeoutSeconds int
+	// MaxAttempts caps how many times a job is run; a job past it fails.
+	MaxAttempts            int
+	CleanupIntervalSeconds int
+}
+
+type PostgresConfig struct {
+	Dsn string
 }
 
 type Config struct {
@@ -25,6 +41,7 @@ type Config struct {
 	TempStorage *commonconfig.MediaStorageConfig `mapstructure:"temp-storage"`
 	Ffmpeg      *FfmpegConfig                    `mapstructure:"ffmpeg"`
 	Job         *JobConfig                       `mapstructure:"job"`
+	Postgres    *PostgresConfig                  `mapstructure:"postgres"`
 }
 
 func NewConfig() (*Config, error) {

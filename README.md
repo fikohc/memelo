@@ -34,7 +34,7 @@ Two services need extra credentials to actually do anything (both start fine wit
 | `auth-service` | 7006 | User/permission/integration-identity authorization |
 | `elasticsearch` | 9200 | Metadata + vector search |
 | `minio` | 9000 | S3-compatible media storage |
-| `postgres` | 5432 | `auth-service` user/permission data (`auth` database), `youtube-service` download jobs (`youtube` database) |
+| `postgres` | 5432 | `auth-service` user/permission data (`auth` database), `youtube-service` download jobs (`youtube` database), `ffmpeg-service` jobs (`ffmpeg` database) |
 
 ### Modules
 

@@ -71,6 +71,7 @@ postgres:
   authDb: ""
   telegramDb: ""
   youtubeDb: ""
+  ffmpegDb: ""
 
 ffmpeg:
   cpuLimit: 80

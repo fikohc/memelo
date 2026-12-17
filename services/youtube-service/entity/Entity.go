@@ -40,6 +40,9 @@ type DownloadJob struct {
 	S3Ids    []string `gorm:"serializer:json"`
 	MimeType string
 	Error    string
+	// Attempts counts the runs of the job; one cut short by a graceful
+	// shutdown is not counted.
+	Attempts int
 	// LockedBy and LockedUntil are the lease of the pod processing the job.
 	LockedBy    *string
 	LockedUntil *time.Time

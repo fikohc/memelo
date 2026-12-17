@@ -292,3 +292,58 @@ func TestReleaseOwned_LetsOtherPodsClaimAtOnce(t *testing.T) {
 		t.Fatalf("claimed %v, want job %s", claimed, job.Id)
 	}
 }
+
+func TestAttempts_CountedOnClaim_RefundedOnRelease(t *testing.T) {
+	resetState(t)
+	ctx := context.Background()
+	job := createJob(t, ownerA, ttl)
+	if job.Attempts != 1 {
+		t.Fatalf("attempts after create = %d, want 1", job.Attempts)
+	}
+
+	// A crashed pod's lease expires: taking the job over is a new attempt.
+	expireLease(t, job.Id)
+	claimed, err := testStorage.ClaimCreated(ctx, ownerB, lease, 10)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if len(claimed) != 1 || claimed[0].Attempts != 2 {
+		t.Fatalf("claimed %v, want job %s at attempt 2", claimed, job.Id)
+	}
+
+	// A graceful shutdown gives the interrupted attempt back.
+	if err := testStorage.ReleaseOwned(ctx, ownerB); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	if attempts := getJob(t, job.Id).Attempts; attempts != 1 {
+		t.Errorf("attempts after release = %d, want 1", attempts)
+	}
+	claimed, err = testStorage.ClaimCreated(ctx, ownerA, lease, 10)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if len(claimed) != 1 || claimed[0].Attempts != 2 {
+		t.Fatalf("claimed %v, want job %s at attempt 2", claimed, job.Id)
+	}
+}
+
+func TestReleaseOwned_KeepsAttemptsOfFinishedJobs(t *testing.T) {
+	resetState(t)
+	ctx := context.Background()
+	job := createJob(t, ownerA, ttl)
+	if ok, err := testStorage.Complete(ctx, job.Id, ownerA, []string{"a.mp4"}, "video/mp4"); err != nil || !ok {
+		t.Fatalf("complete: ok=%v err=%v", ok, err)
+	}
+	ageJob(t, job.Id)
+
+	// The cleanup lease of a finished job is released without touching attempts.
+	if _, err := testStorage.ClaimExpired(ctx, ownerA, lease, 10); err != nil {
+		t.Fatalf("claim expired: %v", err)
+	}
+	if err := testStorage.ReleaseOwned(ctx, ownerA); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	if attempts := getJob(t, job.Id).Attempts; attempts != 1 {
+		t.Errorf("attempts = %d, want 1", attempts)
+	}
+}

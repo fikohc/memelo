@@ -21,7 +21,8 @@ type DownloadJobStorage interface {
 	// claims it before owner starts it.
 	CreateLeased(ctx context.Context, url string, ttlSeconds int64, owner string, lease time.Duration) (*entity.DownloadJob, error)
 	Get(ctx context.Context, id uuid.UUID) (*entity.DownloadJob, error)
-	// ClaimCreated leases up to limit unfinished, unexpired jobs with a free lease.
+	// ClaimCreated leases up to limit unfinished, unexpired jobs with a free
+	// lease and counts a new attempt for each of them.
 	ClaimCreated(ctx context.Context, owner string, lease time.Duration, limit int) ([]entity.DownloadJob, error)
 	// ClaimExpired leases up to limit jobs past their TTL, not cleaned yet, with a free lease.
 	ClaimExpired(ctx context.Context, owner string, lease time.Duration, limit int) ([]entity.DownloadJob, error)
@@ -32,18 +33,19 @@ type DownloadJobStorage interface {
 	Complete(ctx context.Context, id uuid.UUID, owner string, s3Ids []string, mimeType string) (bool, error)
 	Fail(ctx context.Context, id uuid.UUID, owner string, errMsg string) (bool, error)
 	MarkCleaned(ctx context.Context, id uuid.UUID, owner string) (bool, error)
-	// ReleaseOwned frees all leases of owner, so other pods take its jobs over at once.
+	// ReleaseOwned frees all leases of owner, so other pods take its jobs over
+	// at once. The interrupted runs of unfinished jobs are not counted as attempts.
 	ReleaseOwned(ctx context.Context, owner string) error
 }
 
 const createLeasedSql = `
-INSERT INTO download_job (id, url, status, ttl_seconds, locked_by, locked_until)
-VALUES (@id, @url, @created, @ttl, @owner, now() + @lease * interval '1 second')
+INSERT INTO download_job (id, url, status, ttl_seconds, attempts, locked_by, locked_until)
+VALUES (@id, @url, @created, @ttl, 1, @owner, now() + @lease * interval '1 second')
 RETURNING *`
 
 const claimCreatedSql = `
 UPDATE download_job
-SET locked_by = @owner, locked_until = now() + @lease * interval '1 second'
+SET locked_by = @owner, locked_until = now() + @lease * interval '1 second', attempts = attempts + 1
 WHERE id IN (
     SELECT id FROM download_job
     WHERE status = @created
@@ -90,7 +92,8 @@ WHERE id = @id AND locked_by = @owner`
 
 const releaseOwnedSql = `
 UPDATE download_job
-SET locked_by = NULL, locked_until = NULL
+SET locked_by = NULL, locked_until = NULL,
+    attempts = CASE WHEN status = @created AND attempts > 0 THEN attempts - 1 ELSE attempts END
 WHERE locked_by = @owner`
 
 type DownloadJobStorageImpl struct {
@@ -199,7 +202,10 @@ func (s *DownloadJobStorageImpl) MarkCleaned(ctx context.Context, id uuid.UUID, 
 }
 
 func (s *DownloadJobStorageImpl) ReleaseOwned(ctx context.Context, owner string) error {
-	_, err := s.exec(ctx, "release owned", releaseOwnedSql, map[string]any{"owner": owner})
+	_, err := s.exec(ctx, "release owned", releaseOwnedSql, map[string]any{
+		"owner":   owner,
+		"created": entity.JobStatusCreated,
+	})
 	return err
 }
 

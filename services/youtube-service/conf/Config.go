@@ -16,7 +16,9 @@ type YouTubeConfig struct {
 	// LeaseSeconds is how long a job stays claimed by a pod without a heartbeat.
 	LeaseSeconds int
 	// JobTimeoutSeconds bounds one run of a job; a job that times out fails.
-	JobTimeoutSeconds      int
+	JobTimeoutSeconds int
+	// MaxAttempts caps how many times a job is run; a job past it fails.
+	MaxAttempts            int
 	CleanupIntervalSeconds int
 	ApiKey                 string
 	ApiHost                string

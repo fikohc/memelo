@@ -40,6 +40,8 @@ enum FfmpegJobState {
   FFMPEG_JOB_STATE_RUNNING = 2;
   FFMPEG_JOB_STATE_DONE = 3;
   FFMPEG_JOB_STATE_FAILED = 4;
+  // The job expired and its S3 objects were deleted.
+  FFMPEG_JOB_STATE_CLEANED = 5;
 }
 
 message GetFfmpegJobStatusRequest {

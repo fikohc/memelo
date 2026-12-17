@@ -226,6 +226,7 @@ services:
       FFMPEG_FFMPEGBINARY: ${FFMPEG_BINARY:-ffmpeg}
       FFMPEG_CPULIMIT: ${FFMPEG_CPULIMIT:-0}
       FFMPEG_THREADSLIMIT: ${FFMPEG_THREADSLIMIT:-0}
+      POSTGRES_DSN: postgres://${POSTGRES_USER:-memelo}:${POSTGRES_PASSWORD:-memelo}@postgres:5432/ffmpeg?sslmode=disable
     restart: unless-stopped
     ports:
       - "127.0.0.1:7005:7005"
@@ -240,6 +241,8 @@ services:
       retries: 6
       start_period: 20s
     depends_on:
+      postgres:
+        condition: service_healthy
       minio:
         condition: service_healthy
 

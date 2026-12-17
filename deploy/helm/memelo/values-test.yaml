@@ -11,6 +11,7 @@ postgres:
   authDb: "melo-test-auth"
   telegramDb: "melo-test-telegram"
   youtubeDb: "melo-test-youtube"
+  ffmpegDb: "melo-test-ffmpeg"
 
 ingress:
   webappDomain: "webapp.test.cluster.memelo.cloud"   # e.g. test.example.com

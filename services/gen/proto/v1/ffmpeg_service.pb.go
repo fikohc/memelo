@@ -29,6 +29,8 @@ const (
 	FfmpegJobState_FFMPEG_JOB_STATE_RUNNING     FfmpegJobState = 2
 	FfmpegJobState_FFMPEG_JOB_STATE_DONE        FfmpegJobState = 3
 	FfmpegJobState_FFMPEG_JOB_STATE_FAILED      FfmpegJobState = 4
+	// The job expired and its S3 objects were deleted.
+	FfmpegJobState_FFMPEG_JOB_STATE_CLEANED FfmpegJobState = 5
 )
 
 // Enum value maps for FfmpegJobState.
@@ -39,6 +41,7 @@ var (
 		2: "FFMPEG_JOB_STATE_RUNNING",
 		3: "FFMPEG_JOB_STATE_DONE",
 		4: "FFMPEG_JOB_STATE_FAILED",
+		5: "FFMPEG_JOB_STATE_CLEANED",
 	}
 	FfmpegJobState_value = map[string]int32{
 		"FFMPEG_JOB_STATE_UNSPECIFIED": 0,
@@ -46,6 +49,7 @@ var (
 		"FFMPEG_JOB_STATE_RUNNING":     2,
 		"FFMPEG_JOB_STATE_DONE":        3,
 		"FFMPEG_JOB_STATE_FAILED":      4,
+		"FFMPEG_JOB_STATE_CLEANED":     5,
 	}
 )
 
@@ -575,13 +579,14 @@ const file_proto_v1_ffmpeg_service_proto_rawDesc = "" +
 	"\x06slices\x18\x04 \x03(\v2!.proto.memelo.v1.VideoSliceResultR\x06slices\x12\x19\n" +
 	"\x05error\x18\x05 \x01(\tH\x01R\x05error\x88\x01\x01B\x11\n" +
 	"\x0f_output_s3_pathB\b\n" +
-	"\x06_error*\xa6\x01\n" +
+	"\x06_error*\xc4\x01\n" +
 	"\x0eFfmpegJobState\x12 \n" +
 	"\x1cFFMPEG_JOB_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18FFMPEG_JOB_STATE_PENDING\x10\x01\x12\x1c\n" +
 	"\x18FFMPEG_JOB_STATE_RUNNING\x10\x02\x12\x19\n" +
 	"\x15FFMPEG_JOB_STATE_DONE\x10\x03\x12\x1b\n" +
-	"\x17FFMPEG_JOB_STATE_FAILED\x10\x042\xd8\x01\n" +
+	"\x17FFMPEG_JOB_STATE_FAILED\x10\x04\x12\x1c\n" +
+	"\x18FFMPEG_JOB_STATE_CLEANED\x10\x052\xd8\x01\n" +
 	"\rFfmpegService\x12^\n" +
 	"\tSubmitJob\x12'.proto.memelo.v1.SubmitFfmpegJobRequest\x1a(.proto.memelo.v1.SubmitFfmpegJobResponse\x12g\n" +
 	"\fGetJobStatus\x12*.proto.memelo.v1.GetFfmpegJobStatusRequest\x1a+.proto.memelo.v1.GetFfmpegJobStatusResponseB\xae\x01\n" +

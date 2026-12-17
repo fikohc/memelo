@@ -20,6 +20,7 @@ youtube:
   StartupJobLimit: 10
   LeaseSeconds: 300
   JobTimeoutSeconds: 900
+  MaxAttempts: 3
   CleanupIntervalSeconds: 60
   ApiKey: ""
   ApiHost: p.savenow.to

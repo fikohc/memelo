@@ -37,9 +37,17 @@ ffmpeg:
   CpuLimit: {{ .Values.ffmpeg.cpuLimit }}
   ThreadsLimit: {{ .Values.ffmpeg.threadsLimit }}
 
+postgres:
+  Dsn: "postgres://{{ .Values.secrets.postgresUser }}:{{ .Values.secrets.postgresPassword }}@{{ .Values.secrets.postgresHost }}:{{ .Values.secrets.postgresPort }}/{{ .Values.postgres.ffmpegDb }}?sslmode=disable"
+
 job:
   MaxConcurrentJobs: 4
   JobTtlSeconds: 3600
+  StartupJobLimit: 10
+  LeaseSeconds: 60
+  JobTimeoutSeconds: 300
+  MaxAttempts: 3
+  CleanupIntervalSeconds: 60
 {{- end }}
 
 {{- define "memelo.config.storage-service" -}}
@@ -247,6 +255,7 @@ youtube:
   StartupJobLimit: 10
   LeaseSeconds: 300
   JobTimeoutSeconds: 900
+  MaxAttempts: 3
   CleanupIntervalSeconds: 60
   ApiKey: {{ .Values.secrets.youtubeProviderApiKey }}
   ApiHost: p.savenow.to
