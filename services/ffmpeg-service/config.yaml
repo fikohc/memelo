@@ -17,6 +17,14 @@ ffmpeg:
   CpuLimit: 0
   ThreadsLimit: 0
 
+postgres:
+  Dsn: "postgres://postgres:postgres@localhost:5432/melo-ffmpeg?sslmode=disable"
+
 job:
   MaxConcurrentJobs: 4
   JobTtlSeconds: 3600
+  StartupJobLimit: 10
+  LeaseSeconds: 60
+  JobTimeoutSeconds: 300
+  MaxAttempts: 3
+  CleanupIntervalSeconds: 60

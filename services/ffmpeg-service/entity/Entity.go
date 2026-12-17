@@ -1,18 +1,17 @@
 package entity
 
 import (
-	"sync"
 	"time"
 
-	"github.com/fikohc/memelo/common/temp"
+	"github.com/google/uuid"
 )
 
-type ActionType int32
+type ActionType string
 
 const (
-	ActionExtractThumbnail ActionType = 1
-	ActionConvertToMp4     ActionType = 2
-	ActionSliceVideo       ActionType = 3
+	ActionExtractThumbnail ActionType = "extract_thumbnail"
+	ActionConvertToMp4     ActionType = "convert_to_mp4"
+	ActionSliceVideo       ActionType = "slice_video"
 )
 
 type JobRequest struct {
@@ -33,31 +32,43 @@ type SliceResult struct {
 
 type JobResult struct {
 	// extract_thumbnail / convert_to_mp4
-	OutputS3Path string
+	OutputS3Path string `json:",omitempty"`
 	// slice_video
-	Slices []SliceResult
-
-	// S3Data holds ownership of every S3-backed object this job produced,
-	// so the job's TTL cleanup goroutine can close them all.
-	S3Data []temp.S3BackedData
+	Slices []SliceResult `json:",omitempty"`
 }
 
-type JobState int32
+type JobStatus string
 
 const (
-	JobStatePending JobState = 1
-	JobStateRunning JobState = 2
-	JobStateDone    JobState = 3
-	JobStateFailed  JobState = 4
+	// JobStatusCreated is a job not finished yet; it is running while its lease is live.
+	JobStatusCreated   JobStatus = "created"
+	JobStatusCompleted JobStatus = "completed"
+	JobStatusFailed    JobStatus = "failed"
+	// JobStatusCleaned is an expired job whose S3 objects were deleted.
+	JobStatusCleaned JobStatus = "cleaned"
 )
 
-type Job struct {
-	JobId        string
-	Action       ActionType
-	State        JobState
-	Result       *JobResult
-	Error        error
-	CreatedAt    time.Time
-	EffectiveTTL time.Duration // negative means never expire
-	Mu           sync.RWMutex
+type FfmpegJob struct {
+	Id     uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	Action ActionType `gorm:"not null"`
+	// InputS3Path is owned by the caller; the job never deletes it.
+	InputS3Path     string `gorm:"not null"`
+	IntervalSeconds int32
+	OverlapSeconds  int32
+	Status          JobStatus `gorm:"not null"`
+	StartDate       time.Time
+	// TtlSeconds < 0 means the job never expires.
+	TtlSeconds int64
+	// Attempts counts the runs of the job; one cut short by a graceful
+	// shutdown is not counted.
+	Attempts int
+	// S3Ids are the temp-bucket paths of all output objects.
+	S3Ids  []string  `gorm:"serializer:json"`
+	Result JobResult `gorm:"serializer:json"`
+	Error  string
+	// LockedBy and LockedUntil are the lease of the pod processing the job.
+	LockedBy    *string
+	LockedUntil *time.Time
 }
+
+func (FfmpegJob) TableName() string { return "ffmpeg_job" }

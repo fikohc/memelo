@@ -65,8 +65,16 @@ func main() {
 		fx.Supply(cfg),
 		fx.Provide(ffmpegstorage.NewTmpDataServiceS3Adapter),
 		fx.Provide(ffmpegstorage.NewTmpDataService),
+		fx.Provide(ffmpegstorage.NewGormDb),
+		fx.Provide(ffmpegstorage.NewFfmpegJobStorage),
 		fx.Provide(service.NewFfmpegJobService),
 		fx.Provide(api.NewFfmpegServiceApi),
+		fx.Invoke(func(cfg *conf.Config) error {
+			return ffmpegstorage.RunMigrations(cfg, slog.With("service", "Migrator"))
+		}),
+		// Registered before Startup so on stop the server shuts down first,
+		// and no new job starts after the scheduler released its leases.
+		fx.Invoke(service.StartJobScheduler),
 		fx.Invoke(Startup),
 	).Run()
 }

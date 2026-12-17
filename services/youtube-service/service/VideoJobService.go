@@ -37,7 +37,8 @@ const finishTimeout = 10 * time.Second
 type VideoJobService interface {
 	CreateJob(ctx context.Context, req entity.DownloadRequest) (uuid.UUID, error)
 	GetJob(ctx context.Context, jobId uuid.UUID) (*entity.DownloadJob, error)
-	// ResumeJobs claims up to limit unfinished jobs with a free lease and runs them.
+	// ResumeJobs claims up to limit unfinished jobs with a free lease and runs
+	// them; a job out of attempts is failed instead.
 	ResumeJobs(ctx context.Context, limit int) (int, error)
 	// CleanExpiredJobs deletes the S3 objects of jobs past their TTL and marks them cleaned.
 	CleanExpiredJobs(ctx context.Context) (int, error)
@@ -56,6 +57,9 @@ type videoJobServiceImpl struct {
 	// jobTimeout bounds one run of a job; the heartbeat would otherwise keep a
 	// hung download leased forever.
 	jobTimeout time.Duration
+	// maxAttempts bounds how often a job is run, so a job that crashes its pod
+	// is not retried forever.
+	maxAttempts int
 	// runCtx is cancelled on Shutdown to stop the running downloads.
 	runCtx    context.Context
 	cancelRun context.CancelFunc
@@ -84,11 +88,26 @@ func (s *videoJobServiceImpl) ResumeJobs(ctx context.Context, limit int) (int, e
 		return 0, fmt.Errorf("claim created jobs: %w", err)
 	}
 
+	resumed := 0
 	for i := range jobs {
-		s.log.Info("Resuming job", "jobId", jobs[i].Id, "startDate", jobs[i].StartDate)
+		if jobs[i].Attempts > s.maxAttempts {
+			s.failExhausted(ctx, &jobs[i])
+			continue
+		}
+		s.log.Info("Resuming job", "jobId", jobs[i].Id, "startDate", jobs[i].StartDate, "attempt", jobs[i].Attempts)
 		s.startJob(&jobs[i])
+		resumed++
 	}
-	return len(jobs), nil
+	return resumed, nil
+}
+
+// failExhausted fails a claimed job that already used up its attempts.
+func (s *videoJobServiceImpl) failExhausted(ctx context.Context, job *entity.DownloadJob) {
+	errMsg := fmt.Sprintf("gave up after %d attempts", s.maxAttempts)
+	s.log.Error("Job out of attempts, failing it", "jobId", job.Id, "attempts", s.maxAttempts)
+	if _, err := s.jobStorage.Fail(ctx, job.Id, s.owner, errMsg); err != nil {
+		s.log.Error("Record job failure failed", "jobId", job.Id, "error", err)
+	}
 }
 
 func (s *videoJobServiceImpl) CleanExpiredJobs(ctx context.Context) (int, error) {
@@ -291,6 +310,7 @@ func NewVideoJobService(
 		jobTTL:         time.Duration(cfg.YouTube.JobTtlSeconds) * time.Second,
 		lease:          time.Duration(cfg.YouTube.LeaseSeconds) * time.Second,
 		jobTimeout:     time.Duration(cfg.YouTube.JobTimeoutSeconds) * time.Second,
+		maxAttempts:    cfg.YouTube.MaxAttempts,
 		runCtx:         runCtx,
 		cancelRun:      cancelRun,
 		log:            slog.With("service", "VideoJobService"),
