@@ -6,7 +6,6 @@ elastic:
   metadataIndex: melo-test-media-metadata
   tagIndex: melo-test-tag-metadata
 
-
 postgres:
   authDb: "melo-test-auth"
   telegramDb: "melo-test-telegram"

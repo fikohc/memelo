@@ -15,3 +15,13 @@ postgres:
 ingress:
   webappDomain: "webapp.prod.cluster.memelo.cloud"   # e.g. app.example.com
   webhookDomain: "tg-webhook.prod.cluster.memelo.cloud"  # e.g. hooks.example.com
+
+providers:
+  # Native Gemini passes videos by presigned URL; OpenRouter needs base64 data URLs (OOM risk).
+  extractor: gemini
+  embedder: gemini
+
+gemini:
+  extractorModelImage: "gemini-3-flash-preview"
+  extractorModelVideo: "gemini-3-flash-preview"
+  extractorModelAudio: "gemini-3-flash-preview"
