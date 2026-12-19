@@ -108,7 +108,7 @@ func newTestJobService(t *testing.T, maxConcurrent int) service.FfmpegJobService
 			MaxAttempts:       3,
 		},
 	}
-	svc, err := service.NewFfmpegJobService(cfg, testTmpDataService, testS3Ops, testJobStorage)
+	svc, err := service.NewFfmpegJobService(cfg, testTmpDataService, testS3Ops, testJobStorage, service.NewNoopResultPublisher())
 	if err != nil {
 		t.Fatalf("NewFfmpegJobService: %v", err)
 	}

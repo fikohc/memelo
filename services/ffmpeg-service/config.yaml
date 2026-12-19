@@ -28,3 +28,10 @@ job:
   JobTimeoutSeconds: 300
   MaxAttempts: 3
   CleanupIntervalSeconds: 60
+
+kafka:
+  Enabled: false
+  Brokers: localhost:9092
+  GroupId: ffmpeg-service
+  RequestTopic: ffmpeg.job.request
+  ResponseTopic: ffmpeg.job.response

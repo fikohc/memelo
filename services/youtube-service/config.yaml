@@ -26,3 +26,10 @@ youtube:
   ApiHost: p.savenow.to
   VideoFormat: "720"
   MaxDuration: 10
+
+kafka:
+  Enabled: false
+  Brokers: localhost:9092
+  GroupId: youtube-service
+  RequestTopic: youtube.download.request
+  ResponseTopic: youtube.download.response
