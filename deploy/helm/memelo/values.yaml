@@ -83,7 +83,7 @@ postgres:
 kafka:
   tls: false
   # "", plain, scram-sha-256 or scram-sha-512
-  saslMechanism: ""
+  saslMechanism: "plain"
   topics:
     storageRequest: storage.job.request
     storageResponse: storage.job.response
