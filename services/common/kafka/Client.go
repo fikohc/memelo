@@ -86,6 +86,7 @@ func NewClient(cfg *Config, opts ...kgo.Opt) (*kgo.Client, error) {
 	base := []kgo.Opt{
 		kgo.SeedBrokers(ParseBrokers(cfg.Brokers)...),
 		kgo.AllowAutoTopicCreation(),
+		kgo.WithLogger(newClientLogger()),
 	}
 	if cfg.Tls {
 		base = append(base, kgo.DialTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12}))

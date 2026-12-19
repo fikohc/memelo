@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/twmb/franz-go v1.22.4
+	github.com/twmb/franz-go/plugin/kslog v1.0.0
 	google.golang.org/protobuf v1.36.11
 )
 
