@@ -2,6 +2,7 @@ package functional_test //nolint
 
 import (
 	"context"
+	commonservice "github.com/fikohc/memelo/common/service"
 	"strings"
 	"testing"
 	"time"
@@ -9,7 +10,6 @@ import (
 	v1 "github.com/fikohc/memelo/gen/proto/v1"
 	"github.com/fikohc/memelo/storage-service/entity"
 	"github.com/fikohc/memelo/storage-service/service/job"
-	"github.com/fikohc/memelo/storage-service/storage"
 	"github.com/google/uuid"
 	"github.com/minio/minio-go/v7"
 )
@@ -102,7 +102,7 @@ func TestCreateMemeJob_DeletesOwnedTempObjects_KeepsMemeObjects(t *testing.T) {
 	if j.Status != entity.JobStatusDone {
 		t.Fatalf("status = %s, want done", j.Status)
 	}
-	if left := objectsUnder(t, testTempBucket, storage.JobObjectPath(id, "")); len(left) != 0 {
+	if left := objectsUnder(t, testTempBucket, commonservice.JobObjectPath(id, "")); len(left) != 0 {
 		t.Fatalf("temp objects of the job left after cleanup: %v", left)
 	}
 	if kept := objectsUnder(t, testMediaBucket, j.Data.S3Id.String()+"/"); len(kept) != 2 {
@@ -158,7 +158,7 @@ func TestCreateMemeJob_Duplicate_LeavesNothingBehind(t *testing.T) {
 			t.Errorf("ledger %s is %s, want only deleted temp objects", key, state)
 		}
 	}
-	if left := objectsUnder(t, testTempBucket, storage.JobObjectPath(id, "")); len(left) != 0 {
+	if left := objectsUnder(t, testTempBucket, commonservice.JobObjectPath(id, "")); len(left) != 0 {
 		t.Fatalf("temp objects left after cleanup: %v", left)
 	}
 }
@@ -221,7 +221,7 @@ func TestCreateVideoJob_FfmpegFails_RetriedThenFailed(t *testing.T) {
 	if got := requestStates(t, id)["convert"]; len(got) != 2 {
 		t.Fatalf("convert requests = %v, want 2 attempts", got)
 	}
-	if left := objectsUnder(t, testTempBucket, storage.JobObjectPath(id, "")); len(left) != 0 {
+	if left := objectsUnder(t, testTempBucket, commonservice.JobObjectPath(id, "")); len(left) != 0 {
 		t.Fatalf("temp objects of the failed job left: %v", left)
 	}
 }

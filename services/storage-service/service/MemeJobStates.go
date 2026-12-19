@@ -439,7 +439,7 @@ type savingState struct {
 	save     PipelineSaveService
 	metadata storage.MetadataStorageService
 	media    storage.MediaStorageService
-	ledger   storage.JobStorage
+	ledger   storage.JobObjectStorage
 	log      *slog.Logger
 }
 
@@ -481,7 +481,7 @@ func (s *savingState) saveNew(ctx context.Context, j *entity.Job, pc *MetadataPi
 	// same paths: the ids were fixed at NEW.
 	for _, a := range pc.StorageArtifacts {
 		path := storage.MediaObjectPath(d.S3Id, storageMediaType(j.MediaType, a.Type))
-		if err := s.ledger.Reserve(ctx, j.Id, entity.BucketMedia, path); err != nil {
+		if err := s.ledger.Reserve(ctx, j.Id, entity.BucketMedia, path, false); err != nil {
 			return job.Outcome{}, err
 		}
 	}
@@ -624,7 +624,7 @@ func NewSavingJobState(
 	save PipelineSaveService,
 	metadata storage.MetadataStorageService,
 	media storage.MediaStorageService,
-	ledger storage.JobStorage,
+	ledger storage.JobObjectStorage,
 ) job.State {
 	return &savingState{p: newJobPipeline(tmp), save: save, metadata: metadata, media: media, ledger: ledger, log: slog.With("state", "saving")}
 }

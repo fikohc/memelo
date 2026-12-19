@@ -21,7 +21,9 @@ const (
 
 var (
 	testDb      *gorm.DB
+	testDsn     string
 	testStorage ffmpegstorage.FfmpegJobStorage
+	testObjects ffmpegstorage.JobObjectStorage
 )
 
 func TestMain(m *testing.M) {
@@ -43,6 +45,7 @@ func TestMain(m *testing.M) {
 		log.Fatalf("postgres connection string: %v", err)
 	}
 
+	testDsn = dsn
 	cfg := &conf.Config{Postgres: &conf.PostgresConfig{Dsn: dsn}}
 	if err := ffmpegstorage.RunMigrations(cfg, slog.Default()); err != nil {
 		log.Fatalf("run migrations: %v", err)
@@ -53,6 +56,7 @@ func TestMain(m *testing.M) {
 		log.Fatalf("open db: %v", err)
 	}
 	testStorage = ffmpegstorage.NewFfmpegJobStorage(testDb)
+	testObjects = ffmpegstorage.NewJobObjectStorage(testDb)
 
 	os.Exit(m.Run())
 }

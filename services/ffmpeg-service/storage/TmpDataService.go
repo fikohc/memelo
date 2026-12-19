@@ -12,6 +12,9 @@ func NewTmpDataServiceS3Adapter(cfg *conf.Config) (TmpDataServiceS3OperationsAda
 	return commonstorage.NewS3OperationsAdapter(cfg.TempStorage)
 }
 
-func NewTmpDataService(adapter TmpDataServiceS3OperationsAdapter) (commonservice.TmpDataService, error) {
-	return commonservice.NewTmpDataS3Service(adapter)
+// NewTmpDataService is the scoped temp-data service: inside a job scope
+// (commonservice.WithJobScope) the outputs a job uploads are recorded in its
+// ledger and deleted by its cleanup, not by Close.
+func NewTmpDataService(adapter TmpDataServiceS3OperationsAdapter, objects JobObjectStorage) (commonservice.TmpDataService, error) {
+	return commonservice.NewScopedTmpDataService(adapter, objects)
 }

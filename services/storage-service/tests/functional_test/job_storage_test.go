@@ -2,7 +2,9 @@ package functional_test //nolint
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	commonservice "github.com/fikohc/memelo/common/service"
 	"testing"
 	"time"
 
@@ -156,15 +158,38 @@ func TestJobStorage_Receive_StoresOnceAndWakesJob(t *testing.T) {
 func TestJobStorage_Reserve_PathOfAnotherJobRejected(t *testing.T) {
 	ctx := context.Background()
 	a, b := newHeldJob(t), newHeldJob(t)
-	path := storage.JobObjectPath(a.Id, "x.jpg")
+	path := commonservice.JobObjectPath(a.Id, "x.jpg")
 
-	if err := testJobs.Reserve(ctx, a.Id, entity.BucketTemp, path); err != nil {
+	if err := testObjects.Reserve(ctx, a.Id, entity.BucketTemp, path, false); err != nil {
 		t.Fatalf("reserve: %v", err)
 	}
-	if err := testJobs.Reserve(ctx, a.Id, entity.BucketTemp, path); err != nil {
+	if err := testObjects.Reserve(ctx, a.Id, entity.BucketTemp, path, false); err != nil {
 		t.Fatalf("reserve again by the owner: %v", err)
 	}
-	if err := testJobs.Reserve(ctx, b.Id, entity.BucketTemp, path); !errors.Is(err, storage.ErrObjectOwnedByOtherJob) {
+	if err := testObjects.Reserve(ctx, b.Id, entity.BucketTemp, path, false); !errors.Is(err, storage.ErrObjectOwnedByOtherJob) {
 		t.Fatalf("reserve by another job: err = %v, want ErrObjectOwnedByOtherJob", err)
 	}
 }
+
+func TestJobStorage_Reserve_OnCleanedJob_MakesItUncleaned(t *testing.T) {
+	ctx := context.Background()
+	j := newHeldJob(t)
+	// A finished, cleaned job, as after the scheduler's cleanup.
+	if err := execErr(testDb.Exec("UPDATE job SET status = $1, cleaned = true WHERE id = $2", entity.JobStatusFailed, j.Id)); err != nil {
+		t.Fatal(err)
+	}
+
+	// A late run reserves an object after the cleanup.
+	if err := testObjects.Reserve(ctx, j.Id, entity.BucketTemp, commonservice.JobObjectPath(j.Id, "late.jpg"), false); err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+	var cleaned bool
+	if err := testDb.QueryRow("SELECT cleaned FROM job WHERE id = $1", j.Id).Scan(&cleaned); err != nil {
+		t.Fatal(err)
+	}
+	if cleaned {
+		t.Error("a job that reserved a new object must not stay cleaned: its cleanup would never delete it")
+	}
+}
+
+func execErr(_ sql.Result, err error) error { return err }

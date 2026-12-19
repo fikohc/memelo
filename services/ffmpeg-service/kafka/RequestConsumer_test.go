@@ -210,3 +210,23 @@ func TestToResultEvent_CompletedSliceJob(t *testing.T) {
 		t.Fatalf("event = %v, want a DONE event with one slice", ev)
 	}
 }
+
+func TestToResultState_CleanedJob(t *testing.T) {
+	cases := []struct {
+		status entity.JobStatus
+		want   v1.FfmpegJobState
+	}{
+		// The outputs are gone.
+		{entity.JobStatusCompleted, v1.FfmpegJobState_FFMPEG_JOB_STATE_CLEANED},
+		// Expired before it ran.
+		{entity.JobStatusCreated, v1.FfmpegJobState_FFMPEG_JOB_STATE_CLEANED},
+		// A failed job keeps its error.
+		{entity.JobStatusFailed, v1.FfmpegJobState_FFMPEG_JOB_STATE_FAILED},
+	}
+	for _, c := range cases {
+		job := &entity.FfmpegJob{Status: c.status, Cleaned: true}
+		if got := toResultEvent(job).State; got != c.want {
+			t.Errorf("cleaned %s job: state = %v, want %v", c.status, got, c.want)
+		}
+	}
+}

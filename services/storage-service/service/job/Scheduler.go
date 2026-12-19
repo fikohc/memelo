@@ -148,7 +148,7 @@ func (e *engineImpl) cleanFinished(ctx context.Context) error {
 }
 
 func (e *engineImpl) cleanJob(ctx context.Context, j entity.Job) error {
-	objs, err := e.storage.ListReserved(ctx, j.Id)
+	objs, err := e.objects.ListReserved(ctx, j.Id)
 	if err != nil {
 		return err
 	}
@@ -156,7 +156,7 @@ func (e *engineImpl) cleanJob(ctx context.Context, j entity.Job) error {
 		if err := e.deleter.Delete(ctx, o.Bucket, o.Path); err != nil {
 			return fmt.Errorf("delete %s/%s: %w", o.Bucket, o.Path, err)
 		}
-		if err := e.storage.MarkObjectDeleted(ctx, o.Bucket, o.Path); err != nil {
+		if err := e.objects.MarkObjectDeleted(ctx, o.Bucket, o.Path); err != nil {
 			return err
 		}
 	}

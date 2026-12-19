@@ -303,10 +303,12 @@ const (
 // JobObject is a ledger row: an S3 object a job owns. It is written before the
 // object is uploaded, so no owned object exists the ledger doesn't know about.
 type JobObject struct {
-	Bucket    ObjectBucket `gorm:"primaryKey"`
-	Path      string       `gorm:"primaryKey"`
-	JobId     uuid.UUID    `gorm:"type:uuid"`
-	State     JobObjectState
+	Bucket ObjectBucket `gorm:"primaryKey"`
+	Path   string       `gorm:"primaryKey"`
+	JobId  uuid.UUID    `gorm:"type:uuid"`
+	State  JobObjectState
+	// Export: handed to another service (deleted at the job's end + TTL).
+	Export    bool
 	CreatedAt time.Time
 }
 

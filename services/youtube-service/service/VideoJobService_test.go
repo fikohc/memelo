@@ -48,7 +48,7 @@ func (f *fakeJobStorage) ClaimCreated(context.Context, string, time.Duration, in
 	return f.claimable, nil
 }
 
-func (f *fakeJobStorage) Complete(context.Context, uuid.UUID, string, []string, string) (bool, error) {
+func (f *fakeJobStorage) Complete(context.Context, uuid.UUID, string, string, string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.completed++
@@ -60,6 +60,7 @@ func newTestJobService(storage *fakeJobStorage, lease time.Duration, jobTimeout 
 	return &videoJobServiceImpl{
 		downloader:  hangingDownloader{},
 		jobStorage:  storage,
+		objects:     noObjects{},
 		owner:       "test-pod",
 		lease:       lease,
 		jobTimeout:  jobTimeout,
@@ -69,6 +70,12 @@ func newTestJobService(storage *fakeJobStorage, lease time.Duration, jobTimeout 
 		log:         slog.Default(),
 	}
 }
+
+// noObjects is a ledger without objects.
+type noObjects struct{}
+
+func (noObjects) ListReserved(context.Context, uuid.UUID, bool) ([]string, error) { return nil, nil }
+func (noObjects) MarkDeleted(context.Context, uuid.UUID, string) error            { return nil }
 
 func testJob() *entity.DownloadJob {
 	return &entity.DownloadJob{Id: uuid.New(), Url: "https://youtu.be/x", Status: entity.JobStatusCreated}

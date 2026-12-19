@@ -3,6 +3,7 @@ package functional_test
 import (
 	"context"
 	"errors"
+	commonservice "github.com/fikohc/memelo/common/service"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -54,11 +55,12 @@ func TestImageJob_ShowsEachStateAndCleansUp(t *testing.T) {
 
 	sent := testServices.Sent(chat)
 	if len(sent) != 1 || sent[0].Kind != entity.RequestKindStorage || sent[0].MediaType != entity.ResultTypeImage ||
-		sent[0].InputS3Path != "telegram/"+id.String()+".jpeg" || !sent[0].InputExisted {
-		t.Fatalf("requests = %+v, want one storage request with the uploaded image", sent)
+		!strings.HasPrefix(sent[0].InputS3Path, commonservice.JobObjectPath(id, "")) || !strings.HasSuffix(sent[0].InputS3Path, ".jpeg") ||
+		!sent[0].InputExisted {
+		t.Fatalf("requests = %+v, want one storage request with the image uploaded under the job's prefix", sent)
 	}
-	if objectExists(t, sent[0].InputS3Path) {
-		t.Error("the job's upload must be deleted once the meme is stored")
+	if left, reserved := jobObjectsLeft(t, id); len(left) != 0 || reserved != 0 {
+		t.Errorf("objects left = %v, reserved = %d; the job's upload must be deleted once the job is done", left, reserved)
 	}
 	cached, err := testMediaCache.GetMany(context.Background(), []uuid.UUID{memeId})
 	if err != nil || cached[memeId].FileId != "img-1" || cached[memeId].Type != entity.ResultTypeImage {
@@ -139,8 +141,11 @@ func TestStorageFailed_JobFailsShowsErrorDeletesUpload(t *testing.T) {
 	if last := texts[len(texts)-1]; last != "❌ saving the meme failed: bad media" {
 		t.Errorf("last text = %q, want the error", last)
 	}
-	if objectExists(t, "telegram/"+id.String()+".jpeg") {
-		t.Error("the upload of a failed job must be deleted")
+	if sent := testServices.Sent(chat); len(sent) == 0 || !sent[0].InputExisted {
+		t.Fatal("the storage request must have carried the job's upload")
+	}
+	if left, reserved := jobObjectsLeft(t, id); len(left) != 0 || reserved != 0 {
+		t.Errorf("objects left = %v, reserved = %d; the upload of a failed job must be deleted", left, reserved)
 	}
 	if len(testServices.Sent(chat)) != 1 {
 		t.Error("a permanent failure must not be retried")

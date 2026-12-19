@@ -27,7 +27,7 @@ var (
 	errLeaseLost  = errors.New("job lease lost")
 )
 
-// cleanupBatchSize caps how many expired jobs one CleanExpiredJobs call cleans.
+// cleanupBatchSize caps how many jobs one CleanFinishedJobs call cleans.
 const cleanupBatchSize = 100
 
 // replyBatchSize caps how many results one PublishPendingReplies call publishes.
@@ -42,8 +42,9 @@ type VideoJobService interface {
 	// ResumeJobs claims up to limit unfinished jobs with a free lease and runs
 	// them; a job out of attempts is failed instead.
 	ResumeJobs(ctx context.Context, limit int) (int, error)
-	// CleanExpiredJobs deletes the S3 objects of jobs past their TTL and marks them cleaned.
-	CleanExpiredJobs(ctx context.Context) (int, error)
+	// CleanFinishedJobs deletes the due S3 objects of jobs and marks the jobs
+	// that own none anymore cleaned.
+	CleanFinishedJobs(ctx context.Context) (int, error)
 	// Shutdown stops the running jobs and releases their leases, so other pods take them over.
 	Shutdown(ctx context.Context) error
 
@@ -62,6 +63,7 @@ type videoJobServiceImpl struct {
 	downloader     YouTubeDownloader[temp.S3BackedData]
 	tmpDataService commonservice.TmpDataService
 	s3             ytstorage.TmpDataServiceS3OperationsAdapter
+	objects        commonservice.JobObjectStore
 	jobStorage     ytstorage.DownloadJobStorage
 	publisher      JobResultPublisher
 	owner          string
@@ -193,28 +195,32 @@ func (s *videoJobServiceImpl) failExhausted(ctx context.Context, job *entity.Dow
 	}
 }
 
-func (s *videoJobServiceImpl) CleanExpiredJobs(ctx context.Context) (int, error) {
-	jobs, err := s.jobStorage.ClaimExpired(ctx, s.owner, s.lease, cleanupBatchSize)
+// CleanFinishedJobs deletes the objects of jobs that are due: internal
+// objects once a job finished, export objects (the download) at its end +
+// TTL or at once if it failed. A job is cleaned once it owns no objects.
+func (s *videoJobServiceImpl) CleanFinishedJobs(ctx context.Context) (int, error) {
+	claims, err := s.jobStorage.ClaimUncleaned(ctx, s.owner, s.lease, cleanupBatchSize)
 	if err != nil {
-		return 0, fmt.Errorf("claim expired jobs: %w", err)
+		return 0, fmt.Errorf("claim uncleaned jobs: %w", err)
 	}
 
 	cleaned := 0
-	for _, job := range jobs {
-		if err := s.deleteObjects(ctx, job.S3Ids); err != nil {
+	for _, claim := range claims {
+		deleted, err := commonservice.CleanJobObjects(ctx, s.objects, s.s3, claim.Id, claim.ExportDue)
+		if err != nil {
 			// The lease lapses and a later run retries the job.
-			s.log.Error("Clean expired job failed", "jobId", job.Id, "error", err)
+			s.log.Error("Clean job failed", "jobId", claim.Id, "error", err)
 			continue
 		}
 
-		ok, err := s.jobStorage.MarkCleaned(ctx, job.Id, s.owner)
+		ok, err := s.jobStorage.FinishCleanup(ctx, claim.Id, s.owner)
 		if err != nil {
-			s.log.Error("Mark job cleaned failed", "jobId", job.Id, "error", err)
+			s.log.Error("Finish job cleanup failed", "jobId", claim.Id, "error", err)
 			continue
 		}
 		if ok {
 			cleaned++
-			s.log.Info("Cleaned up expired job", "jobId", job.Id, "s3Ids", job.S3Ids)
+			s.log.Info("Cleaned up job", "jobId", claim.Id, "deletedObjects", deleted, "exports", claim.ExportDue)
 		}
 	}
 	return cleaned, nil
@@ -257,7 +263,7 @@ func (s *videoJobServiceImpl) runJob(job *entity.DownloadJob) {
 	log := s.log.With("jobId", job.Id)
 	leaseCtx, cancelLease := context.WithCancelCause(s.runCtx)
 	defer cancelLease(nil)
-	ctx, cancel := context.WithTimeoutCause(leaseCtx, s.jobTimeout, errJobTimeout)
+	ctx, cancel := context.WithTimeoutCause(commonservice.WithJobScope(leaseCtx, job.Id), s.jobTimeout, errJobTimeout)
 	defer cancel()
 	go s.heartbeat(ctx, cancelLease, job.Id)
 
@@ -279,20 +285,23 @@ func (s *videoJobServiceImpl) runJob(job *entity.DownloadJob) {
 			log.Error("Record job failure failed", "error", err)
 			return
 		}
+		// A failed job's partial upload is of no use: the next cleanup deletes it.
 		if ok && job.Reply {
 			s.publishReply(finishCtx, job.Id)
 		}
 		return
 	}
+	// In the job scope, closing keeps the upload: it is an export object in
+	// the job's ledger, deleted at the job's end + TTL.
+	helper.QuietClose(result.S3Data, s.log)
 
-	ok, err := s.jobStorage.Complete(finishCtx, job.Id, s.owner, []string{result.S3Path}, result.MimeType)
+	ok, err := s.jobStorage.Complete(finishCtx, job.Id, s.owner, result.S3Path, result.MimeType)
 	if err != nil || !ok {
-		// The job was not recorded as ours, so nothing will ever clean this upload.
-		log.Warn("Job result not recorded, deleting upload", "ok", ok, "error", err)
-		helper.QuietClose(result.S3Data, s.log)
+		// Another pod holds the job now. This run's upload is in the job's
+		// ledger and is deleted with the job's after the TTL.
+		log.Warn("Job result not recorded", "ok", ok, "error", err)
 		return
 	}
-	// The upload is not closed: it must outlive the job and is deleted after the TTL.
 	log.Info("Job completed", "s3Path", result.S3Path)
 	if job.Reply {
 		s.publishReply(finishCtx, job.Id)
@@ -324,15 +333,6 @@ func (s *videoJobServiceImpl) heartbeat(ctx context.Context, cancel context.Canc
 	}
 }
 
-func (s *videoJobServiceImpl) deleteObjects(ctx context.Context, s3Ids []string) error {
-	for _, s3Id := range s3Ids {
-		if err := s.s3.Delete(ctx, s3Id); err != nil {
-			return fmt.Errorf("delete s3 object %s: %w", s3Id, err)
-		}
-	}
-	return nil
-}
-
 // downloadAndStore downloads the video, uploads to temp S3, and returns the result.
 // The caller owns the S3Data in the result and is responsible for closing it.
 func (s *videoJobServiceImpl) downloadAndStore(ctx context.Context, req entity.DownloadRequest) (*entity.VideoDownloadResult, error) {
@@ -342,7 +342,8 @@ func (s *videoJobServiceImpl) downloadAndStore(ctx context.Context, req entity.D
 		req.YoutubeURL,
 		func(ctx context.Context, reader io.Reader, mt string) (temp.S3BackedData, error) {
 			mimeType = mt
-			return s.tmpDataService.ByReaderUpload(ctx, mt, reader)
+			// The download is handed to the caller: an export object.
+			return s.tmpDataService.ByReaderUpload(commonservice.WithExport(ctx), mt, reader)
 		})
 	if err != nil {
 		return nil, fmt.Errorf("download failed: %w", err)
@@ -390,6 +391,7 @@ func NewVideoJobService(
 	tmpDataService commonservice.TmpDataService,
 	s3 ytstorage.TmpDataServiceS3OperationsAdapter,
 	jobStorage ytstorage.DownloadJobStorage,
+	objects ytstorage.JobObjectStorage,
 	publisher JobResultPublisher,
 ) (VideoJobService, error) {
 	runCtx, cancelRun := context.WithCancel(context.Background())
@@ -398,6 +400,7 @@ func NewVideoJobService(
 		tmpDataService: tmpDataService,
 		s3:             s3,
 		jobStorage:     jobStorage,
+		objects:        objects,
 		publisher:      publisher,
 		owner:          newOwnerId(),
 		jobTTL:         time.Duration(cfg.YouTube.JobTtlSeconds) * time.Second,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	commonservice "github.com/fikohc/memelo/common/service"
 	"log/slog"
 	"os"
 	"sync"
@@ -30,11 +31,6 @@ type Progress interface {
 	// Show puts text in the job's progress message. Best-effort: failures
 	// are logged by the implementation and never fail the job.
 	Show(ctx context.Context, j *entity.Job, text string, parseMode string)
-}
-
-// Finisher runs after a job reached a terminal status (best-effort).
-type Finisher interface {
-	Finish(ctx context.Context, j *entity.Job)
 }
 
 type Config struct {
@@ -80,7 +76,8 @@ type engineImpl struct {
 	registry *Registry
 	sender   RequestSender
 	progress Progress
-	finisher Finisher
+	objects  storage.JobObjectStorage
+	s3       storage.TmpDataServiceS3OperationsAdapter
 	cfg      Config
 	owner    string
 	log      *slog.Logger
@@ -95,7 +92,15 @@ type engineImpl struct {
 	lastPurge time.Time
 }
 
-func NewEngine(st storage.JobStorage, registry *Registry, sender RequestSender, progress Progress, finisher Finisher, cfg Config) Engine {
+func NewEngine(
+	st storage.JobStorage,
+	registry *Registry,
+	sender RequestSender,
+	progress Progress,
+	objects storage.JobObjectStorage,
+	s3 storage.TmpDataServiceS3OperationsAdapter,
+	cfg Config,
+) Engine {
 	host, _ := os.Hostname()
 	ctx, cancel := context.WithCancel(context.Background())
 	return &engineImpl{
@@ -103,7 +108,8 @@ func NewEngine(st storage.JobStorage, registry *Registry, sender RequestSender, 
 		registry: registry,
 		sender:   sender,
 		progress: progress,
-		finisher: finisher,
+		objects:  objects,
+		s3:       s3,
 		cfg:      cfg,
 		owner:    fmt.Sprintf("%s-%s", host, uuid.NewString()[:8]),
 		log:      slog.With("service", "TelegramJobEngine"),
@@ -210,7 +216,8 @@ func (e *engineImpl) freeWorkers() int {
 // run runs a leased job's states until it waits, fails an attempt, finishes
 // or loses its lease.
 func (e *engineImpl) run(j *entity.Job) {
-	ctx, cancel := context.WithCancel(e.ctx)
+	// Temp data the states create belongs to the job (commonservice.WithJobScope).
+	ctx, cancel := context.WithCancel(commonservice.WithJobScope(e.ctx, j.Id))
 	defer cancel()
 	stopHeartbeat := e.heartbeat(ctx, cancel, j.Id)
 	defer stopHeartbeat()
@@ -316,7 +323,6 @@ func (e *engineImpl) transition(ctx context.Context, j *entity.Job, status entit
 	}
 	if terminal {
 		e.log.InfoContext(ctx, "Job finished", "jobId", j.Id, "status", status, "memeId", j.MemeId, "error", j.Error)
-		e.finisher.Finish(ctx, j)
 	}
 	return true
 }
@@ -369,6 +375,7 @@ func (e *engineImpl) Tick(ctx context.Context) {
 	e.failOverdue(ctx)
 	e.resend(ctx)
 	e.claimRunnable(ctx)
+	e.cleanFinished(ctx)
 	e.purge(ctx)
 }
 
@@ -415,6 +422,31 @@ func (e *engineImpl) claimRunnable(ctx context.Context) {
 	}
 	for i := range jobs {
 		e.start(&jobs[i])
+	}
+}
+
+// cleanFinished deletes the objects finished jobs own (their upload; all
+// internal) and marks the jobs cleaned. On an error the lease lapses and a
+// later tick retries what is left.
+func (e *engineImpl) cleanFinished(ctx context.Context) {
+	ids, err := e.storage.ClaimUncleaned(ctx, e.owner, e.cfg.Lease, claimBatch)
+	if err != nil {
+		e.log.ErrorContext(ctx, "Claim uncleaned jobs failed", "error", err)
+		return
+	}
+	for _, id := range ids {
+		n, err := commonservice.CleanJobObjects(ctx, e.objects, e.s3, id, true)
+		if err != nil {
+			e.log.WarnContext(ctx, "Delete job objects failed", "jobId", id, "error", err)
+			continue
+		}
+		if _, err := e.storage.FinishCleanup(ctx, id, e.owner); err != nil {
+			e.log.ErrorContext(ctx, "Finish job cleanup failed", "jobId", id, "error", err)
+			continue
+		}
+		if n > 0 {
+			e.log.InfoContext(ctx, "Deleted job objects", "jobId", id, "count", n)
+		}
 	}
 }
 

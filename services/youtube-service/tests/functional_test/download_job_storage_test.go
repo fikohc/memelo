@@ -3,6 +3,7 @@ package functional_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ const (
 
 func resetState(t *testing.T) {
 	t.Helper()
-	if err := testDb.Exec("TRUNCATE download_job").Error; err != nil {
+	if err := testDb.Exec("TRUNCATE download_job CASCADE").Error; err != nil {
 		t.Fatalf("reset state: %v", err)
 	}
 }
@@ -49,10 +50,27 @@ func expireLease(t *testing.T, id uuid.UUID) {
 	}
 }
 
-// ageJob moves the job's start date into the past, past a TTL of up to an hour.
+// markDeleted marks the job's reserved objects deleted, as the cleanup does
+// after deleting them (these tests have no S3).
+func markDeleted(t *testing.T, id uuid.UUID, withExport bool) {
+	t.Helper()
+	ctx := context.Background()
+	paths, err := testObjects.ListReserved(ctx, id, withExport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		if err := testObjects.MarkDeleted(ctx, id, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// ageJob moves the job's start (and end) date into the past, past a TTL of
+// up to an hour.
 func ageJob(t *testing.T, id uuid.UUID) {
 	t.Helper()
-	if err := testDb.Exec("UPDATE download_job SET start_date = now() - interval '2 hours' WHERE id = ?", id).Error; err != nil {
+	if err := testDb.Exec("UPDATE download_job SET start_date = now() - interval '2 hours', finished_at = finished_at - interval '2 hours' WHERE id = ?", id).Error; err != nil {
 		t.Fatalf("age job: %v", err)
 	}
 }
@@ -115,7 +133,7 @@ func TestClaimCreated_RespectsLimit_SkipsExpiredAndFinishedJobs(t *testing.T) {
 	expireLease(t, expired.Id)
 	ageJob(t, expired.Id)
 	completed := createJob(t, ownerA, ttl)
-	if ok, err := testStorage.Complete(ctx, completed.Id, ownerA, []string{"a.mp4"}, "video/mp4"); err != nil || !ok {
+	if ok, err := testStorage.Complete(ctx, completed.Id, ownerA, "a.mp4", "video/mp4"); err != nil || !ok {
 		t.Fatalf("complete: ok=%v err=%v", ok, err)
 	}
 
@@ -189,13 +207,13 @@ func TestLeaseOwnership_OnlyOwnerCanExtendAndFinish(t *testing.T) {
 	if ok, err := testStorage.ExtendLease(ctx, job.Id, ownerB, lease); err != nil || ok {
 		t.Errorf("extend by non-owner: ok=%v err=%v, want false", ok, err)
 	}
-	if ok, err := testStorage.Complete(ctx, job.Id, ownerB, []string{"b.mp4"}, "video/mp4"); err != nil || ok {
+	if ok, err := testStorage.Complete(ctx, job.Id, ownerB, "b.mp4", "video/mp4"); err != nil || ok {
 		t.Errorf("complete by non-owner: ok=%v err=%v, want false", ok, err)
 	}
 	if ok, err := testStorage.ExtendLease(ctx, job.Id, ownerA, lease); err != nil || !ok {
 		t.Errorf("extend by owner: ok=%v err=%v, want true", ok, err)
 	}
-	if ok, err := testStorage.Complete(ctx, job.Id, ownerA, []string{"a.mp4"}, "video/mp4"); err != nil || !ok {
+	if ok, err := testStorage.Complete(ctx, job.Id, ownerA, "a.mp4", "video/mp4"); err != nil || !ok {
 		t.Fatalf("complete by owner: ok=%v err=%v, want true", ok, err)
 	}
 
@@ -203,8 +221,8 @@ func TestLeaseOwnership_OnlyOwnerCanExtendAndFinish(t *testing.T) {
 	if done.Status != entity.JobStatusCompleted || done.MimeType != "video/mp4" {
 		t.Errorf("status = %q, mime = %q, want completed video/mp4", done.Status, done.MimeType)
 	}
-	if len(done.S3Ids) != 1 || done.S3Ids[0] != "a.mp4" {
-		t.Errorf("s3Ids = %v, want [a.mp4]", done.S3Ids)
+	if done.S3Path != "a.mp4" {
+		t.Errorf("s3Path = %q, want a.mp4", done.S3Path)
 	}
 	if done.LockedBy != nil || done.LockedUntil != nil {
 		t.Errorf("lease = %v/%v, want released", done.LockedBy, done.LockedUntil)
@@ -215,49 +233,113 @@ func TestLeaseOwnership_OnlyOwnerCanExtendAndFinish(t *testing.T) {
 	}
 }
 
-func TestClaimExpired_TakesOnlyExpiredJobsWithFreeLease(t *testing.T) {
+func TestClaimUncleaned_TakesJobsWhoseObjectsAreDue(t *testing.T) {
 	resetState(t)
 	ctx := context.Background()
+	reserve := func(id uuid.UUID, path string, export bool) {
+		t.Helper()
+		if err := testObjects.Reserve(ctx, id, path, export); err != nil {
+			t.Fatalf("reserve: %v", err)
+		}
+	}
+	complete := func(j *entity.DownloadJob) {
+		t.Helper()
+		if ok, err := testStorage.Complete(ctx, j.Id, ownerA, "a.mp4", "video/mp4"); err != nil || !ok {
+			t.Fatalf("complete: ok=%v err=%v", ok, err)
+		}
+	}
 
 	expired := createJob(t, ownerA, ttl)
-	if ok, err := testStorage.Complete(ctx, expired.Id, ownerA, []string{"a.mp4"}, "video/mp4"); err != nil || !ok {
-		t.Fatalf("complete: ok=%v err=%v", ok, err)
-	}
+	reserve(expired.Id, "expired/out.mp4", true)
+	complete(expired)
 	ageJob(t, expired.Id)
 
+	fresh := createJob(t, ownerA, ttl) // only exports, not due yet
+	reserve(fresh.Id, "fresh/out.mp4", true)
+	complete(fresh)
+
+	withInternal := createJob(t, ownerA, ttl) // internal objects go at once
+	reserve(withInternal.Id, "internal/tmp.bin", false)
+	reserve(withInternal.Id, "internal/out.mp4", true)
+	complete(withInternal)
+
+	failed := createJob(t, ownerA, ttl) // a failed job's exports go at once
+	reserve(failed.Id, "failed/out.mp4", true)
+	if ok, err := testStorage.Fail(ctx, failed.Id, ownerA, "boom"); err != nil || !ok {
+		t.Fatalf("fail: ok=%v err=%v", ok, err)
+	}
+
 	neverExpires := createJob(t, ownerA, -1)
-	expireLease(t, neverExpires.Id)
+	reserve(neverExpires.Id, "never/out.mp4", true)
+	complete(neverExpires)
 	ageJob(t, neverExpires.Id)
 
 	running := createJob(t, ownerA, ttl)
 	ageJob(t, running.Id)
 
-	createJob(t, ownerA, ttl)
-
-	claimed, err := testStorage.ClaimExpired(ctx, ownerB, lease, 10)
+	claimed, err := testStorage.ClaimUncleaned(ctx, ownerB, lease, 10)
 	if err != nil {
-		t.Fatalf("claim expired: %v", err)
+		t.Fatalf("claim uncleaned: %v", err)
 	}
-	if len(claimed) != 1 || claimed[0].Id != expired.Id {
-		t.Fatalf("claimed %v, want only job %s", claimed, expired.Id)
+	got := map[uuid.UUID]bool{}
+	for _, c := range claimed {
+		got[c.Id] = c.ExportDue
 	}
-	if len(claimed[0].S3Ids) != 1 || claimed[0].S3Ids[0] != "a.mp4" {
-		t.Errorf("s3Ids = %v, want [a.mp4]", claimed[0].S3Ids)
-	}
-
-	if ok, err := testStorage.MarkCleaned(ctx, expired.Id, ownerB); err != nil || !ok {
-		t.Fatalf("mark cleaned: ok=%v err=%v", ok, err)
-	}
-	if status := getJob(t, expired.Id).Status; status != entity.JobStatusCleaned {
-		t.Errorf("status = %q, want %q", status, entity.JobStatusCleaned)
+	want := map[uuid.UUID]bool{expired.Id: true, withInternal.Id: false, failed.Id: true}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("claimed (id -> exportDue) = %v, want %v", got, want)
 	}
 
-	claimed, err = testStorage.ClaimExpired(ctx, ownerB, lease, 10)
+	// Cleaned once nothing is reserved; a job with exports left stays uncleaned.
+	markDeleted(t, withInternal.Id, false)
+	markDeleted(t, expired.Id, true)
+	for _, id := range []uuid.UUID{withInternal.Id, expired.Id} {
+		if ok, err := testStorage.FinishCleanup(ctx, id, ownerB); err != nil || !ok {
+			t.Fatalf("finish cleanup: ok=%v err=%v", ok, err)
+		}
+	}
+	if j := getJob(t, expired.Id); !j.Cleaned || j.Status != entity.JobStatusCompleted {
+		t.Errorf("expired job = cleaned %v, status %q; want cleaned and still completed", j.Cleaned, j.Status)
+	}
+	if j := getJob(t, withInternal.Id); j.Cleaned {
+		t.Error("a job whose exports are not due must not be cleaned")
+	}
+
+	claimed, err = testStorage.ClaimUncleaned(ctx, ownerA, lease, 10)
 	if err != nil {
-		t.Fatalf("claim expired: %v", err)
+		t.Fatalf("claim uncleaned: %v", err)
 	}
-	if len(claimed) != 0 {
-		t.Errorf("claimed %d jobs after cleaning, want 0", len(claimed))
+	for _, c := range claimed {
+		if c.Id != failed.Id {
+			t.Errorf("claimed %s again, want only the failed job (its lease was never finished)", c.Id)
+		}
+	}
+}
+
+func TestReserve_OnCleanedJob_MakesItUncleaned(t *testing.T) {
+	resetState(t)
+	ctx := context.Background()
+	job := createJob(t, ownerA, ttl)
+	if ok, err := testStorage.Fail(ctx, job.Id, ownerA, "boom"); err != nil || !ok {
+		t.Fatalf("fail: ok=%v err=%v", ok, err)
+	}
+	if _, err := testStorage.ClaimUncleaned(ctx, ownerB, lease, 10); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := testStorage.FinishCleanup(ctx, job.Id, ownerB); err != nil || !ok || !getJob(t, job.Id).Cleaned {
+		t.Fatalf("finish cleanup: ok=%v err=%v; want the job cleaned", ok, err)
+	}
+
+	// A late run uploads after the cleanup: the job must be cleaned again.
+	if err := testObjects.Reserve(ctx, job.Id, "late/out.mp4", true); err != nil {
+		t.Fatal(err)
+	}
+	if getJob(t, job.Id).Cleaned {
+		t.Fatal("a job that reserved a new object must not stay cleaned")
+	}
+	claimed, err := testStorage.ClaimUncleaned(ctx, ownerB, lease, 10)
+	if err != nil || len(claimed) != 1 || claimed[0].Id != job.Id || !claimed[0].ExportDue {
+		t.Fatalf("claimed = %v, %v; want the job again with its exports due", claimed, err)
 	}
 }
 
@@ -317,14 +399,14 @@ func TestReleaseOwned_KeepsAttemptsOfFinishedJobs(t *testing.T) {
 	resetState(t)
 	ctx := context.Background()
 	job := createJob(t, ownerA, ttl)
-	if ok, err := testStorage.Complete(ctx, job.Id, ownerA, []string{"a.mp4"}, "video/mp4"); err != nil || !ok {
+	if ok, err := testStorage.Complete(ctx, job.Id, ownerA, "a.mp4", "video/mp4"); err != nil || !ok {
 		t.Fatalf("complete: ok=%v err=%v", ok, err)
 	}
 	ageJob(t, job.Id)
 
 	// The cleanup lease of a finished job is released without touching attempts.
-	if _, err := testStorage.ClaimExpired(ctx, ownerA, lease, 10); err != nil {
-		t.Fatalf("claim expired: %v", err)
+	if _, err := testStorage.ClaimUncleaned(ctx, ownerA, lease, 10); err != nil {
+		t.Fatalf("claim uncleaned: %v", err)
 	}
 	if err := testStorage.ReleaseOwned(ctx, ownerA); err != nil {
 		t.Fatalf("release: %v", err)
@@ -388,7 +470,7 @@ func TestRequestReply_OnlyForFinishedJobs(t *testing.T) {
 		t.Fatalf("request reply on unfinished job: ok = %v, err = %v, want no change", ok, err)
 	}
 
-	if ok, err := testStorage.Complete(context.Background(), job.Id, ownerA, []string{"out"}, "video/mp4"); err != nil || !ok {
+	if ok, err := testStorage.Complete(context.Background(), job.Id, ownerA, "out", "video/mp4"); err != nil || !ok {
 		t.Fatalf("complete: ok = %v, err = %v", ok, err)
 	}
 	ok, err = testStorage.RequestReply(context.Background(), job.Id)

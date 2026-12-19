@@ -28,7 +28,7 @@ var (
 	errLeaseLost  = errors.New("job lease lost")
 )
 
-// cleanupBatchSize caps how many expired jobs one CleanExpiredJobs call cleans.
+// cleanupBatchSize caps how many jobs one CleanFinishedJobs call cleans.
 const cleanupBatchSize = 100
 
 // replyBatchSize caps how many results one PublishPendingReplies call publishes.
@@ -44,8 +44,9 @@ type FfmpegJobService interface {
 	// more than this pod has free slots for, and runs them; a job out of
 	// attempts is failed instead.
 	ResumeJobs(ctx context.Context, limit int) (int, error)
-	// CleanExpiredJobs deletes the S3 objects of jobs past their TTL and marks them cleaned.
-	CleanExpiredJobs(ctx context.Context) (int, error)
+	// CleanFinishedJobs deletes the due S3 objects of jobs and marks the jobs
+	// that own none anymore cleaned.
+	CleanFinishedJobs(ctx context.Context) (int, error)
 	// Shutdown stops the running jobs and releases their leases, so other pods take them over.
 	Shutdown(ctx context.Context) error
 
@@ -60,15 +61,15 @@ type FfmpegJobService interface {
 	PublishPendingReplies(ctx context.Context) (int, error)
 }
 
-// actionFunc runs the ffmpeg action of a job and uploads its outputs. It
-// returns the result and the S3 paths of all outputs; on error, nothing it
-// uploaded is left behind.
-type actionFunc func(ctx context.Context, job *entity.FfmpegJob) (entity.JobResult, []string, error)
+// actionFunc runs the ffmpeg action of a job and uploads its outputs. It runs
+// in the job's scope, so every output is in the job's ledger before upload.
+type actionFunc func(ctx context.Context, job *entity.FfmpegJob) (entity.JobResult, error)
 
 type ffmpegJobServiceImpl struct {
 	tmpDataService commonservice.TmpDataService
 	s3             ffmpegstorage.TmpDataServiceS3OperationsAdapter
 	jobStorage     ffmpegstorage.FfmpegJobStorage
+	objects        commonservice.JobObjectStore
 	ffmpegCfg      *conf.FfmpegConfig
 	publisher      JobResultPublisher
 	// action is runAction; tests replace it.
@@ -211,28 +212,32 @@ func (s *ffmpegJobServiceImpl) failExhausted(ctx context.Context, job *entity.Ff
 	}
 }
 
-func (s *ffmpegJobServiceImpl) CleanExpiredJobs(ctx context.Context) (int, error) {
-	jobs, err := s.jobStorage.ClaimExpired(ctx, s.owner, s.lease, cleanupBatchSize)
+// CleanFinishedJobs deletes the objects of jobs that are due: internal
+// objects once a job finished, export objects (the outputs) at its end + TTL
+// or at once if it failed. A job is cleaned once it owns no objects.
+func (s *ffmpegJobServiceImpl) CleanFinishedJobs(ctx context.Context) (int, error) {
+	claims, err := s.jobStorage.ClaimUncleaned(ctx, s.owner, s.lease, cleanupBatchSize)
 	if err != nil {
-		return 0, fmt.Errorf("claim expired jobs: %w", err)
+		return 0, fmt.Errorf("claim uncleaned jobs: %w", err)
 	}
 
 	cleaned := 0
-	for _, job := range jobs {
-		if err := s.deleteObjects(ctx, job.S3Ids); err != nil {
+	for _, claim := range claims {
+		deleted, err := commonservice.CleanJobObjects(ctx, s.objects, s.s3, claim.Id, claim.ExportDue)
+		if err != nil {
 			// The lease lapses and a later run retries the job.
-			s.log.Error("Clean expired job failed", "jobId", job.Id, "error", err)
+			s.log.Error("Clean job failed", "jobId", claim.Id, "error", err)
 			continue
 		}
 
-		ok, err := s.jobStorage.MarkCleaned(ctx, job.Id, s.owner)
+		ok, err := s.jobStorage.FinishCleanup(ctx, claim.Id, s.owner)
 		if err != nil {
-			s.log.Error("Mark job cleaned failed", "jobId", job.Id, "error", err)
+			s.log.Error("Finish job cleanup failed", "jobId", claim.Id, "error", err)
 			continue
 		}
 		if ok {
 			cleaned++
-			s.log.Info("Cleaned up expired job", "jobId", job.Id, "s3Ids", job.S3Ids)
+			s.log.Info("Cleaned up job", "jobId", claim.Id, "deletedObjects", deleted, "exports", claim.ExportDue)
 		}
 	}
 	return cleaned, nil
@@ -288,10 +293,10 @@ func (s *ffmpegJobServiceImpl) runJob(job *entity.FfmpegJob) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeoutCause(leaseCtx, s.jobTimeout, errJobTimeout)
+	ctx, cancel := context.WithTimeoutCause(commonservice.WithJobScope(leaseCtx, job.Id), s.jobTimeout, errJobTimeout)
 	defer cancel()
 
-	result, s3Ids, err := s.action(ctx, job)
+	result, err := s.action(ctx, job)
 
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer finishCancel()
@@ -309,21 +314,22 @@ func (s *ffmpegJobServiceImpl) runJob(job *entity.FfmpegJob) {
 			log.Error("Record job failure failed", "error", err)
 			return
 		}
+		// A failed job's outputs are of no use: the next cleanup deletes them.
 		if ok && job.Reply {
 			s.publishReply(finishCtx, job.Id)
 		}
 		return
 	}
 
-	ok, err := s.jobStorage.Complete(finishCtx, job.Id, s.owner, s3Ids, result)
+	ok, err := s.jobStorage.Complete(finishCtx, job.Id, s.owner, result)
 	if err != nil || !ok {
-		// The job was not recorded as ours, so nothing will ever clean these outputs.
-		log.Warn("Job result not recorded, deleting outputs", "ok", ok, "error", err)
-		s.discardOutputs(finishCtx, s3Ids)
+		// Another pod holds the job now. This run's outputs are in the job's
+		// ledger and are deleted with the job's.
+		log.Warn("Job result not recorded", "ok", ok, "error", err)
 		return
 	}
 	// The outputs must outlive the job and are deleted after the TTL.
-	log.Info("Job completed", "s3Ids", s3Ids)
+	log.Info("Job completed")
 	if job.Reply {
 		s.publishReply(finishCtx, job.Id)
 	}
@@ -354,37 +360,17 @@ func (s *ffmpegJobServiceImpl) heartbeat(ctx context.Context, cancel context.Can
 	}
 }
 
-// deleteObjects deletes every given S3 object, also when one of them fails.
-func (s *ffmpegJobServiceImpl) deleteObjects(ctx context.Context, s3Ids []string) error {
-	var errs []error
-	for _, s3Id := range s3Ids {
-		if err := s.s3.Delete(ctx, s3Id); err != nil {
-			errs = append(errs, fmt.Errorf("delete s3 object %s: %w", s3Id, err))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// discardOutputs deletes the outputs of a job run that will not be recorded,
-// even when ctx was cancelled.
-func (s *ffmpegJobServiceImpl) discardOutputs(ctx context.Context, s3Ids []string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
-	defer cancel()
-	if err := s.deleteObjects(ctx, s3Ids); err != nil {
-		s.log.Error("Delete job outputs failed", "s3Ids", s3Ids, "error", err)
-	}
-}
-
 // runAction downloads the input from S3, runs the ffmpeg action of the job and
-// uploads its outputs to S3. On error, the outputs uploaded so far are deleted.
-func (s *ffmpegJobServiceImpl) runAction(ctx context.Context, job *entity.FfmpegJob) (entity.JobResult, []string, error) {
+// uploads its outputs to S3. Outputs uploaded before an error stay in the
+// job's ledger and are deleted with the job's.
+func (s *ffmpegJobServiceImpl) runAction(ctx context.Context, job *entity.FfmpegJob) (entity.JobResult, error) {
 	// Read the input via WrapExternalS3Path (not WrapInternalS3Path): this job didn't
 	// create the input object, so Close() must not delete it — only release
 	// the locally-downloaded copy. Cleanup of the input is the responsibility
 	// of whoever created it.
 	input, err := s.tmpDataService.WrapExternalS3Path(ctx, job.InputS3Path)
 	if err != nil {
-		return entity.JobResult{}, nil, fmt.Errorf("resolve input: %w", err)
+		return entity.JobResult{}, fmt.Errorf("resolve input: %w", err)
 	}
 	defer helper.QuietClose(input, s.log)
 
@@ -392,68 +378,65 @@ func (s *ffmpegJobServiceImpl) runAction(ctx context.Context, job *entity.Ffmpeg
 	case entity.ActionExtractThumbnail:
 		frame, err := ffmpeg.ExtractOneFrame(ctx, s.ffmpegCfg, input, s.log)
 		if err != nil {
-			return entity.JobResult{}, nil, fmt.Errorf("extract thumbnail: %w", err)
+			return entity.JobResult{}, fmt.Errorf("extract thumbnail: %w", err)
 		}
 		s3Path, err := s.uploadOutput(ctx, "image/jpeg", frame)
 		if err != nil {
-			return entity.JobResult{}, nil, fmt.Errorf("upload thumbnail: %w", err)
+			return entity.JobResult{}, fmt.Errorf("upload thumbnail: %w", err)
 		}
-		return entity.JobResult{OutputS3Path: s3Path}, []string{s3Path}, nil
+		return entity.JobResult{OutputS3Path: s3Path}, nil
 
 	case entity.ActionConvertToMp4:
 		mp4, err := ffmpeg.ConvertToMp4(ctx, s.ffmpegCfg, input, s.log)
 		if err != nil {
-			return entity.JobResult{}, nil, fmt.Errorf("convert to mp4: %w", err)
+			return entity.JobResult{}, fmt.Errorf("convert to mp4: %w", err)
 		}
 		s3Path, err := s.uploadOutput(ctx, "video/mp4", mp4)
 		if err != nil {
-			return entity.JobResult{}, nil, fmt.Errorf("upload mp4: %w", err)
+			return entity.JobResult{}, fmt.Errorf("upload mp4: %w", err)
 		}
-		return entity.JobResult{OutputS3Path: s3Path}, []string{s3Path}, nil
+		return entity.JobResult{OutputS3Path: s3Path}, nil
 
 	case entity.ActionSliceVideo:
 		interval := time.Duration(job.IntervalSeconds) * time.Second
 		overlap := time.Duration(job.OverlapSeconds) * time.Second
 		slices, err := ffmpeg.SliceVideoWithOverlap(ctx, s.ffmpegCfg, input, interval, overlap, s.log)
 		if err != nil {
-			return entity.JobResult{}, nil, fmt.Errorf("slice video: %w", err)
+			return entity.JobResult{}, fmt.Errorf("slice video: %w", err)
 		}
 		result := entity.JobResult{Slices: make([]entity.SliceResult, 0, len(slices))}
-		s3Ids := make([]string, 0, len(slices))
 		for i, slice := range slices {
 			s3Path, err := s.uploadOutput(ctx, "video/mp4", slice.Data)
 			if err != nil {
 				for _, remaining := range slices[i+1:] {
 					helper.QuietClose(remaining.Data, s.log)
 				}
-				s.discardOutputs(ctx, s3Ids)
-				return entity.JobResult{}, nil, fmt.Errorf("upload slice %d: %w", i, err)
+				return entity.JobResult{}, fmt.Errorf("upload slice %d: %w", i, err)
 			}
 			result.Slices = append(result.Slices, entity.SliceResult{
 				S3Path:    s3Path,
 				StartTime: slice.StartTime,
 				EndTime:   slice.EndTime,
 			})
-			s3Ids = append(s3Ids, s3Path)
 		}
-		return result, s3Ids, nil
+		return result, nil
 
 	default:
-		return entity.JobResult{}, nil, fmt.Errorf("unknown action %q", job.Action)
+		return entity.JobResult{}, fmt.Errorf("unknown action %q", job.Action)
 	}
 }
 
 // uploadOutput uploads a local ffmpeg output to temp S3 and deletes the local
-// copy at once. The S3 object outlives this call: it is recorded in the job
-// and deleted after the TTL.
+// copy at once. The output is an export object of the job: the caller reads
+// it after the job, so it is deleted at the job's end + TTL, not by Close.
 func (s *ffmpegJobServiceImpl) uploadOutput(ctx context.Context, mime string, local temp.Data) (string, error) {
-	defer helper.QuietClose(local, s.log)
-	// The wrapper is not closed, as that would delete the upload; its only
-	// local resource is local, closed above.
+	ctx = commonservice.WithExport(ctx)
 	s3Data, err := s.tmpDataService.WrapData(ctx, mime, local)
 	if err != nil {
+		helper.QuietClose(local, s.log)
 		return "", err
 	}
+	defer helper.QuietClose(s3Data, s.log)
 	return s3Data.GetS3Path(ctx)
 }
 
@@ -485,6 +468,7 @@ func NewFfmpegJobService(
 	tmpDataService commonservice.TmpDataService,
 	s3 ffmpegstorage.TmpDataServiceS3OperationsAdapter,
 	jobStorage ffmpegstorage.FfmpegJobStorage,
+	objects ffmpegstorage.JobObjectStorage,
 	publisher JobResultPublisher,
 ) (FfmpegJobService, error) {
 	runCtx, cancelRun := context.WithCancel(context.Background())
@@ -492,6 +476,7 @@ func NewFfmpegJobService(
 		tmpDataService: tmpDataService,
 		s3:             s3,
 		jobStorage:     jobStorage,
+		objects:        objects,
 		ffmpegCfg:      cfg.Ffmpeg,
 		publisher:      publisher,
 		owner:          newOwnerId(),

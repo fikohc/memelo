@@ -93,6 +93,9 @@ type Job struct {
 	InputS3Path string
 	MemeId      *uuid.UUID `gorm:"type:uuid"`
 	Duplicate   bool
+	// Cleaned: the job is finished and all the objects it owns (job_object)
+	// are deleted.
+	Cleaned bool
 
 	// The outstanding request of the current status, at most one. RequestId
 	// is the job id at the other service, so a re-send runs once there.
@@ -120,6 +123,3 @@ type Job struct {
 }
 
 func (Job) TableName() string { return "telegram_job" }
-
-// OwnsInput reports whether the job uploaded its input and must delete it.
-func (j *Job) OwnsInput() bool { return j.Source == JobSourceTelegramFile && j.InputS3Path != "" }

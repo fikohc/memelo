@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -21,15 +20,20 @@ type DownloadJobStorage interface {
 	// ClaimCreated leases up to limit unfinished, unexpired jobs with a free
 	// lease and counts a new attempt for each of them.
 	ClaimCreated(ctx context.Context, owner string, lease time.Duration, limit int) ([]entity.DownloadJob, error)
-	// ClaimExpired leases up to limit jobs past their TTL, not cleaned yet, with a free lease.
-	ClaimExpired(ctx context.Context, owner string, lease time.Duration, limit int) ([]entity.DownloadJob, error)
+	// ClaimUncleaned leases up to limit uncleaned jobs with a free lease
+	// whose objects are due: a failed job; a completed one that has internal
+	// objects left; any job past its TTL (after it finished, or after it
+	// started if it never did).
+	ClaimUncleaned(ctx context.Context, owner string, lease time.Duration, limit int) ([]entity.CleanupClaim, error)
 	// ExtendLease renews the lease of owner; false means owner no longer holds the job.
 	ExtendLease(ctx context.Context, id uuid.UUID, owner string, lease time.Duration) (bool, error)
-	// Complete, Fail and MarkCleaned set the final status and release the lease;
-	// false means owner no longer holds the job and nothing was changed.
-	Complete(ctx context.Context, id uuid.UUID, owner string, s3Ids []string, mimeType string) (bool, error)
+	// Complete and Fail set the final status and release the lease; false
+	// means owner no longer holds the job and nothing was changed.
+	Complete(ctx context.Context, id uuid.UUID, owner string, s3Path string, mimeType string) (bool, error)
 	Fail(ctx context.Context, id uuid.UUID, owner string, errMsg string) (bool, error)
-	MarkCleaned(ctx context.Context, id uuid.UUID, owner string) (bool, error)
+	// FinishCleanup releases the cleanup lease and marks the job cleaned if
+	// it owns no reserved objects anymore; false means owner no longer holds it.
+	FinishCleanup(ctx context.Context, id uuid.UUID, owner string) (bool, error)
 	// ReleaseOwned frees all leases of owner, so other pods take its jobs over
 	// at once. The interrupted runs of unfinished jobs are not counted as attempts.
 	ReleaseOwned(ctx context.Context, owner string) error
@@ -63,19 +67,22 @@ WHERE id IN (
     FOR UPDATE SKIP LOCKED)
 RETURNING *`
 
-const claimExpiredSql = `
+const claimUncleanedSql = `
 UPDATE download_job
 SET locked_by = @owner, locked_until = now() + @lease * interval '1 second'
 WHERE id IN (
-    SELECT id FROM download_job
-    WHERE status <> @cleaned
-      AND (locked_until IS NULL OR locked_until < now())
-      AND ttl_seconds >= 0
-      AND start_date + ttl_seconds * interval '1 second' < now()
-    ORDER BY start_date
+    SELECT j.id FROM download_job j
+    WHERE NOT j.cleaned
+      AND (j.locked_until IS NULL OR j.locked_until < now())
+      AND (j.status = @failed
+        OR (j.ttl_seconds >= 0 AND coalesce(j.finished_at, j.start_date) + j.ttl_seconds * interval '1 second' < now())
+        OR (j.status = @completed AND EXISTS (
+            SELECT 1 FROM job_object o WHERE o.job_id = j.id AND o.state = 'reserved' AND NOT o.export)))
+    ORDER BY j.start_date
     LIMIT @limit
     FOR UPDATE SKIP LOCKED)
-RETURNING *`
+RETURNING id, (status = @failed
+    OR (ttl_seconds >= 0 AND coalesce(finished_at, start_date) + ttl_seconds * interval '1 second' < now())) AS export_due`
 
 const extendLeaseSql = `
 UPDATE download_job
@@ -84,17 +91,18 @@ WHERE id = @id AND locked_by = @owner`
 
 const completeSql = `
 UPDATE download_job
-SET status = @completed, s3_ids = CAST(@s3Ids AS jsonb), mime_type = @mimeType, locked_by = NULL, locked_until = NULL
+SET status = @completed, s3_path = @s3Path, mime_type = @mimeType, finished_at = now(), locked_by = NULL, locked_until = NULL
 WHERE id = @id AND locked_by = @owner AND status = @created`
 
 const failSql = `
 UPDATE download_job
-SET status = @failed, error = @error, locked_by = NULL, locked_until = NULL
+SET status = @failed, error = @error, finished_at = now(), locked_by = NULL, locked_until = NULL
 WHERE id = @id AND locked_by = @owner AND status = @created`
 
-const markCleanedSql = `
+const finishCleanupSql = `
 UPDATE download_job
-SET status = @cleaned, locked_by = NULL, locked_until = NULL
+SET cleaned = NOT EXISTS (SELECT 1 FROM job_object o WHERE o.job_id = download_job.id AND o.state = 'reserved'),
+    locked_by = NULL, locked_until = NULL
 WHERE id = @id AND locked_by = @owner`
 
 const releaseOwnedSql = `
@@ -112,7 +120,7 @@ RETURNING *`
 const requestReplySql = `
 UPDATE download_job
 SET reply = true, reply_sent_at = NULL
-WHERE id = @id AND status <> @created`
+WHERE id = @id AND (status <> @created OR cleaned)`
 
 const claimPendingRepliesSql = `
 UPDATE download_job
@@ -120,7 +128,7 @@ SET locked_by = @owner, locked_until = now() + @lease * interval '1 second'
 WHERE id IN (
     SELECT id FROM download_job
     WHERE reply AND reply_sent_at IS NULL
-      AND status <> @created
+      AND (status <> @created OR cleaned)
       AND (locked_until IS NULL OR locked_until < now())
     ORDER BY start_date
     LIMIT @limit
@@ -130,7 +138,7 @@ RETURNING *`
 const markReplySentSql = `
 UPDATE download_job
 SET reply_sent_at = now(), locked_by = NULL, locked_until = NULL
-WHERE id = @id AND status <> @created
+WHERE id = @id AND (status <> @created OR cleaned)
   AND (locked_by IS NULL OR locked_by = @owner OR locked_until < now())`
 
 type DownloadJobStorageImpl struct {
@@ -167,18 +175,19 @@ func (s *DownloadJobStorageImpl) ClaimCreated(ctx context.Context, owner string,
 	return jobs, nil
 }
 
-func (s *DownloadJobStorageImpl) ClaimExpired(ctx context.Context, owner string, lease time.Duration, limit int) ([]entity.DownloadJob, error) {
-	var jobs []entity.DownloadJob
-	err := s.db.WithContext(ctx).Raw(claimExpiredSql, map[string]any{
-		"owner":   owner,
-		"lease":   lease.Seconds(),
-		"cleaned": entity.JobStatusCleaned,
-		"limit":   limit,
-	}).Scan(&jobs).Error
+func (s *DownloadJobStorageImpl) ClaimUncleaned(ctx context.Context, owner string, lease time.Duration, limit int) ([]entity.CleanupClaim, error) {
+	var claims []entity.CleanupClaim
+	err := s.db.WithContext(ctx).Raw(claimUncleanedSql, map[string]any{
+		"owner":     owner,
+		"lease":     lease.Seconds(),
+		"failed":    entity.JobStatusFailed,
+		"completed": entity.JobStatusCompleted,
+		"limit":     limit,
+	}).Scan(&claims).Error
 	if err != nil {
-		return nil, fmt.Errorf("download job: claim expired failed: %w", err)
+		return nil, fmt.Errorf("download job: claim uncleaned failed: %w", err)
 	}
-	return jobs, nil
+	return claims, nil
 }
 
 func (s *DownloadJobStorageImpl) ExtendLease(ctx context.Context, id uuid.UUID, owner string, lease time.Duration) (bool, error) {
@@ -189,15 +198,11 @@ func (s *DownloadJobStorageImpl) ExtendLease(ctx context.Context, id uuid.UUID, 
 	})
 }
 
-func (s *DownloadJobStorageImpl) Complete(ctx context.Context, id uuid.UUID, owner string, s3Ids []string, mimeType string) (bool, error) {
-	s3IdsJson, err := json.Marshal(s3Ids)
-	if err != nil {
-		return false, fmt.Errorf("download job: marshal s3 ids failed: id=%s: %w", id, err)
-	}
+func (s *DownloadJobStorageImpl) Complete(ctx context.Context, id uuid.UUID, owner string, s3Path string, mimeType string) (bool, error) {
 	return s.exec(ctx, "complete", completeSql, map[string]any{
 		"id":        id,
 		"owner":     owner,
-		"s3Ids":     string(s3IdsJson),
+		"s3Path":    s3Path,
 		"mimeType":  mimeType,
 		"created":   entity.JobStatusCreated,
 		"completed": entity.JobStatusCompleted,
@@ -214,11 +219,10 @@ func (s *DownloadJobStorageImpl) Fail(ctx context.Context, id uuid.UUID, owner s
 	})
 }
 
-func (s *DownloadJobStorageImpl) MarkCleaned(ctx context.Context, id uuid.UUID, owner string) (bool, error) {
-	return s.exec(ctx, "mark cleaned", markCleanedSql, map[string]any{
-		"id":      id,
-		"owner":   owner,
-		"cleaned": entity.JobStatusCleaned,
+func (s *DownloadJobStorageImpl) FinishCleanup(ctx context.Context, id uuid.UUID, owner string) (bool, error) {
+	return s.exec(ctx, "finish cleanup", finishCleanupSql, map[string]any{
+		"id":    id,
+		"owner": owner,
 	})
 }
 

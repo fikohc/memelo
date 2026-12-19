@@ -17,8 +17,6 @@ var (
 	ErrJobNotFound = errors.New("job not found")
 	// ErrInvalidJobParams is returned when a job's params don't match its type.
 	ErrInvalidJobParams = errors.New("invalid job params")
-	// ErrObjectOwnedByOtherJob is returned when reserving a path another job owns.
-	ErrObjectOwnedByOtherJob = errors.New("object is owned by another job")
 )
 
 // JobWrite is one fenced state write: it applies only while owner holds the
@@ -93,11 +91,6 @@ type JobStorage interface {
 	CountChildren(ctx context.Context, parentId uuid.UUID) (ChildCounts, error)
 	ListChildren(ctx context.Context, parentId uuid.UUID) ([]entity.Job, error)
 
-	// Reserve records that job owns the object before it is written. A path
-	// the job reserved before is reserved again; one of another job fails.
-	Reserve(ctx context.Context, jobId uuid.UUID, bucket entity.ObjectBucket, path string) error
-	ListReserved(ctx context.Context, jobId uuid.UUID) ([]entity.JobObject, error)
-	MarkObjectDeleted(ctx context.Context, bucket entity.ObjectBucket, path string) error
 	// ClaimUncleaned leases up to limit finished jobs whose objects were not cleaned yet.
 	ClaimUncleaned(ctx context.Context, owner string, lease time.Duration, limit int) ([]entity.Job, error)
 	// MarkCleaned records the job's objects as cleaned and releases owner's lease.
@@ -188,11 +181,6 @@ SELECT count(*) AS total,
        count(*) FILTER (WHERE status IN @terminal) AS finished,
        count(*) FILTER (WHERE status = @failed) AS failed
 FROM job WHERE parent_id = @parent`
-
-const reserveSql = `
-INSERT INTO job_object (bucket, path, job_id, state) VALUES (@bucket, @path, @job, @reserved)
-ON CONFLICT (bucket, path) DO UPDATE SET state = @reserved
-WHERE job_object.job_id = EXCLUDED.job_id`
 
 const claimUncleanedSql = `
 UPDATE job SET locked_by = @owner, locked_until = now() + @lease * interval '1 second', version = version + 1
@@ -537,43 +525,6 @@ func (s *JobStorageImpl) ListChildren(ctx context.Context, parentId uuid.UUID) (
 		jobs[i].Params.Recompute = byId[jobs[i].Id]
 	}
 	return jobs, nil
-}
-
-func (s *JobStorageImpl) Reserve(ctx context.Context, jobId uuid.UUID, bucket entity.ObjectBucket, path string) error {
-	if err := reserve(s.db.WithContext(ctx), jobId, bucket, path); err != nil {
-		return fmt.Errorf("job: reserve failed: job=%s path=%s/%s: %w", jobId, bucket, path, err)
-	}
-	return nil
-}
-
-func reserve(db *gorm.DB, jobId uuid.UUID, bucket entity.ObjectBucket, path string) error {
-	res := db.Exec(reserveSql, map[string]any{"bucket": bucket, "path": path, "job": jobId, "reserved": entity.JobObjectReserved})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrObjectOwnedByOtherJob
-	}
-	return nil
-}
-
-func (s *JobStorageImpl) ListReserved(ctx context.Context, jobId uuid.UUID) ([]entity.JobObject, error) {
-	var objs []entity.JobObject
-	err := s.db.WithContext(ctx).Where("job_id = ? AND state = ?", jobId, entity.JobObjectReserved).Order("created_at").Find(&objs).Error
-	if err != nil {
-		return nil, fmt.Errorf("job: list reserved failed: job=%s: %w", jobId, err)
-	}
-	return objs, nil
-}
-
-func (s *JobStorageImpl) MarkObjectDeleted(ctx context.Context, bucket entity.ObjectBucket, path string) error {
-	err := s.db.WithContext(ctx).Model(&entity.JobObject{}).
-		Where("bucket = ? AND path = ? AND state = ?", bucket, path, entity.JobObjectReserved).
-		Update("state", entity.JobObjectDeleted).Error
-	if err != nil {
-		return fmt.Errorf("job: mark object deleted failed: %s/%s: %w", bucket, path, err)
-	}
-	return nil
 }
 
 func (s *JobStorageImpl) MarkCleaned(ctx context.Context, id uuid.UUID, owner string) (bool, error) {

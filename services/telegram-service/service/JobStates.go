@@ -5,10 +5,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"strings"
 
 	"github.com/fikohc/memelo/common/helper"
-	commonstorage "github.com/fikohc/memelo/common/storage"
+	commonservice "github.com/fikohc/memelo/common/service"
 	"github.com/fikohc/memelo/common/temp"
 	"github.com/fikohc/memelo/telegram-service/entity"
 	"github.com/fikohc/memelo/telegram-service/service/job"
@@ -40,20 +39,22 @@ func (s *newState) Run(ctx context.Context, j *entity.Job) (job.Outcome, error) 
 
 type downloadFileState struct {
 	downloader TelegramFileDownloader
-	s3         tgstorage.TmpDataServiceS3OperationsAdapter
+	tmp        commonservice.TmpDataService
 	log        *slog.Logger
 }
 
-func NewDownloadFileJobState(downloader TelegramFileDownloader, s3 tgstorage.TmpDataServiceS3OperationsAdapter) job.State {
-	return &downloadFileState{downloader: downloader, s3: s3, log: slog.With("service", "DownloadFileJobState")}
+func NewDownloadFileJobState(downloader TelegramFileDownloader, tmp commonservice.TmpDataService) job.State {
+	return &downloadFileState{downloader: downloader, tmp: tmp, log: slog.With("service", "DownloadFileJobState")}
 }
 
 func (s *downloadFileState) Spec() job.StateSpec {
 	return job.StateSpec{Status: entity.JobStatusDownloading, Sources: []entity.JobSource{entity.JobSourceTelegramFile}}
 }
 
-// Run streams the file over MTProto into the temp bucket at a path derived
-// from the job id, so a retry overwrites it and the job can delete it.
+// Run streams the file over MTProto into the temp bucket. It runs in the job's
+// scope, so the upload goes under the job's prefix and is in the job's ledger
+// before it is written; the job's cleanup deletes it when the job finishes,
+// together with uploads of earlier attempts.
 func (s *downloadFileState) Run(ctx context.Context, j *entity.Job) (job.Outcome, error) {
 	mimeType := j.MimeType
 	if mimeType == "" {
@@ -70,22 +71,19 @@ func (s *downloadFileState) Run(ctx context.Context, j *entity.Job) (job.Outcome
 	if err != nil {
 		return job.Outcome{}, fmt.Errorf("download telegram file: %w", err)
 	}
-	defer helper.QuietClose(data, s.log)
-
-	path := inputPath(j, mimeType)
-	if err := s.s3.Save(ctx, path, data, commonstorage.WithContentType(mimeType)); err != nil {
+	upload, err := s.tmp.WrapData(ctx, mimeType, data)
+	if err != nil {
+		helper.QuietClose(data, s.log)
+		return job.Outcome{}, fmt.Errorf("upload telegram file: %w", err)
+	}
+	// In the job scope Close frees only the local copy.
+	defer helper.QuietClose(upload, s.log)
+	path, err := upload.GetS3Path(ctx)
+	if err != nil {
 		return job.Outcome{}, fmt.Errorf("upload telegram file: %w", err)
 	}
 	j.InputS3Path = path
 	return job.Next(), nil
-}
-
-func inputPath(j *entity.Job, mimeType string) string {
-	ext := "bin"
-	if _, sub, ok := strings.Cut(mimeType, "/"); ok && sub != "" {
-		ext = sub
-	}
-	return fmt.Sprintf("telegram/%s.%s", j.Id, ext)
 }
 
 // --- DOWNLOADING a YouTube video: youtube-service ----------------------------
@@ -145,7 +143,6 @@ type replyingState struct {
 	storage    StorageConnector
 	sizeProber MediaSizeProber
 	mediaCache tgstorage.MediaFileCacheStorage
-	s3         tgstorage.TmpDataServiceS3OperationsAdapter
 	log        *slog.Logger
 }
 
@@ -153,10 +150,9 @@ func NewReplyingJobState(
 	storage StorageConnector,
 	sizeProber MediaSizeProber,
 	mediaCache tgstorage.MediaFileCacheStorage,
-	s3 tgstorage.TmpDataServiceS3OperationsAdapter,
 ) job.State {
 	return &replyingState{
-		storage: storage, sizeProber: sizeProber, mediaCache: mediaCache, s3: s3,
+		storage: storage, sizeProber: sizeProber, mediaCache: mediaCache,
 		log: slog.With("service", "ReplyingJobState"),
 	}
 }
@@ -179,11 +175,6 @@ func (s *replyingState) Run(ctx context.Context, j *entity.Job) (job.Outcome, er
 	}
 	if j.CacheFileId && !j.Duplicate {
 		s.cacheFileId(ctx, j, meme)
-	}
-	if j.OwnsInput() {
-		if err := s.s3.Delete(ctx, j.InputS3Path); err != nil {
-			return job.Outcome{}, fmt.Errorf("delete uploaded input: %w", err)
-		}
 	}
 	j.ResultText = memeCreatedResponse(meme).Message
 	s.log.InfoContext(ctx, "Meme created", "jobId", j.Id, "memeId", meme.Id, "duplicate", j.Duplicate)
@@ -213,27 +204,5 @@ func (s *replyingState) cacheFileId(ctx context.Context, j *entity.Job, meme *en
 	})
 	if err != nil {
 		s.log.ErrorContext(ctx, "Failed to cache media file id", "memeId", meme.Id, "error", err)
-	}
-}
-
-// --- finished jobs ----------------------------------------------------------
-
-type jobFinisher struct {
-	s3  tgstorage.TmpDataServiceS3OperationsAdapter
-	log *slog.Logger
-}
-
-// NewJobFinisher deletes the upload of a failed job; a done job deleted it in
-// REPLYING.
-func NewJobFinisher(s3 tgstorage.TmpDataServiceS3OperationsAdapter) job.Finisher {
-	return &jobFinisher{s3: s3, log: slog.With("service", "JobFinisher")}
-}
-
-func (f *jobFinisher) Finish(ctx context.Context, j *entity.Job) {
-	if j.Status != entity.JobStatusFailed || !j.OwnsInput() {
-		return
-	}
-	if err := f.s3.Delete(ctx, j.InputS3Path); err != nil {
-		f.log.WarnContext(ctx, "Delete input of failed job failed", "jobId", j.Id, "path", j.InputS3Path, "error", err)
 	}
 }

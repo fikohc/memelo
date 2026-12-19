@@ -62,7 +62,13 @@ type JobStorage interface {
 	// unsentBefore, or was sent before staleBefore, and marks them sent, so
 	// only one pod re-sends each.
 	ClaimResends(ctx context.Context, unsentBefore, staleBefore time.Time, limit int) ([]entity.Job, error)
-	// Purge deletes jobs finished before before.
+	// ClaimUncleaned leases up to limit finished, uncleaned jobs with a free
+	// lease, whose objects are to be deleted.
+	ClaimUncleaned(ctx context.Context, owner string, lease time.Duration, limit int) ([]uuid.UUID, error)
+	// FinishCleanup releases the cleanup lease and marks the job cleaned if
+	// it owns no reserved objects anymore; false means owner no longer holds it.
+	FinishCleanup(ctx context.Context, id uuid.UUID, owner string) (bool, error)
+	// Purge deletes cleaned jobs finished before before.
 	Purge(ctx context.Context, before time.Time) (int64, error)
 }
 
@@ -146,7 +152,25 @@ WHERE id IN (
     FOR UPDATE SKIP LOCKED)
 RETURNING *`
 
-const purgeSql = `DELETE FROM telegram_job WHERE status IN @terminal AND updated_at < @before`
+// Only cleaned jobs: the cascade would drop the ledger rows of objects that
+// are not deleted yet and leak them.
+const purgeSql = `DELETE FROM telegram_job WHERE status IN @terminal AND cleaned AND updated_at < @before`
+
+const claimUncleanedSql = `
+UPDATE telegram_job SET locked_by = @owner, locked_until = now() + @lease * interval '1 second', version = version + 1
+WHERE id IN (
+    SELECT id FROM telegram_job
+    WHERE status IN @terminal AND NOT cleaned AND (locked_until IS NULL OR locked_until < now())
+    ORDER BY updated_at
+    LIMIT @limit
+    FOR UPDATE SKIP LOCKED)
+RETURNING id`
+
+const finishCleanupSql = `
+UPDATE telegram_job
+SET cleaned = NOT EXISTS (SELECT 1 FROM job_object o WHERE o.job_id = telegram_job.id AND o.state = 'reserved'),
+    locked_by = NULL, locked_until = NULL
+WHERE id = @id AND locked_by = @owner`
 
 func (s *JobStorageImpl) Create(ctx context.Context, job *entity.Job) (*entity.Job, bool, error) {
 	res := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(job)
@@ -279,6 +303,21 @@ func (s *JobStorageImpl) ClaimResends(ctx context.Context, unsentBefore, staleBe
 		return nil, fmt.Errorf("job: claim resends failed: %w", err)
 	}
 	return jobs, nil
+}
+
+func (s *JobStorageImpl) ClaimUncleaned(ctx context.Context, owner string, lease time.Duration, limit int) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := s.db.WithContext(ctx).Raw(claimUncleanedSql, map[string]any{
+		argOwner: owner, argLease: lease.Seconds(), argLimit: limit, argTerminal: entity.TerminalStatuses,
+	}).Scan(&ids).Error
+	if err != nil {
+		return nil, fmt.Errorf("job: claim uncleaned failed: %w", err)
+	}
+	return ids, nil
+}
+
+func (s *JobStorageImpl) FinishCleanup(ctx context.Context, id uuid.UUID, owner string) (bool, error) {
+	return s.exec(ctx, "finish cleanup", finishCleanupSql, map[string]any{argId: id, argOwner: owner})
 }
 
 func (s *JobStorageImpl) Purge(ctx context.Context, before time.Time) (int64, error) {

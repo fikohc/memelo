@@ -65,6 +65,7 @@ func main() {
 		fx.Provide(ytstorage.NewTmpDataService),
 		fx.Provide(ytstorage.NewGormDb),
 		fx.Provide(ytstorage.NewDownloadJobStorage),
+		fx.Provide(ytstorage.NewJobObjectStorage),
 		fx.Provide(kafka.NewResultPublisher),
 		fx.Provide(service.NewYouTubeDownloader),
 		fx.Provide(service.NewVideoJobService),
