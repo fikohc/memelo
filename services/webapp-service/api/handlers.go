@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -18,14 +19,16 @@ var typeTagRe = regexp.MustCompile(`(?i)\s*-type:(image|video)\s*`)
 type Handlers struct {
 	proxy     service.StorageProxy
 	upload    service.UploadService
+	jobs      service.MemeJobService
 	accountId string
 	log       *slog.Logger
 }
 
-func NewHandlers(proxy service.StorageProxy, upload service.UploadService, cfg *conf.Config) *Handlers {
+func NewHandlers(proxy service.StorageProxy, upload service.UploadService, jobs service.MemeJobService, cfg *conf.Config) *Handlers {
 	return &Handlers{
 		proxy:     proxy,
 		upload:    upload,
+		jobs:      jobs,
 		accountId: cfg.Account.Id,
 		log:       slog.With("component", "api_handlers"),
 	}
@@ -99,12 +102,38 @@ func (h *Handlers) ParseByToken(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing token")
 	}
 
-	result, err := h.upload.ParseByToken(c.Request().Context(), h.accountId, body.Token)
+	jobId, err := h.jobs.SubmitCreate(c.Request().Context(), h.accountId, body.Token)
 	if err != nil {
-		h.log.Error("parse by token failed", "error", err)
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid or expired token")
+		return h.submitError("create meme", err)
 	}
-	return c.JSON(http.StatusCreated, memeToResponse(*result))
+	return c.JSON(http.StatusAccepted, JobSubmittedResponse{JobId: jobId})
+}
+
+// GetJob reports a meme job; the browser polls it until done or failed.
+func (h *Handlers) GetJob(c echo.Context) error {
+	result, err := h.jobs.GetJob(c.Request().Context(), h.accountId, c.Param("id"))
+	if errors.Is(err, service.ErrJobNotFound) {
+		return echo.NewHTTPError(http.StatusNotFound, "job not found")
+	}
+	if err != nil {
+		h.log.Error("get job failed", "error", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "get job failed")
+	}
+	return c.JSON(http.StatusOK, jobToResponse(result))
+}
+
+func (h *Handlers) submitError(op string, err error) error {
+	switch {
+	case errors.Is(err, service.ErrInvalidToken):
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid or expired token")
+	case errors.Is(err, service.ErrInvalidRequest):
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	case connect.CodeOf(err) == connect.CodeNotFound:
+		return echo.NewHTTPError(http.StatusNotFound, "meme not found")
+	default:
+		h.log.Error(op+" failed", "error", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, op+" failed")
+	}
 }
 
 func (h *Handlers) GetMeme(c echo.Context) error {
@@ -193,23 +222,9 @@ func (h *Handlers) UpdateMemeMedia(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing token")
 	}
 
-	s3path, _, err := h.upload.DecodeUploadToken(body.Token)
+	jobId, err := h.jobs.SubmitUpdateMedia(c.Request().Context(), h.accountId, id, field, body.Token)
 	if err != nil {
-		h.log.Error("decode upload token failed", "error", err)
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid or expired token")
+		return h.submitError("update meme media", err)
 	}
-
-	params := service.UpdateParams{}
-	if field == "original" {
-		params.OriginalS3Path = &s3path
-	} else {
-		params.ThumbnailS3Path = &s3path
-	}
-
-	result, err := h.upload.UpdateMediaByS3Path(c.Request().Context(), h.accountId, id, params)
-	if err != nil {
-		h.log.Error("update meme media failed", "error", err)
-		return echo.NewHTTPError(http.StatusBadGateway, "upstream update failed")
-	}
-	return c.JSON(http.StatusOK, memeToResponse(*result))
+	return c.JSON(http.StatusAccepted, JobSubmittedResponse{JobId: jobId})
 }

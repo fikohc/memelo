@@ -347,4 +347,23 @@ jwt:
 
 frontend:
   BaseUrl: {{ .Values.webapp.baseUrl }}
+
+postgres:
+  Dsn: "postgres://{{ .Values.secrets.postgresUser }}:{{ .Values.secrets.postgresPassword }}@{{ .Values.secrets.postgresHost }}:{{ .Values.secrets.postgresPort }}/{{ .Values.postgres.webappDb }}?sslmode=disable"
+
+kafka:{{ include "memelo.kafka.connection" . }}
+  GroupId: webapp-service
+  StorageRequestTopic: {{ .Values.kafka.topics.storageRequest }}
+  StorageResponseTopic: {{ .Values.kafka.topics.storageResponse }}
+
+job:
+  MaxAttempts: 5
+  LeaseSeconds: 60
+  BackoffMs: 2000
+  DeadlineSeconds: 1800
+  UnsentSeconds: 30
+  ResendSeconds: 600
+  RetentionHours: 24
+  TickMs: 1000
+  Workers: 16
 {{- end }}

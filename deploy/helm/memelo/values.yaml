@@ -73,6 +73,7 @@ postgres:
   youtubeDb: ""
   ffmpegDb: ""
   storageDb: ""
+  webappDb: ""
 
 # External Kafka (managed); the chart deploys none. Brokers and credentials
 # come from secrets (kafkaBrokers, kafkaUsername, kafkaPassword).

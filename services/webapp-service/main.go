@@ -30,5 +30,6 @@ func main() {
 		fx.Supply(cfg),
 		fx.Supply(frontendDist),
 		app.Module(),
+		app.KafkaTransport(),
 	).Run()
 }

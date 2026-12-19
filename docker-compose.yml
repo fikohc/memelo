@@ -308,6 +308,8 @@ services:
       TEMP_STORAGE_BUCKET: ${TEMP_STORAGE_BUCKET:-memelo-temp}
       JWT_SECRET: ${WEBAPP_JWT_SECRET:-change-me-in-production}
       FRONTEND_BASEURL: ${WEBAPP_FRONTEND_BASEURL:-}
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-kafka:9092}
+      POSTGRES_DSN: postgres://${POSTGRES_USER:-memelo}:${POSTGRES_PASSWORD:-memelo}@postgres:5432/webapp?sslmode=disable
     restart: unless-stopped
     ports:
       - "127.0.0.1:7003:7003"
@@ -322,7 +324,11 @@ services:
       retries: 6
       start_period: 20s
     depends_on:
+      postgres:
+        condition: service_healthy
       minio:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
       storage-service:
         condition: service_healthy
