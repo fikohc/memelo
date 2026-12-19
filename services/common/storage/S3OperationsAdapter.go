@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -202,10 +203,22 @@ func (m *S3OperationsAdapterService) GetPresignedPostUrl(ctx context.Context, pa
 func (m *S3OperationsAdapterService) Delete(ctx context.Context, path string) error {
 	m.slogger.InfoContext(ctx, "service RemoveObject", "object", path)
 	err := m.client.RemoveObject(ctx, m.BucketName, path, minio.RemoveObjectOptions{})
+	if isNoSuchKey(err) {
+		// S3 and MinIO answer a delete of a missing key with success; GCS's
+		// S3 API answers 404. Either way the object is gone.
+		m.slogger.DebugContext(ctx, "service RemoveObject: already deleted", "object", path)
+		return nil
+	}
 	if err != nil {
 		m.slogger.ErrorContext(ctx, "service RemoveObject failed", "object", path, "error", err)
 		return err
 	}
 	m.slogger.DebugContext(ctx, "service RemoveObject ok", "object", path)
 	return nil
+}
+
+// isNoSuchKey reports whether err is the store's answer for a missing object.
+func isNoSuchKey(err error) bool {
+	var resp minio.ErrorResponse
+	return errors.As(err, &resp) && resp.Code == "NoSuchKey"
 }
