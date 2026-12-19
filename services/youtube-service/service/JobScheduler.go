@@ -12,10 +12,12 @@ import (
 // StartJobScheduler resumes unfinished jobs at startup, then periodically
 // cleans expired jobs and takes over jobs whose lease expired (e.g. of a
 // crashed or scaled-down pod). Each claim takes at most StartupJobLimit jobs.
+// With Kafka on, it also publishes job results that are still pending.
 func StartJobScheduler(lc fx.Lifecycle, cfg *conf.Config, jobService VideoJobService) {
 	interval := time.Duration(cfg.YouTube.CleanupIntervalSeconds) * time.Second
 	limit := cfg.YouTube.StartupJobLimit
 	log := slog.With("service", "JobScheduler")
+	publishReplies := cfg.Kafka != nil && cfg.Kafka.Enabled
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -47,6 +49,11 @@ func StartJobScheduler(lc fx.Lifecycle, cfg *conf.Config, jobService VideoJobSer
 							log.Error("Clean expired jobs failed", "error", err)
 						}
 						resume()
+						if publishReplies {
+							if _, err := jobService.PublishPendingReplies(ctx); err != nil && ctx.Err() == nil {
+								log.Error("Publish pending replies failed", "error", err)
+							}
+						}
 					}
 				}
 			}()

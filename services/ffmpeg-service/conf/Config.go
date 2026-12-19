@@ -31,6 +31,17 @@ type JobConfig struct {
 	CleanupIntervalSeconds int
 }
 
+type KafkaConfig struct {
+	// Enabled turns on the request consumer and the result publisher.
+	Enabled bool
+	// Brokers is a comma-separated list of seed brokers.
+	Brokers string
+	// GroupId is the consumer group of the request topic consumer.
+	GroupId       string
+	RequestTopic  string
+	ResponseTopic string
+}
+
 type PostgresConfig struct {
 	Dsn string
 }
@@ -42,6 +53,7 @@ type Config struct {
 	Ffmpeg      *FfmpegConfig                    `mapstructure:"ffmpeg"`
 	Job         *JobConfig                       `mapstructure:"job"`
 	Postgres    *PostgresConfig                  `mapstructure:"postgres"`
+	Kafka       *KafkaConfig                     `mapstructure:"kafka"`
 }
 
 func NewConfig() (*Config, error) {

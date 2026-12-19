@@ -347,3 +347,123 @@ func TestReleaseOwned_KeepsAttemptsOfFinishedJobs(t *testing.T) {
 		t.Errorf("attempts = %d, want 1", attempts)
 	}
 }
+
+func createPending(t *testing.T, id uuid.UUID) (*entity.DownloadJob, bool) {
+	t.Helper()
+	job, created, err := testStorage.CreatePendingIdempotent(context.Background(), id, "https://youtu.be/test", ttl)
+	if err != nil {
+		t.Fatalf("create pending: %v", err)
+	}
+	return job, created
+}
+
+func TestCreatePendingIdempotent_StoresUnleasedReplyJob(t *testing.T) {
+	resetState(t)
+	id := uuid.New()
+
+	job, created := createPending(t, id)
+
+	if !created || job.Id != id || job.Status != entity.JobStatusCreated || !job.Reply || job.ReplySentAt != nil ||
+		job.Attempts != 0 || job.LockedBy != nil {
+		t.Fatalf("created = %v, job = %+v, want a new unleased reply job with no attempts", created, job)
+	}
+
+	claimed, err := testStorage.ClaimCreated(context.Background(), ownerA, lease, 10)
+	if err != nil || len(claimed) != 1 || claimed[0].Id != id || claimed[0].Attempts != 1 || !claimed[0].Reply {
+		t.Fatalf("claimed = %+v, err = %v, want the job claimed with its first attempt", claimed, err)
+	}
+}
+
+func TestCreatePendingIdempotent_SameId_ReturnsExistingJob(t *testing.T) {
+	resetState(t)
+	id := uuid.New()
+	createPending(t, id)
+	if _, err := testStorage.ClaimCreated(context.Background(), ownerA, lease, 10); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+
+	job, created := createPending(t, id)
+
+	var count int64
+	if err := testDb.Model(&entity.DownloadJob{}).Count(&count).Error; err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if created || job.Id != id || job.Attempts != 1 || job.LockedBy == nil || *job.LockedBy != ownerA || count != 1 {
+		t.Fatalf("created = %v, job = %+v, rows = %d, want the existing job unchanged", created, job, count)
+	}
+}
+
+func TestRequestReply_OnlyForFinishedJobs(t *testing.T) {
+	resetState(t)
+	job := createJob(t, ownerA, ttl)
+
+	ok, err := testStorage.RequestReply(context.Background(), job.Id)
+	if err != nil || ok {
+		t.Fatalf("request reply on unfinished job: ok = %v, err = %v, want no change", ok, err)
+	}
+
+	if ok, err := testStorage.Complete(context.Background(), job.Id, ownerA, []string{"out"}, "video/mp4"); err != nil || !ok {
+		t.Fatalf("complete: ok = %v, err = %v", ok, err)
+	}
+	ok, err = testStorage.RequestReply(context.Background(), job.Id)
+	if err != nil || !ok {
+		t.Fatalf("request reply on finished job: ok = %v, err = %v", ok, err)
+	}
+	if got := getJob(t, job.Id); !got.Reply || got.ReplySentAt != nil {
+		t.Fatalf("job = %+v, want a pending reply", got)
+	}
+}
+
+func TestPendingReplies_ClaimedOnceAndMarkedSent(t *testing.T) {
+	resetState(t)
+	ctx := context.Background()
+	id := uuid.New()
+	createPending(t, id)
+	if _, err := testStorage.ClaimCreated(ctx, ownerA, lease, 10); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+
+	pending, err := testStorage.ClaimPendingReplies(ctx, ownerA, lease, 10)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("pending = %d, err = %v, want no reply for an unfinished job", len(pending), err)
+	}
+
+	if ok, err := testStorage.Fail(ctx, id, ownerA, "boom"); err != nil || !ok {
+		t.Fatalf("fail: ok = %v, err = %v", ok, err)
+	}
+	pending, err = testStorage.ClaimPendingReplies(ctx, ownerB, lease, 10)
+	if err != nil || len(pending) != 1 || pending[0].Status != entity.JobStatusFailed {
+		t.Fatalf("pending = %+v, err = %v, want the failed job", pending, err)
+	}
+	if again, err := testStorage.ClaimPendingReplies(ctx, ownerA, lease, 10); err != nil || len(again) != 0 {
+		t.Fatalf("second claim = %d, err = %v, want none while leased", len(again), err)
+	}
+	if ok, err := testStorage.MarkReplySent(ctx, id, ownerA); err != nil || ok {
+		t.Fatalf("mark sent by non-owner: ok = %v, err = %v, want no change", ok, err)
+	}
+
+	if ok, err := testStorage.MarkReplySent(ctx, id, ownerB); err != nil || !ok {
+		t.Fatalf("mark sent: ok = %v, err = %v", ok, err)
+	}
+	got := getJob(t, id)
+	if got.ReplySentAt == nil || got.LockedBy != nil {
+		t.Fatalf("job = %+v, want the reply sent and the lease released", got)
+	}
+	if again, err := testStorage.ClaimPendingReplies(ctx, ownerA, lease, 10); err != nil || len(again) != 0 {
+		t.Fatalf("claim after sent = %d, err = %v, want none", len(again), err)
+	}
+}
+
+func TestPendingReplies_HttpJobsNeverReply(t *testing.T) {
+	resetState(t)
+	ctx := context.Background()
+	job := createJob(t, ownerA, ttl)
+	if ok, err := testStorage.Complete(ctx, job.Id, ownerA, []string{"out"}, "video/mp4"); err != nil || !ok {
+		t.Fatalf("complete: ok = %v, err = %v", ok, err)
+	}
+
+	pending, err := testStorage.ClaimPendingReplies(ctx, ownerA, lease, 10)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("pending = %d, err = %v, want no reply for an HTTP job", len(pending), err)
+	}
+}

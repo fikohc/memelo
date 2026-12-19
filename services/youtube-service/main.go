@@ -11,6 +11,7 @@ import (
 	"github.com/fikohc/memelo/gen/proto/v1/v1connect"
 	"github.com/fikohc/memelo/youtube-service/api"
 	"github.com/fikohc/memelo/youtube-service/conf"
+	"github.com/fikohc/memelo/youtube-service/kafka"
 	"github.com/fikohc/memelo/youtube-service/service"
 	ytstorage "github.com/fikohc/memelo/youtube-service/storage"
 	"go.uber.org/fx"
@@ -67,6 +68,7 @@ func main() {
 		fx.Provide(ytstorage.NewTmpDataService),
 		fx.Provide(ytstorage.NewGormDb),
 		fx.Provide(ytstorage.NewDownloadJobStorage),
+		fx.Provide(kafka.NewResultPublisher),
 		fx.Provide(service.NewYouTubeDownloader),
 		fx.Provide(service.NewVideoJobService),
 		fx.Provide(api.NewYouTubeServiceApi),
@@ -76,6 +78,8 @@ func main() {
 		// Registered before Startup so on stop the server shuts down first,
 		// and no new job starts after the scheduler released its leases.
 		fx.Invoke(service.StartJobScheduler),
+		// Registered after the scheduler so on stop it stops consuming first.
+		fx.Invoke(kafka.StartRequestConsumer),
 		fx.Invoke(Startup),
 	).Run()
 }

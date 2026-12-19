@@ -10,6 +10,7 @@ import (
 	"github.com/fikohc/memelo/common/config"
 	"github.com/fikohc/memelo/ffmpeg-service/api"
 	"github.com/fikohc/memelo/ffmpeg-service/conf"
+	"github.com/fikohc/memelo/ffmpeg-service/kafka"
 	"github.com/fikohc/memelo/ffmpeg-service/service"
 	ffmpegstorage "github.com/fikohc/memelo/ffmpeg-service/storage"
 	"github.com/fikohc/memelo/gen/proto/v1/v1connect"
@@ -67,6 +68,7 @@ func main() {
 		fx.Provide(ffmpegstorage.NewTmpDataService),
 		fx.Provide(ffmpegstorage.NewGormDb),
 		fx.Provide(ffmpegstorage.NewFfmpegJobStorage),
+		fx.Provide(kafka.NewResultPublisher),
 		fx.Provide(service.NewFfmpegJobService),
 		fx.Provide(api.NewFfmpegServiceApi),
 		fx.Invoke(func(cfg *conf.Config) error {
@@ -75,6 +77,8 @@ func main() {
 		// Registered before Startup so on stop the server shuts down first,
 		// and no new job starts after the scheduler released its leases.
 		fx.Invoke(service.StartJobScheduler),
+		// Registered after the scheduler so on stop it stops consuming first.
+		fx.Invoke(kafka.StartRequestConsumer),
 		fx.Invoke(Startup),
 	).Run()
 }

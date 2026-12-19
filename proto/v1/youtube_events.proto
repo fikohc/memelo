@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+option go_package = "github.com/fikohc/memelo/gen/proto/v1";
+package proto.memelo.v1;
+
+import "proto/v1/youtube_service.proto";
+
+// DownloadVideoRequestEvent is consumed by youtube-service from its request
+// topic. The record key is job_id.
+message DownloadVideoRequestEvent {
+  // job_id is the idempotency key chosen by the caller and must be a UUID:
+  // a request with the job_id of an existing job does not start a new job.
+  string job_id = 1;
+  string youtube_url = 2;
+  // retention_seconds controls how long the job and its S3 object are kept.
+  // < 0: never expire; > 0: expire after N seconds; = 0: use service default.
+  int32 retention_seconds = 3;
+}
+
+// DownloadVideoResultEvent is published by youtube-service to its response
+// topic once a job submitted via Kafka is finished. The record key is job_id.
+// It may be delivered more than once; consumers dedupe by job_id.
+message DownloadVideoResultEvent {
+  string job_id = 1;
+  // DONE, FAILED or CLEANED.
+  DownloadJobState state = 2;
+  optional string s3_path = 3;
+  optional string mime_type = 4;
+  optional string error = 5;
+}

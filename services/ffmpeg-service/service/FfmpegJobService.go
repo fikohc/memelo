@@ -31,6 +31,9 @@ var (
 // cleanupBatchSize caps how many expired jobs one CleanExpiredJobs call cleans.
 const cleanupBatchSize = 100
 
+// replyBatchSize caps how many results one PublishPendingReplies call publishes.
+const replyBatchSize = 100
+
 // finishTimeout bounds the DB and S3 writes that record or discard a job
 // result; they run even when the job context was cancelled.
 const finishTimeout = 10 * time.Second
@@ -46,6 +49,16 @@ type FfmpegJobService interface {
 	CleanExpiredJobs(ctx context.Context) (int, error)
 	// Shutdown stops the running jobs and releases their leases, so other pods take them over.
 	Shutdown(ctx context.Context) error
+
+	// SubmitIdempotent creates a job with the caller's id that publishes its
+	// result once finished, and starts it if this pod has a free slot; other
+	// pods pick it up otherwise. If a job with that id exists, no job is
+	// created and a finished job publishes its result again. created reports
+	// whether a new job was made.
+	SubmitIdempotent(ctx context.Context, id uuid.UUID, req entity.JobRequest) (created bool, err error)
+	// PublishPendingReplies publishes the results of finished jobs that were
+	// not published yet, e.g. because Kafka was down or the pod crashed.
+	PublishPendingReplies(ctx context.Context) (int, error)
 }
 
 // actionFunc runs the ffmpeg action of a job and uploads its outputs. It
@@ -58,6 +71,7 @@ type ffmpegJobServiceImpl struct {
 	s3             ffmpegstorage.TmpDataServiceS3OperationsAdapter
 	jobStorage     ffmpegstorage.FfmpegJobStorage
 	ffmpegCfg      *conf.FfmpegConfig
+	publisher      JobResultPublisher
 	// action is runAction; tests replace it.
 	action actionFunc
 	owner  string
@@ -89,6 +103,82 @@ func (s *ffmpegJobServiceImpl) CreateJob(ctx context.Context, req entity.JobRequ
 
 	s.startJob(job)
 	return job.Id, nil
+}
+
+func (s *ffmpegJobServiceImpl) SubmitIdempotent(ctx context.Context, id uuid.UUID, req entity.JobRequest) (bool, error) {
+	ttlSeconds := resolveTtlSeconds(req.RetentionSeconds, s.jobTTL)
+	job, created, err := s.jobStorage.CreatePendingIdempotent(ctx, id, req, ttlSeconds)
+	if err != nil {
+		return false, fmt.Errorf("create job: %w", err)
+	}
+
+	if created {
+		// The job is in the table already: if this pod is busy or the claim
+		// fails, the scheduler of some pod starts it later.
+		if _, err := s.ResumeJobs(ctx, 1); err != nil {
+			s.log.Warn("Start submitted job failed, leaving it to the scheduler", "jobId", id, "error", err)
+		}
+		return true, nil
+	}
+
+	if job.Status == entity.JobStatusCreated {
+		s.log.Info("Duplicate submit of an unfinished job, ignoring it", "jobId", id)
+		return false, nil
+	}
+
+	s.log.Info("Duplicate submit of a finished job, publishing its result again", "jobId", id, "status", job.Status)
+	if _, err := s.jobStorage.RequestReply(ctx, id); err != nil {
+		return false, fmt.Errorf("request reply: %w", err)
+	}
+	s.publishReply(ctx, id)
+	return false, nil
+}
+
+func (s *ffmpegJobServiceImpl) PublishPendingReplies(ctx context.Context) (int, error) {
+	jobs, err := s.jobStorage.ClaimPendingReplies(ctx, s.owner, s.lease, replyBatchSize)
+	if err != nil {
+		return 0, fmt.Errorf("claim pending replies: %w", err)
+	}
+
+	sent := 0
+	for i := range jobs {
+		if s.sendReply(ctx, &jobs[i]) {
+			sent++
+		}
+	}
+	return sent, nil
+}
+
+// publishReply publishes the result of a finished job if it was submitted via
+// Kafka. On failure the result stays pending and the scheduler retries it.
+func (s *ffmpegJobServiceImpl) publishReply(ctx context.Context, jobId uuid.UUID) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancel()
+
+	job, err := s.jobStorage.Get(ctx, jobId)
+	if err != nil {
+		s.log.Error("Load job for reply failed", "jobId", jobId, "error", err)
+		return
+	}
+	if !job.Reply || job.ReplySentAt != nil || job.Status == entity.JobStatusCreated {
+		return
+	}
+	s.sendReply(ctx, job)
+}
+
+// sendReply publishes the result of a finished job and records it as sent.
+func (s *ffmpegJobServiceImpl) sendReply(ctx context.Context, job *entity.FfmpegJob) bool {
+	if err := s.publisher.Publish(ctx, job); err != nil {
+		s.log.Error("Publish job result failed, will retry", "jobId", job.Id, "error", err)
+		return false
+	}
+	if _, err := s.jobStorage.MarkReplySent(ctx, job.Id, s.owner); err != nil {
+		// The result is published again later; receivers dedupe by job id.
+		s.log.Error("Mark job result sent failed", "jobId", job.Id, "error", err)
+		return false
+	}
+	s.log.Info("Published job result", "jobId", job.Id, "status", job.Status)
+	return true
 }
 
 func (s *ffmpegJobServiceImpl) GetJob(ctx context.Context, jobId uuid.UUID) (*entity.FfmpegJob, error) {
@@ -124,8 +214,13 @@ func (s *ffmpegJobServiceImpl) ResumeJobs(ctx context.Context, limit int) (int, 
 func (s *ffmpegJobServiceImpl) failExhausted(ctx context.Context, job *entity.FfmpegJob) {
 	errMsg := fmt.Sprintf("gave up after %d attempts", s.maxAttempts)
 	s.log.Error("Job out of attempts, failing it", "jobId", job.Id, "attempts", s.maxAttempts)
-	if _, err := s.jobStorage.Fail(ctx, job.Id, s.owner, errMsg); err != nil {
+	ok, err := s.jobStorage.Fail(ctx, job.Id, s.owner, errMsg)
+	if err != nil {
 		s.log.Error("Record job failure failed", "jobId", job.Id, "error", err)
+		return
+	}
+	if ok && job.Reply {
+		s.publishReply(ctx, job.Id)
 	}
 }
 
@@ -222,8 +317,13 @@ func (s *ffmpegJobServiceImpl) runJob(job *entity.FfmpegJob) {
 			return
 		}
 		log.Error("Job failed", "error", err)
-		if _, err := s.jobStorage.Fail(finishCtx, job.Id, s.owner, err.Error()); err != nil {
+		ok, err := s.jobStorage.Fail(finishCtx, job.Id, s.owner, err.Error())
+		if err != nil {
 			log.Error("Record job failure failed", "error", err)
+			return
+		}
+		if ok && job.Reply {
+			s.publishReply(finishCtx, job.Id)
 		}
 		return
 	}
@@ -237,6 +337,9 @@ func (s *ffmpegJobServiceImpl) runJob(job *entity.FfmpegJob) {
 	}
 	// The outputs must outlive the job and are deleted after the TTL.
 	log.Info("Job completed", "s3Ids", s3Ids)
+	if job.Reply {
+		s.publishReply(finishCtx, job.Id)
+	}
 }
 
 // heartbeat renews the job lease until ctx ends, and cancels the job if the
@@ -395,6 +498,7 @@ func NewFfmpegJobService(
 	tmpDataService commonservice.TmpDataService,
 	s3 ffmpegstorage.TmpDataServiceS3OperationsAdapter,
 	jobStorage ffmpegstorage.FfmpegJobStorage,
+	publisher JobResultPublisher,
 ) (FfmpegJobService, error) {
 	runCtx, cancelRun := context.WithCancel(context.Background())
 	svc := &ffmpegJobServiceImpl{
@@ -402,6 +506,7 @@ func NewFfmpegJobService(
 		s3:             s3,
 		jobStorage:     jobStorage,
 		ffmpegCfg:      cfg.Ffmpeg,
+		publisher:      publisher,
 		owner:          newOwnerId(),
 		jobTTL:         time.Duration(cfg.Job.JobTtlSeconds) * time.Second,
 		lease:          time.Duration(cfg.Job.LeaseSeconds) * time.Second,

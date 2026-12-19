@@ -26,6 +26,17 @@ type YouTubeConfig struct {
 	MaxDuration            int
 }
 
+type KafkaConfig struct {
+	// Enabled turns on the request consumer and the result publisher.
+	Enabled bool
+	// Brokers is a comma-separated list of seed brokers.
+	Brokers string
+	// GroupId is the consumer group of the request topic consumer.
+	GroupId       string
+	RequestTopic  string
+	ResponseTopic string
+}
+
 type PostgresConfig struct {
 	Dsn string
 }
@@ -36,6 +47,7 @@ type Config struct {
 	TempStorage *commonconfig.MediaStorageConfig `mapstructure:"temp-storage"`
 	YouTube     *YouTubeConfig                   `mapstructure:"youtube"`
 	Postgres    *PostgresConfig                  `mapstructure:"postgres"`
+	Kafka       *KafkaConfig                     `mapstructure:"kafka"`
 }
 
 func NewConfig() (*Config, error) {

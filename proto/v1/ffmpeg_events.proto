@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+option go_package = "github.com/fikohc/memelo/gen/proto/v1";
+package proto.memelo.v1;
+
+import "proto/v1/ffmpeg_service.proto";
+
+// FfmpegJobRequestEvent is consumed by ffmpeg-service from its request topic.
+// The record key is job_id.
+message FfmpegJobRequestEvent {
+  // job_id is the idempotency key chosen by the caller and must be a UUID:
+  // a request with the job_id of an existing job does not start a new job.
+  string job_id = 1;
+  string input_s3_path = 2;
+  // retention_seconds controls how long the job and its output S3 objects are kept.
+  // < 0: never expire; > 0: expire after N seconds; = 0: use service default.
+  int32 retention_seconds = 3;
+
+  oneof action {
+    ExtractThumbnailAction extract_thumbnail = 4;
+    ConvertToMp4Action convert_to_mp4 = 5;
+    SliceVideoAction slice_video = 6;
+  }
+}
+
+// FfmpegJobResultEvent is published by ffmpeg-service to its response topic
+// once a job submitted via Kafka is finished. The record key is job_id.
+// It may be delivered more than once; consumers dedupe by job_id.
+message FfmpegJobResultEvent {
+  string job_id = 1;
+  // DONE, FAILED or CLEANED.
+  FfmpegJobState state = 2;
+
+  // populated only for extract_thumbnail / convert_to_mp4 once DONE
+  optional string output_s3_path = 3;
+  // populated only for slice_video once DONE
+  repeated VideoSliceResult slices = 4;
+
+  optional string error = 5;
+}

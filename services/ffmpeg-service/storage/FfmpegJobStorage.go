@@ -36,6 +36,21 @@ type FfmpegJobStorage interface {
 	// ReleaseOwned frees all leases of owner, so other pods take its jobs over
 	// at once. The interrupted runs of unfinished jobs are not counted as attempts.
 	ReleaseOwned(ctx context.Context, owner string) error
+
+	// CreatePendingIdempotent inserts a new unleased job with the given id that
+	// publishes its result once finished. If a job with that id exists, nothing
+	// is changed and it is returned with created == false.
+	CreatePendingIdempotent(ctx context.Context, id uuid.UUID, req entity.JobRequest, ttlSeconds int64) (job *entity.FfmpegJob, created bool, err error)
+	// RequestReply makes a finished job publish its result (again); false means
+	// the job is not finished yet and nothing was changed.
+	RequestReply(ctx context.Context, id uuid.UUID) (bool, error)
+	// ClaimPendingReplies leases up to limit finished jobs, with a free lease,
+	// whose result was not published yet.
+	ClaimPendingReplies(ctx context.Context, owner string, lease time.Duration, limit int) ([]entity.FfmpegJob, error)
+	// MarkReplySent records that the result of a finished job was published and
+	// releases the lease of owner on it. false means another pod holds the
+	// lease or the job is not finished, and nothing was changed.
+	MarkReplySent(ctx context.Context, id uuid.UUID, owner string) (bool, error)
 }
 
 const createLeasedSql = `
@@ -95,6 +110,36 @@ UPDATE ffmpeg_job
 SET locked_by = NULL, locked_until = NULL,
     attempts = CASE WHEN status = @created AND attempts > 0 THEN attempts - 1 ELSE attempts END
 WHERE locked_by = @owner`
+
+const createPendingIdempotentSql = `
+INSERT INTO ffmpeg_job (id, action, input_s3_path, interval_seconds, overlap_seconds, status, ttl_seconds, attempts, reply)
+VALUES (@id, @action, @input, @interval, @overlap, @created, @ttl, 0, true)
+ON CONFLICT (id) DO NOTHING
+RETURNING *`
+
+const requestReplySql = `
+UPDATE ffmpeg_job
+SET reply = true, reply_sent_at = NULL
+WHERE id = @id AND status <> @created`
+
+const claimPendingRepliesSql = `
+UPDATE ffmpeg_job
+SET locked_by = @owner, locked_until = now() + @lease * interval '1 second'
+WHERE id IN (
+    SELECT id FROM ffmpeg_job
+    WHERE reply AND reply_sent_at IS NULL
+      AND status <> @created
+      AND (locked_until IS NULL OR locked_until < now())
+    ORDER BY start_date
+    LIMIT @limit
+    FOR UPDATE SKIP LOCKED)
+RETURNING *`
+
+const markReplySentSql = `
+UPDATE ffmpeg_job
+SET reply_sent_at = now(), locked_by = NULL, locked_until = NULL
+WHERE id = @id AND status <> @created
+  AND (locked_by IS NULL OR locked_by = @owner OR locked_until < now())`
 
 // Names of the SQL arguments shared by several queries.
 const (
@@ -221,6 +266,61 @@ func (s *FfmpegJobStorageImpl) ReleaseOwned(ctx context.Context, owner string) e
 		argCreated: entity.JobStatusCreated,
 	})
 	return err
+}
+
+func (s *FfmpegJobStorageImpl) CreatePendingIdempotent(ctx context.Context, id uuid.UUID, req entity.JobRequest, ttlSeconds int64) (*entity.FfmpegJob, bool, error) {
+	var job entity.FfmpegJob
+	err := s.db.WithContext(ctx).Raw(createPendingIdempotentSql, map[string]any{
+		"id":       id,
+		"action":   req.Action,
+		"input":    req.InputS3Path,
+		"interval": req.IntervalSeconds,
+		"overlap":  req.OverlapSeconds,
+		argCreated: entity.JobStatusCreated,
+		"ttl":      ttlSeconds,
+	}).Scan(&job).Error
+	if err != nil {
+		return nil, false, fmt.Errorf("ffmpeg job: create pending failed: id=%s: %w", id, err)
+	}
+	if job.Id != uuid.Nil {
+		return &job, true, nil
+	}
+
+	// The insert hit an existing job with this id.
+	existing, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	return existing, false, nil
+}
+
+func (s *FfmpegJobStorageImpl) RequestReply(ctx context.Context, id uuid.UUID) (bool, error) {
+	return s.exec(ctx, "request reply", requestReplySql, map[string]any{
+		"id":       id,
+		argCreated: entity.JobStatusCreated,
+	})
+}
+
+func (s *FfmpegJobStorageImpl) ClaimPendingReplies(ctx context.Context, owner string, lease time.Duration, limit int) ([]entity.FfmpegJob, error) {
+	var jobs []entity.FfmpegJob
+	err := s.db.WithContext(ctx).Raw(claimPendingRepliesSql, map[string]any{
+		argOwner:   owner,
+		argLease:   lease.Seconds(),
+		argCreated: entity.JobStatusCreated,
+		"limit":    limit,
+	}).Scan(&jobs).Error
+	if err != nil {
+		return nil, fmt.Errorf("ffmpeg job: claim pending replies failed: %w", err)
+	}
+	return jobs, nil
+}
+
+func (s *FfmpegJobStorageImpl) MarkReplySent(ctx context.Context, id uuid.UUID, owner string) (bool, error) {
+	return s.exec(ctx, "mark reply sent", markReplySentSql, map[string]any{
+		"id":       id,
+		argOwner:   owner,
+		argCreated: entity.JobStatusCreated,
+	})
 }
 
 // exec runs a conditional update and reports whether it matched a row.

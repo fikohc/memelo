@@ -46,6 +46,10 @@ type DownloadJob struct {
 	// LockedBy and LockedUntil are the lease of the pod processing the job.
 	LockedBy    *string
 	LockedUntil *time.Time
+	// Reply marks a job submitted via Kafka: its result is published to the
+	// response topic once it is finished. ReplySentAt is nil until then.
+	Reply       bool
+	ReplySentAt *time.Time
 }
 
 func (DownloadJob) TableName() string { return "download_job" }
