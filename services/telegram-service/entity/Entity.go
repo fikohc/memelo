@@ -34,13 +34,6 @@ type MemeCreateResult struct {
 	MediaUrl string
 }
 
-type YouTubeJobStatus struct {
-	State    string // "pending", "running", "done", "failed"
-	S3Path   string
-	MimeType string
-	Error    string
-}
-
 const ResultTypeImage = "image"
 const ResultTypeVideo = "video"
 

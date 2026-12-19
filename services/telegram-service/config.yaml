@@ -24,9 +24,6 @@ inline:
 storage-service:
   Uri: "http://localhost:7001"
 
-youtube-service:
-  Uri: "http://localhost:7004"
-
 auth-service:
   Uri: "http://localhost:7006"
 
@@ -42,3 +39,26 @@ temp-storage:
   SecretKey:
   Bucket: melo-temp
   Secure: false
+
+kafka:
+  Brokers: localhost:9092
+  Tls: false
+  SaslMechanism:
+  SaslUsername:
+  SaslPassword:
+  GroupId: telegram-service
+  StorageRequestTopic: storage.job.request
+  StorageResponseTopic: storage.job.response
+  YoutubeRequestTopic: youtube.download.request
+  YoutubeResponseTopic: youtube.download.response
+
+job:
+  MaxAttempts: 5
+  LeaseSeconds: 60
+  BackoffMs: 2000
+  DeadlineSeconds: 1800
+  UnsentSeconds: 30
+  ResendSeconds: 600
+  RetentionHours: 24
+  TickMs: 2000
+  Workers: 16

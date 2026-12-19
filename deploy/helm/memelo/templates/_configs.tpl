@@ -234,6 +234,24 @@ user-account:
 webhook:
   ExternalUrl: "https://{{ .Values.ingress.webhookDomain }}"
 
+kafka:{{ include "memelo.kafka.connection" . }}
+  GroupId: telegram-service
+  StorageRequestTopic: {{ .Values.kafka.topics.storageRequest }}
+  StorageResponseTopic: {{ .Values.kafka.topics.storageResponse }}
+  YoutubeRequestTopic: {{ .Values.kafka.topics.youtubeRequest }}
+  YoutubeResponseTopic: {{ .Values.kafka.topics.youtubeResponse }}
+
+job:
+  MaxAttempts: 5
+  LeaseSeconds: 60
+  BackoffMs: 2000
+  DeadlineSeconds: 1800
+  UnsentSeconds: 30
+  ResendSeconds: 600
+  RetentionHours: 24
+  TickMs: 2000
+  Workers: 16
+
 temp-storage:
   Endpoint: {{ .Values.s3.endpoint }}
   AccessKey: {{ .Values.secrets.s3AccessKey }}
@@ -265,9 +283,6 @@ permissions:
       {{- range .Values.permissions.searchAllowed }}
         - {{ . }}
       {{- end }}
-
-youtube-service:
-  Uri: "http://youtube-service:{{ (index .Values.services "youtube-service").port }}"
 {{- end }}
 
 {{- define "memelo.config.youtube-service" -}}

@@ -44,6 +44,16 @@ Creating a meme, replacing a meme's media and recomputing memes run as persisten
 
 Steps live in `services/storage-service/service/EP*.go` (`EP00` hash, `EP10` dup by hash, `EP20` encode, `EP30` embedding, `EP40` dup by embedding, `EP52` LLM extract, `EP60` thumbnail). The job flow decides their order; there is no step sequencer. Video encoding, slicing and frame extraction are remote states, not steps; `MediaEncoderService` encodes images only. `MetadataInputContext.SeedImageId` makes duplicate checks skip the meme being recomputed.
 
+## telegram-service meme jobs
+
+A meme sent to the bot (photo, video, document, YouTube link) is a job in telegram-service's Postgres (`telegram_job`), driven by a small engine in `services/telegram-service/service/job/` — simpler than storage's: one flow for both sources, at most one outstanding request per job (stored on the row: `request_id`, `request_kind`, `response`), no children, no ledger.
+
+- Flow: NEW → DOWNLOADING → STORING → REPLYING → DONE (or FAILED). `source` (`telegram_file` | `youtube`) picks the DOWNLOADING state: a local Telegram → temp S3 upload at `telegram/<jobId>.<ext>`, or a request to youtube-service. STORING asks storage-service for create_meme; REPLYING reads the meme with gRPC `GetMeme`, caches the file id and deletes the job's own upload. States are in `service/JobStates.go`, registered with fx group `telegram_job_states`.
+- The webhook stores the job before answering 200 (id `uuidv5(chat:message)`, so a redelivered update finds it); nothing runs in the request.
+- Remote states: the engine writes the request and `waiting = true` and releases the lease in one fenced write, then sends; the consumer stores the response by `request_id` and wakes the job, so no `wake_seq` is needed. Request id is `uuidv5(job, status:attempt)` — the job id at the other service. The scheduler re-sends unsent/unanswered requests and fails jobs past their deadline.
+- The progress message (bot's reply to the user's message) shows each state: the engine computes `job.Progress.Text` before every write and edits the message after it commits when the text changed (`progress_text`). Edits are best-effort; a finished job without a progress message gets its result as a new reply.
+- `app.JobModule()` is the engine and states; `app.Module()` the service; `app.KafkaTransport()` the producer and the consumer of `storage.job.response` / `youtube.download.response`. Functional tests (`tests/functional_test`) run `JobModule` on real Postgres and MinIO with fake Telegram, storage, and services.
+
 ## Owned S3 objects (job ledger)
 
 - Inside a job, the context carries a job scope (`storage.WithJobScope`); the provided `TmpDataService` is `storage.ScopedTmpDataService`, which writes data under `jobs/<jobId>/`, records it in `job_object` **before** uploading, and never deletes it on `Close`. The scheduler deletes the `reserved` objects of finished jobs.

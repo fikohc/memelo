@@ -166,8 +166,8 @@ services:
       TELEGRAM_TOKEN: ${TELEGRAM_TOKEN}
       WEBHOOK_EXTERNALURL: ${TELEGRAM_WEBHOOK_EXTERNALURL}
       STORAGE_SERVICE_URI: http://storage-service:7001
-      YOUTUBE_SERVICE_URI: http://youtube-service:7004
       AUTH_SERVICE_URI: http://auth-service:7006
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-kafka:9092}
       POSTGRES_DSN: postgres://${POSTGRES_USER:-memelo}:${POSTGRES_PASSWORD:-memelo}@postgres:5432/${POSTGRES_DB:-telegram}?sslmode=disable
       TEMP_STORAGE_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}
       TEMP_STORAGE_ACCESSKEY: ${MINIO_ACCESS_KEY:-minio123}
@@ -185,6 +185,8 @@ services:
       postgres:
         condition: service_healthy
       minio:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
       storage-service:
         condition: service_healthy
