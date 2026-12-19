@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+option go_package = "github.com/fikohc/memelo/gen/proto/v1";
+package proto.memelo.v1;
+
+enum MemeMediaType {
+  MEME_MEDIA_TYPE_UNSPECIFIED = 0;
+  MEME_MEDIA_TYPE_IMAGE = 1;
+  MEME_MEDIA_TYPE_VIDEO = 2;
+}
+
+// StorageJobRequestEvent is consumed by storage-service from its request
+// topic (storage.job.request). The record key is job_id. The result is
+// published to the response topic (storage.job.response) as a
+// StorageJobResultEvent with the same job_id.
+message StorageJobRequestEvent {
+  // job_id is the idempotency key chosen by the caller and must be a UUID: a
+  // request with the job_id of an existing job runs nothing new; for a
+  // finished job its result is published again.
+  string job_id = 1;
+  string account_id = 2;
+  oneof request {
+    CreateMeme create_meme = 3;
+    UpdateMedia update_media = 4;
+  }
+}
+
+// CreateMeme stores a new meme, unless it duplicates an existing one.
+message CreateMeme {
+  MemeMediaType media_type = 1;
+  // input_s3_path is a temp-bucket object owned by the caller. storage-service
+  // never deletes it; it must exist until the job's result is published.
+  string input_s3_path = 2;
+}
+
+enum MemeMediaField {
+  MEME_MEDIA_FIELD_UNSPECIFIED = 0;
+  // The original: re-encoded to JPEG (image) or MP4 (video).
+  MEME_MEDIA_FIELD_ORIGINAL = 1;
+  // The thumbnail, always made from an image.
+  MEME_MEDIA_FIELD_THUMBNAIL = 2;
+}
+
+// UpdateMedia replaces the original or the thumbnail of a meme of the account.
+// The meme is marked as manually edited.
+message UpdateMedia {
+  string meme_id = 1;
+  // media_type is the meme's type; a meme of another type fails the job.
+  MemeMediaType media_type = 2;
+  MemeMediaField field = 3;
+  // input_s3_path is a temp-bucket object owned by the caller, as in CreateMeme.
+  string input_s3_path = 4;
+}
+
+enum StorageJobState {
+  STORAGE_JOB_STATE_UNSPECIFIED = 0;
+  // The meme meme_id was created or updated.
+  STORAGE_JOB_STATE_DONE = 1;
+  // CreateMeme only: the media is a duplicate of meme_id; nothing new was stored.
+  STORAGE_JOB_STATE_DUPLICATE = 2;
+  STORAGE_JOB_STATE_FAILED = 3;
+}
+
+// StorageJobResultEvent is published by storage-service to its response topic
+// once a job is finished. The record key is job_id. It may be delivered more
+// than once; consumers dedupe by job_id.
+message StorageJobResultEvent {
+  string job_id = 1;
+  StorageJobState state = 2;
+  optional string meme_id = 3;
+  optional string error = 4;
+}

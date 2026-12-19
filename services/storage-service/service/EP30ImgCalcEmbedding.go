@@ -29,7 +29,6 @@ func NewImageCalcEmbeddingPipelineStep(imageEmbedder ocr.LlmEmbeddingExtractor) 
 	return &ImageCalcEmbeddingPipelineStep{
 		BasePipelineStep: BasePipelineStep{
 			typ: []entity.MetadataType{entity.ImageMetadataType},
-			pos: 30,
 			key: ImgCalcEmbeddingKey,
 		},
 		imageEmbedder: imageEmbedder}

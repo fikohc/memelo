@@ -73,13 +73,13 @@ func newReplyTestService(storage *replyStorage, publisher *recordingPublisher) *
 	return svc
 }
 
-func TestSubmitIdempotent_NewJob_StartsIt(t *testing.T) {
+func TestSubmit_NewJob_StartsIt(t *testing.T) {
 	job := testJob()
 	storage := &replyStorage{fakeJobStorage: &fakeJobStorage{leaseHeld: true}, job: job, created: true}
 	publisher := &recordingPublisher{}
 	svc := newReplyTestService(storage, publisher)
 
-	created, err := svc.SubmitIdempotent(context.Background(), job.Id, entity.JobRequest{})
+	created, err := svc.Submit(context.Background(), job.Id, entity.JobRequest{})
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
@@ -90,14 +90,14 @@ func TestSubmitIdempotent_NewJob_StartsIt(t *testing.T) {
 	}
 }
 
-func TestSubmitIdempotent_UnfinishedDuplicate_DoesNothing(t *testing.T) {
+func TestSubmit_UnfinishedDuplicate_DoesNothing(t *testing.T) {
 	job := testJob()
 	job.Reply = true
 	storage := &replyStorage{fakeJobStorage: &fakeJobStorage{leaseHeld: true}, job: job}
 	publisher := &recordingPublisher{}
 	svc := newReplyTestService(storage, publisher)
 
-	created, err := svc.SubmitIdempotent(context.Background(), job.Id, entity.JobRequest{})
+	created, err := svc.Submit(context.Background(), job.Id, entity.JobRequest{})
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestSubmitIdempotent_UnfinishedDuplicate_DoesNothing(t *testing.T) {
 	}
 }
 
-func TestSubmitIdempotent_FinishedDuplicate_PublishesResultAgain(t *testing.T) {
+func TestSubmit_FinishedDuplicate_PublishesResultAgain(t *testing.T) {
 	job := testJob()
 	job.Status = entity.JobStatusCompleted
 	job.Reply = true
@@ -116,7 +116,7 @@ func TestSubmitIdempotent_FinishedDuplicate_PublishesResultAgain(t *testing.T) {
 	publisher := &recordingPublisher{}
 	svc := newReplyTestService(storage, publisher)
 
-	created, err := svc.SubmitIdempotent(context.Background(), job.Id, entity.JobRequest{})
+	created, err := svc.Submit(context.Background(), job.Id, entity.JobRequest{})
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}

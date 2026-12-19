@@ -2,6 +2,7 @@ package functional_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 
@@ -18,7 +19,12 @@ type MockLlmExtractor struct {
 	callCount               atomic.Int32
 	checkDuplicateResult    atomic.Bool
 	checkDuplicateCallCount atomic.Int32
+	// failures makes the next ProcessImage calls fail.
+	failures atomic.Int32
 }
+
+// FailNext makes the next n ProcessImage calls fail.
+func (m *MockLlmExtractor) FailNext(n int32) { m.failures.Store(n) }
 
 func (m *MockLlmExtractor) ProcessAudio(_ context.Context, _ temp.Data) (*ocr.MediaExtractResult, error) {
 	m.callCount.Add(1)
@@ -42,6 +48,7 @@ func (m *MockLlmExtractor) Reset() {
 	m.callCount.Store(0)
 	m.checkDuplicateCallCount.Store(0)
 	m.checkDuplicateResult.Store(false)
+	m.failures.Store(0)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.result = nil
@@ -58,6 +65,9 @@ func (m *MockLlmExtractor) get() *ocr.MediaExtractResult {
 
 func (m *MockLlmExtractor) ProcessImage(_ context.Context, _ temp.Data) (*ocr.MediaExtractResult, error) {
 	m.callCount.Add(1)
+	if m.failures.Add(-1) >= 0 {
+		return nil, errors.New("mock extractor failure")
+	}
 	return m.get(), nil
 }
 
@@ -83,7 +93,20 @@ type MockEmbeddingExtractor struct {
 
 	videoEmbeddingsPerCall int                      // embeddings returned per GetVideoEmbedding call (default 1)
 	videoEmbeddingQueue    [][]entity.EmbeddingItem // when non-empty, dequeued one batch per call
+
+	// frames plays an embedder without video input (OpenRouter): videos are
+	// embedded as frames and GetVideoEmbedding fails.
+	frames     atomic.Bool
+	imageCalls atomic.Int32
 }
+
+// EmbedVideoAsFrames switches to an embedder without video input.
+func (m *MockEmbeddingExtractor) EmbedVideoAsFrames(on bool) { m.frames.Store(on) }
+
+func (m *MockEmbeddingExtractor) EmbedsVideoAsFrames() bool { return m.frames.Load() }
+
+// ImageCallCount counts the GetImageEmbedding calls.
+func (m *MockEmbeddingExtractor) ImageCallCount() int32 { return m.imageCalls.Load() }
 
 // UseUniqueEmbedding switches to unique-per-call mode (default after Reset).
 func (m *MockEmbeddingExtractor) UseUniqueEmbedding() {
@@ -121,6 +144,8 @@ func (m *MockEmbeddingExtractor) QueueVideoEmbeddings(items []entity.EmbeddingIt
 func (m *MockEmbeddingExtractor) Reset() {
 	m.counter.Store(0)
 	m.callCount.Store(0)
+	m.imageCalls.Store(0)
+	m.frames.Store(false)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.static = nil
@@ -149,6 +174,7 @@ func (m *MockEmbeddingExtractor) get() []float32 {
 
 func (m *MockEmbeddingExtractor) GetImageEmbedding(_ context.Context, _ temp.Data) (*entity.EmbeddingItem, error) {
 	m.callCount.Add(1)
+	m.imageCalls.Add(1)
 	return &entity.EmbeddingItem{
 		Data:  m.get(),
 		Model: "mock-model",
@@ -167,6 +193,9 @@ func (m *MockEmbeddingExtractor) GetTextEmbedding(_ context.Context, _ string) (
 
 func (m *MockEmbeddingExtractor) GetVideoEmbedding(_ context.Context, _ temp.Data) ([]entity.EmbeddingItem, error) {
 	m.callCount.Add(1)
+	if m.frames.Load() {
+		return nil, errors.New("mock embedder: video input is not supported")
+	}
 
 	m.mu.Lock()
 	if len(m.videoEmbeddingQueue) > 0 {

@@ -17,9 +17,6 @@ var ErrJobNotFound = errors.New("ffmpeg job not found")
 // FfmpegJobStorage stores ffmpeg jobs and the leases pods hold on them.
 // A lease is free when locked_until is NULL or in the past.
 type FfmpegJobStorage interface {
-	// CreateLeased inserts a new job already leased to owner, so no other pod
-	// claims it before owner starts it.
-	CreateLeased(ctx context.Context, req entity.JobRequest, ttlSeconds int64, owner string, lease time.Duration) (*entity.FfmpegJob, error)
 	Get(ctx context.Context, id uuid.UUID) (*entity.FfmpegJob, error)
 	// ClaimCreated leases up to limit unfinished, unexpired jobs with a free
 	// lease and counts a new attempt for each of them.
@@ -52,11 +49,6 @@ type FfmpegJobStorage interface {
 	// lease or the job is not finished, and nothing was changed.
 	MarkReplySent(ctx context.Context, id uuid.UUID, owner string) (bool, error)
 }
-
-const createLeasedSql = `
-INSERT INTO ffmpeg_job (id, action, input_s3_path, interval_seconds, overlap_seconds, status, ttl_seconds, attempts, locked_by, locked_until)
-VALUES (@id, @action, @input, @interval, @overlap, @created, @ttl, 1, @owner, now() + @lease * interval '1 second')
-RETURNING *`
 
 const claimCreatedSql = `
 UPDATE ffmpeg_job
@@ -154,25 +146,6 @@ type FfmpegJobStorageImpl struct {
 
 func NewFfmpegJobStorage(db *gorm.DB) FfmpegJobStorage {
 	return &FfmpegJobStorageImpl{db: db}
-}
-
-func (s *FfmpegJobStorageImpl) CreateLeased(ctx context.Context, req entity.JobRequest, ttlSeconds int64, owner string, lease time.Duration) (*entity.FfmpegJob, error) {
-	var job entity.FfmpegJob
-	err := s.db.WithContext(ctx).Raw(createLeasedSql, map[string]any{
-		"id":       uuid.New(),
-		"action":   req.Action,
-		"input":    req.InputS3Path,
-		"interval": req.IntervalSeconds,
-		"overlap":  req.OverlapSeconds,
-		argCreated: entity.JobStatusCreated,
-		"ttl":      ttlSeconds,
-		argOwner:   owner,
-		argLease:   lease.Seconds(),
-	}).Scan(&job).Error
-	if err != nil {
-		return nil, fmt.Errorf("ffmpeg job: create failed: %w", err)
-	}
-	return &job, nil
 }
 
 func (s *FfmpegJobStorageImpl) Get(ctx context.Context, id uuid.UUID) (*entity.FfmpegJob, error) {

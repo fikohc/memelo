@@ -108,7 +108,7 @@ func newTestJobService(t *testing.T, maxConcurrent int) service.FfmpegJobService
 			MaxAttempts:       3,
 		},
 	}
-	svc, err := service.NewFfmpegJobService(cfg, testTmpDataService, testS3Ops, testJobStorage, service.NewNoopResultPublisher())
+	svc, err := service.NewFfmpegJobService(cfg, testTmpDataService, testS3Ops, testJobStorage, nopPublisher{})
 	if err != nil {
 		t.Fatalf("NewFfmpegJobService: %v", err)
 	}
@@ -118,6 +118,20 @@ func newTestJobService(t *testing.T, maxConcurrent int) service.FfmpegJobService
 		}
 	})
 	return svc
+}
+
+// nopPublisher accepts every result.
+type nopPublisher struct{}
+
+func (nopPublisher) Publish(context.Context, *entity.FfmpegJob) error { return nil }
+
+// submit submits req as a new job and returns its id.
+func submit(ctx context.Context, svc service.FfmpegJobService, req entity.JobRequest) (uuid.UUID, error) {
+	id := uuid.New()
+	if _, err := svc.Submit(ctx, id, req); err != nil {
+		return uuid.Nil, err
+	}
+	return id, nil
 }
 
 func minimalVideoS3Path(t *testing.T) string {
@@ -165,6 +179,11 @@ func waitForJob(t *testing.T, svc service.FfmpegJobService, jobId uuid.UUID, tim
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
+		// Starts the jobs submitted while all slots were busy, as the
+		// scheduler does.
+		if _, err := svc.ResumeJobs(context.Background(), 10); err != nil {
+			t.Fatalf("ResumeJobs: %v", err)
+		}
 		job, err := svc.GetJob(context.Background(), jobId)
 		if err != nil {
 			t.Fatalf("GetJob: %v", err)
@@ -191,16 +210,16 @@ func assertObjectExists(t *testing.T, path string) {
 	}
 }
 
-func TestCreateJob_ExtractThumbnail(t *testing.T) {
+func TestSubmit_ExtractThumbnail(t *testing.T) {
 	svc := newTestJobService(t, 2)
 	inputPath := minimalVideoS3Path(t)
 
-	jobId, err := svc.CreateJob(context.Background(), entity.JobRequest{
+	jobId, err := submit(context.Background(), svc, entity.JobRequest{
 		InputS3Path: inputPath,
 		Action:      entity.ActionExtractThumbnail,
 	})
 	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
+		t.Fatalf("Submit: %v", err)
 	}
 
 	job := waitForJob(t, svc, jobId, 10*time.Second)
@@ -213,21 +232,21 @@ func TestCreateJob_ExtractThumbnail(t *testing.T) {
 	assertObjectExists(t, job.Result.OutputS3Path)
 }
 
-// TestCreateJob_DoesNotDeleteInput locks in the ownership contract: this
+// TestSubmit_DoesNotDeleteInput locks in the ownership contract: this
 // service reads its input by path but never owns or deletes it (the caller
 // created it and may still need it — e.g. storage-service's pipeline reads
 // the same VideoMp4 object from more than one step). Regression test for a
 // bug where the job goroutine closed (and thus deleted) the input object.
-func TestCreateJob_DoesNotDeleteInput(t *testing.T) {
+func TestSubmit_DoesNotDeleteInput(t *testing.T) {
 	svc := newTestJobService(t, 2)
 	inputPath := minimalVideoS3Path(t)
 
-	jobId, err := svc.CreateJob(context.Background(), entity.JobRequest{
+	jobId, err := submit(context.Background(), svc, entity.JobRequest{
 		InputS3Path: inputPath,
 		Action:      entity.ActionExtractThumbnail,
 	})
 	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
+		t.Fatalf("Submit: %v", err)
 	}
 	job := waitForJob(t, svc, jobId, 10*time.Second)
 	if job.Status != entity.JobStatusCompleted {
@@ -238,16 +257,16 @@ func TestCreateJob_DoesNotDeleteInput(t *testing.T) {
 	assertObjectExists(t, inputPath)
 }
 
-func TestCreateJob_ConvertToMp4(t *testing.T) {
+func TestSubmit_ConvertToMp4(t *testing.T) {
 	svc := newTestJobService(t, 2)
 	inputPath := minimalVideoS3Path(t)
 
-	jobId, err := svc.CreateJob(context.Background(), entity.JobRequest{
+	jobId, err := submit(context.Background(), svc, entity.JobRequest{
 		InputS3Path: inputPath,
 		Action:      entity.ActionConvertToMp4,
 	})
 	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
+		t.Fatalf("Submit: %v", err)
 	}
 
 	job := waitForJob(t, svc, jobId, 10*time.Second)
@@ -260,7 +279,7 @@ func TestCreateJob_ConvertToMp4(t *testing.T) {
 	assertObjectExists(t, job.Result.OutputS3Path)
 }
 
-func TestCreateJob_SliceVideo(t *testing.T) {
+func TestSubmit_SliceVideo(t *testing.T) {
 	svc := newTestJobService(t, 2)
 	ctx := context.Background()
 
@@ -274,14 +293,14 @@ func TestCreateJob_SliceVideo(t *testing.T) {
 		t.Fatalf("get s3 path: %v", err)
 	}
 
-	jobId, err := svc.CreateJob(ctx, entity.JobRequest{
+	jobId, err := submit(ctx, svc, entity.JobRequest{
 		InputS3Path:     inputPath,
 		Action:          entity.ActionSliceVideo,
 		IntervalSeconds: 3,
 		OverlapSeconds:  1,
 	})
 	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
+		t.Fatalf("Submit: %v", err)
 	}
 
 	job := waitForJob(t, svc, jobId, 10*time.Second)
@@ -296,15 +315,15 @@ func TestCreateJob_SliceVideo(t *testing.T) {
 	}
 }
 
-func TestCreateJob_FailsOnMissingInput(t *testing.T) {
+func TestSubmit_FailsOnMissingInput(t *testing.T) {
 	svc := newTestJobService(t, 2)
 
-	jobId, err := svc.CreateJob(context.Background(), entity.JobRequest{
+	jobId, err := submit(context.Background(), svc, entity.JobRequest{
 		InputS3Path: "does/not/exist.mp4",
 		Action:      entity.ActionExtractThumbnail,
 	})
 	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
+		t.Fatalf("Submit: %v", err)
 	}
 
 	job := waitForJob(t, svc, jobId, 10*time.Second)
@@ -327,7 +346,7 @@ func TestGetJob_NotFound(t *testing.T) {
 // ensures the concurrency semaphore actually limits how many jobs run at once
 // by submitting more jobs than the configured limit and checking they don't
 // all finish immediately at t=0.
-func TestCreateJob_ConcurrencyLimit(t *testing.T) {
+func TestSubmit_ConcurrencyLimit(t *testing.T) {
 	svc := newTestJobService(t, 1)
 
 	var jobIds []uuid.UUID
@@ -336,12 +355,12 @@ func TestCreateJob_ConcurrencyLimit(t *testing.T) {
 		// single-use and get deleted after a job reads them (matching
 		// storage-service's WrapInternalS3Path+Close convention), so reusing one
 		// path across concurrent jobs would race the delete.
-		jobId, err := svc.CreateJob(context.Background(), entity.JobRequest{
+		jobId, err := submit(context.Background(), svc, entity.JobRequest{
 			InputS3Path: minimalVideoS3Path(t),
 			Action:      entity.ActionExtractThumbnail,
 		})
 		if err != nil {
-			t.Fatalf("CreateJob: %v", err)
+			t.Fatalf("Submit: %v", err)
 		}
 		jobIds = append(jobIds, jobId)
 	}
@@ -358,13 +377,13 @@ func TestCleanExpiredJobs_DeletesOutputs(t *testing.T) {
 	svc := newTestJobService(t, 2)
 	ctx := context.Background()
 
-	jobId, err := svc.CreateJob(ctx, entity.JobRequest{
+	jobId, err := submit(ctx, svc, entity.JobRequest{
 		InputS3Path:      minimalVideoS3Path(t),
 		RetentionSeconds: 1,
 		Action:           entity.ActionExtractThumbnail,
 	})
 	if err != nil {
-		t.Fatalf("CreateJob: %v", err)
+		t.Fatalf("Submit: %v", err)
 	}
 	job := waitForJob(t, svc, jobId, 10*time.Second)
 	if job.Status != entity.JobStatusCompleted {
@@ -398,11 +417,12 @@ func TestResumeJobs_TakesOverJobOfCrashedPod(t *testing.T) {
 	ctx := context.Background()
 
 	req := entity.JobRequest{InputS3Path: minimalVideoS3Path(t), Action: entity.ActionConvertToMp4}
-	orphan, err := testJobStorage.CreateLeased(ctx, req, 3600, "crashed-pod", time.Minute)
+	orphan, _, err := testJobStorage.CreatePendingIdempotent(ctx, uuid.New(), req, 3600)
 	if err != nil {
 		t.Fatalf("create job: %v", err)
 	}
-	if err := testDb.Exec("UPDATE ffmpeg_job SET locked_until = now() - interval '1 second' WHERE id = ?", orphan.Id).Error; err != nil {
+	// Run once by a pod that crashed: its lease expired.
+	if err := testDb.Exec("UPDATE ffmpeg_job SET locked_by = 'crashed-pod', locked_until = now() - interval '1 second', attempts = 1 WHERE id = ?", orphan.Id).Error; err != nil {
 		t.Fatalf("expire lease: %v", err)
 	}
 

@@ -51,7 +51,6 @@ func calcRawHash(raw temp.Data) (string, error) {
 func NewCalcHashPipelineStep() ExtractPipelineStep {
 	return &CalcHashPipelineStep{
 		BasePipelineStep{
-			pos: 0,
 			typ: []entity.MetadataType{entity.ImageMetadataType, entity.VideoMetadataType},
 			key: CalcHashKey,
 		},

@@ -75,7 +75,6 @@ func NewCheckDuplicateByEmbeddingImgPipelineStep(
 	return &CheckDuplicateByEmbeddingImgPipelineStep{
 		BasePipelineStep: BasePipelineStep{
 			typ: []entity.MetadataType{entity.ImageMetadataType},
-			pos: 40,
 			key: CheckDuplicateByEmbeddingKey,
 		},
 		metadata:     metadata,

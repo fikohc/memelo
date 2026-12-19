@@ -40,7 +40,7 @@ func (s *VidCalcEmbeddingsPipelineStep) Do(ctx context.Context, inputContext Met
 
 		wg.Go(func() {
 			s.slogger.InfoContext(ctx, "Embedding video slice", "index", i)
-			sliceEmbeddings, err := s.embedder.GetVideoEmbedding(ctx, slice.Slice)
+			sliceEmbeddings, err := s.embedSlice(ctx, slice)
 
 			mu.Lock()
 			defer mu.Unlock()
@@ -62,10 +62,25 @@ func (s *VidCalcEmbeddingsPipelineStep) Do(ctx context.Context, inputContext Met
 	return nil
 }
 
+// embedSlice embeds a slice, or its frame for embedders without video input.
+func (s *VidCalcEmbeddingsPipelineStep) embedSlice(ctx context.Context, slice VideoSlice) ([]entity.EmbeddingItem, error) {
+	if !s.embedder.EmbedsVideoAsFrames() {
+		return s.embedder.GetVideoEmbedding(ctx, slice.Slice)
+	}
+	if slice.Frame == nil {
+		return nil, errors.New("slice has no frame to embed")
+	}
+	item, err := s.embedder.GetImageEmbedding(ctx, slice.Frame)
+	if err != nil {
+		return nil, err
+	}
+	item.Type = entity.EmbeddingTypeVideo
+	return []entity.EmbeddingItem{*item}, nil
+}
+
 func NewVidCalcEmbeddingsPipelineStep(embedder ocr.LlmEmbeddingExtractor) ExtractPipelineStep {
 	return &VidCalcEmbeddingsPipelineStep{
 		BasePipelineStep: BasePipelineStep{
-			pos: 30,
 			typ: []entity.MetadataType{entity.VideoMetadataType},
 			key: VidCalcEmbeddingsKey,
 		},

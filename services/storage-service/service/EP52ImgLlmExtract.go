@@ -33,7 +33,6 @@ func (s *ImgLlmExtractPipelineStep) Do(ctx context.Context, inputContext Metadat
 func NewImgLlmExtractPipelineStep(extractor ocr.LlmMediaExtractor) ExtractPipelineStep {
 	return &ImgLlmExtractPipelineStep{
 		BasePipelineStep: BasePipelineStep{
-			pos: 52,
 			typ: []entity.MetadataType{entity.ImageMetadataType},
 			key: ImgLlmExtractKey,
 		},

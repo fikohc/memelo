@@ -151,7 +151,6 @@ func (s *VidLlmExtractPipelineStep) processSlice(
 func NewVidLlmExtractPipelineStep(extractor ocr.LlmMediaExtractor) ExtractPipelineStep {
 	return &VidLlmExtractPipelineStep{
 		BasePipelineStep: BasePipelineStep{
-			pos: 52,
 			typ: []entity.MetadataType{entity.VideoMetadataType},
 			key: VidLlmExtractKey,
 		},

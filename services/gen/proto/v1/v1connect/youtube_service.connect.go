@@ -43,7 +43,13 @@ const (
 
 // YouTubeServiceClient is a client for the proto.memelo.v1.YouTubeService service.
 type YouTubeServiceClient interface {
+	// Deprecated: not served; use youtube.download.request / youtube.download.response.
+	//
+	// Deprecated: do not use.
 	DownloadVideoAsync(context.Context, *v1.DownloadVideoRequest) (*v1.DownloadVideoAsyncResponse, error)
+	// Deprecated: not served; use youtube.download.request / youtube.download.response.
+	//
+	// Deprecated: do not use.
 	GetDownloadJobStatus(context.Context, *v1.GetDownloadJobStatusRequest) (*v1.GetDownloadJobStatusResponse, error)
 }
 
@@ -80,6 +86,8 @@ type youTubeServiceClient struct {
 }
 
 // DownloadVideoAsync calls proto.memelo.v1.YouTubeService.DownloadVideoAsync.
+//
+// Deprecated: do not use.
 func (c *youTubeServiceClient) DownloadVideoAsync(ctx context.Context, req *v1.DownloadVideoRequest) (*v1.DownloadVideoAsyncResponse, error) {
 	response, err := c.downloadVideoAsync.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
@@ -89,6 +97,8 @@ func (c *youTubeServiceClient) DownloadVideoAsync(ctx context.Context, req *v1.D
 }
 
 // GetDownloadJobStatus calls proto.memelo.v1.YouTubeService.GetDownloadJobStatus.
+//
+// Deprecated: do not use.
 func (c *youTubeServiceClient) GetDownloadJobStatus(ctx context.Context, req *v1.GetDownloadJobStatusRequest) (*v1.GetDownloadJobStatusResponse, error) {
 	response, err := c.getDownloadJobStatus.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
@@ -99,7 +109,13 @@ func (c *youTubeServiceClient) GetDownloadJobStatus(ctx context.Context, req *v1
 
 // YouTubeServiceHandler is an implementation of the proto.memelo.v1.YouTubeService service.
 type YouTubeServiceHandler interface {
+	// Deprecated: not served; use youtube.download.request / youtube.download.response.
+	//
+	// Deprecated: do not use.
 	DownloadVideoAsync(context.Context, *v1.DownloadVideoRequest) (*v1.DownloadVideoAsyncResponse, error)
+	// Deprecated: not served; use youtube.download.request / youtube.download.response.
+	//
+	// Deprecated: do not use.
 	GetDownloadJobStatus(context.Context, *v1.GetDownloadJobStatusRequest) (*v1.GetDownloadJobStatusResponse, error)
 }
 

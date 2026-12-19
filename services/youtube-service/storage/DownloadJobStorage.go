@@ -17,9 +17,6 @@ var ErrJobNotFound = errors.New("download job not found")
 // DownloadJobStorage stores download jobs and the leases pods hold on them.
 // A lease is free when locked_until is NULL or in the past.
 type DownloadJobStorage interface {
-	// CreateLeased inserts a new job already leased to owner, so no other pod
-	// claims it before owner starts it.
-	CreateLeased(ctx context.Context, url string, ttlSeconds int64, owner string, lease time.Duration) (*entity.DownloadJob, error)
 	Get(ctx context.Context, id uuid.UUID) (*entity.DownloadJob, error)
 	// ClaimCreated leases up to limit unfinished, unexpired jobs with a free
 	// lease and counts a new attempt for each of them.
@@ -52,11 +49,6 @@ type DownloadJobStorage interface {
 	// lease or the job is not finished, and nothing was changed.
 	MarkReplySent(ctx context.Context, id uuid.UUID, owner string) (bool, error)
 }
-
-const createLeasedSql = `
-INSERT INTO download_job (id, url, status, ttl_seconds, attempts, locked_by, locked_until)
-VALUES (@id, @url, @created, @ttl, 1, @owner, now() + @lease * interval '1 second')
-RETURNING *`
 
 const claimCreatedSql = `
 UPDATE download_job
@@ -147,22 +139,6 @@ type DownloadJobStorageImpl struct {
 
 func NewDownloadJobStorage(db *gorm.DB) DownloadJobStorage {
 	return &DownloadJobStorageImpl{db: db}
-}
-
-func (s *DownloadJobStorageImpl) CreateLeased(ctx context.Context, url string, ttlSeconds int64, owner string, lease time.Duration) (*entity.DownloadJob, error) {
-	var job entity.DownloadJob
-	err := s.db.WithContext(ctx).Raw(createLeasedSql, map[string]any{
-		"id":      uuid.New(),
-		"url":     url,
-		"created": entity.JobStatusCreated,
-		"ttl":     ttlSeconds,
-		"owner":   owner,
-		"lease":   lease.Seconds(),
-	}).Scan(&job).Error
-	if err != nil {
-		return nil, fmt.Errorf("download job: create failed: %w", err)
-	}
-	return &job, nil
 }
 
 func (s *DownloadJobStorageImpl) Get(ctx context.Context, id uuid.UUID) (*entity.DownloadJob, error) {

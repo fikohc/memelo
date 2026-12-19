@@ -28,8 +28,11 @@ youtube:
   MaxDuration: 10
 
 kafka:
-  Enabled: false
   Brokers: localhost:9092
+  Tls: false
+  SaslMechanism: ""
+  SaslUsername: ""
+  SaslPassword: ""
   GroupId: youtube-service
   RequestTopic: youtube.download.request
   ResponseTopic: youtube.download.response

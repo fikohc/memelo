@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/fikohc/memelo/common/helper"
@@ -10,14 +11,14 @@ import (
 	"github.com/google/uuid"
 )
 
+// ExtractPipelineStep is one step of the media pipeline. Job states run the
+// steps in the order of their job's flow (see service/job).
 type ExtractPipelineStep interface {
-	GetPos() int
 	GetKey() string
 	GetAllowedPipelineTypes() []entity.MetadataType
 	Do(ctx context.Context, inputContext MetadataInputContext, pipelineContext *MetadataPipelineContext) error
 }
 type BasePipelineStep struct {
-	pos int
 	typ []entity.MetadataType
 	key string
 }
@@ -26,22 +27,16 @@ func (bp *BasePipelineStep) GetKey() string {
 	return bp.key
 }
 
-func (bp *BasePipelineStep) GetPos() int {
-	return bp.pos
-}
-
 func (bp *BasePipelineStep) GetAllowedPipelineTypes() []entity.MetadataType {
 	return bp.typ
 }
 
-type StepCallback func(ctx context.Context, stepName string, pipelineContext *MetadataPipelineContext) bool
 type MetadataInputContext struct {
-	RawInput       temp.S3BackedData
-	AccountId      uuid.UUID
-	Type           entity.MetadataType
-	StepCallback   StepCallback
-	SeedImageId    *uuid.UUID
-	SeedEmbeddings []entity.EmbeddingItem
+	RawInput  temp.S3BackedData
+	AccountId uuid.UUID
+	Type      entity.MetadataType
+	// SeedImageId is the meme being recomputed: duplicate checks skip it.
+	SeedImageId *uuid.UUID
 }
 
 type MetadataStorageArtifact struct {
@@ -62,10 +57,18 @@ type VideoSlice struct {
 	SliceStartTime int
 	SliceEndTime   int
 	Slice          temp.S3BackedData
+	// Frame is a frame of the slice, set for embedders that embed frames.
+	Frame temp.S3BackedData
 }
 
 func (vs VideoSlice) Close() error {
-	return vs.Slice.Close()
+	var errs []error
+	for _, d := range []temp.S3BackedData{vs.Slice, vs.Frame} {
+		if d != nil {
+			errs = append(errs, d.Close())
+		}
+	}
+	return errors.Join(errs...)
 }
 
 type MetadataPipelineContext struct {

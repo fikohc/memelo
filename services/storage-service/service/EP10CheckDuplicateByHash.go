@@ -40,7 +40,6 @@ func (s *CheckDuplicateByHashPipelineStep) Do(
 func NewImageCheckDuplicateByHashPipelineStep(metadata storage.MetadataStorageService) ExtractPipelineStep {
 	return &CheckDuplicateByHashPipelineStep{
 		BasePipelineStep: BasePipelineStep{
-			pos: 10,
 			typ: []entity.MetadataType{entity.ImageMetadataType, entity.VideoMetadataType},
 			key: CheckDuplicateByHashKey,
 		},

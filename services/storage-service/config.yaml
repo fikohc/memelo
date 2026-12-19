@@ -43,9 +43,35 @@ image-converter:
   ThumbSize: 360
 
 ffmpeg-service:
-  Uri: "http://localhost:7005"
-  PollIntervalMs: 500
-  PollMaxWaitSec: 300
+  RetentionSeconds: 86400
+
+postgres:
+  Dsn: "postgres://postgres:postgres@localhost:5432/storage?sslmode=disable"
+
+job:
+  MaxConcurrentJobs: 4
+  LeaseSeconds: 60
+  MaxAttempts: 3
+  RetryBackoffSeconds: 5
+  DeadlineSeconds: 7200
+  RequestTimeoutSeconds: 600
+  MaxRequestSends: 3
+  MaxRequestAttempts: 2
+  SchedulerIntervalSeconds: 5
+  ClaimLimit: 20
+  TtlSeconds: 604800
+
+kafka:
+  Brokers: localhost:9092
+  Tls: false
+  SaslMechanism: ""
+  SaslUsername: ""
+  SaslPassword: ""
+  GroupId: storage-service
+  RequestTopic: storage.job.request
+  ResponseTopic: storage.job.response
+  FfmpegRequestTopic: ffmpeg.job.request
+  FfmpegResponseTopic: ffmpeg.job.response
 
 gemini-extractor:
   apikey:

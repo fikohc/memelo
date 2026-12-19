@@ -5,10 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
-	"github.com/fikohc/memelo/common/helper"
-	"github.com/fikohc/memelo/common/temp"
 	"github.com/google/uuid"
 
 	"github.com/fikohc/memelo/storage-service/entity"
@@ -17,21 +14,10 @@ import (
 
 var ErrMemeNotFound = errors.New("meme not found")
 
-const (
-	UNSPECIFIED = iota
-	NEW
-	DUPLICATED
-)
-
 type MetadataWithUrls struct {
 	Metadata    *entity.ElasticImageMetaData
 	UrlThumb    string
 	UrlOriginal string
-}
-
-type CreateResult struct {
-	Metadata *MetadataWithUrls
-	Status   int
 }
 
 type SearchResult struct {
@@ -39,6 +25,8 @@ type SearchResult struct {
 	AfterID *PipelineAfterID
 }
 
+// UpdateMemeInput changes the text fields of a meme. Its media is replaced by
+// update_media jobs, submitted via Kafka.
 type UpdateMemeInput struct {
 	Id              uuid.UUID
 	AccountId       uuid.UUID
@@ -46,13 +34,10 @@ type UpdateMemeInput struct {
 	AudioTranscript *string
 	Caption         *string
 	AudioTrack      *string
-	Original        temp.S3BackedData
-	Thumbnail       temp.S3BackedData
 }
 
 type MemeCrudService interface {
 	SearchMeme(ctx context.Context, accountIds []uuid.UUID, query string, metadataType *entity.MetadataType, afterId *PipelineAfterID, size int) (*SearchResult, error)
-	CreateMeme(ctx context.Context, accountId uuid.UUID, typ entity.MetadataType, raw temp.S3BackedData) (*CreateResult, error)
 	GetMeme(ctx context.Context, accountId uuid.UUID, id uuid.UUID) (*MetadataWithUrls, error)
 	UpdateMeme(ctx context.Context, input UpdateMemeInput) (*MetadataWithUrls, error)
 	DeleteMeme(ctx context.Context, accountId uuid.UUID, id uuid.UUID) error
@@ -63,65 +48,8 @@ type MemeCrudService interface {
 type MemeCrudServiceImpl struct {
 	imageStorageService    storage2.MediaStorageService
 	metadataStorageService storage2.MetadataStorageService
-	metadataExtractService MetadataExtractService
-	pipelineSaveService    PipelineSaveService
 	searchService          SearchService
-	encoder                MediaEncoderService
 	slogger                *slog.Logger
-}
-
-func (m *MemeCrudServiceImpl) CreateMeme(ctx context.Context, accountId uuid.UUID, mediaType entity.MetadataType, raw temp.S3BackedData) (*CreateResult, error) {
-	pipelineResult, err := m.metadataExtractService.Extract(ctx, MetadataInputContext{
-		AccountId: accountId,
-		Type:      mediaType,
-		RawInput:  raw,
-		StepCallback: func(ctx context.Context, stepName string, pipelineContext *MetadataPipelineContext) bool {
-			return pipelineContext.Duplicate == nil
-		},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("metadataService extract pipeline failed: %w", err)
-	}
-	defer helper.QuietClose(pipelineResult, m.slogger)
-
-	if pipelineResult.Duplicate != nil {
-		results, err := m.constructMetadataWithUrls(ctx, []*entity.ElasticImageMetaData{pipelineResult.Duplicate})
-		if err != nil {
-			return nil, fmt.Errorf("add urls to elastic entities failed: %w", err)
-		}
-
-		return &CreateResult{
-			Metadata: results[0],
-			Status:   DUPLICATED,
-		}, nil
-	}
-
-	s3id := uuid.New()
-	imgId := uuid.New()
-	metadataEntity := &entity.ElasticImageMetaData{
-		ImageId:   imgId,
-		Type:      mediaType,
-		S3Id:      s3id,
-		AccountId: accountId,
-		Created:   time.Now().UnixMicro(),
-		Updated:   time.Now().UnixMicro(),
-	}
-	err = m.pipelineSaveService.Save(ctx, metadataEntity, pipelineResult, PipelineSaveConfig{
-		SaveHash: true, SaveExtractor: true, SaveArtifacts: true, SaveEmbedding: true,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("pipeline save failed: %w", err)
-	}
-
-	entities, err := m.constructMetadataWithUrls(ctx, []*entity.ElasticImageMetaData{metadataEntity})
-	if err != nil {
-		return nil, fmt.Errorf("add urls to elastic entities failed: %w", err)
-	}
-
-	return &CreateResult{
-		Metadata: entities[0],
-		Status:   NEW,
-	}, nil
 }
 
 func (m *MemeCrudServiceImpl) SearchMeme(ctx context.Context, accountIds []uuid.UUID, query string, metadataType *entity.MetadataType, afterId *PipelineAfterID, size int) (*SearchResult, error) {
@@ -169,35 +97,6 @@ func (m *MemeCrudServiceImpl) UpdateMeme(ctx context.Context, input UpdateMemeIn
 	if input.AudioTrack != nil {
 		existing.ResultData.AudioTrack = *input.AudioTrack
 		llmChanged = true
-	}
-
-	if input.Original != nil {
-		encoded, size, err := m.encoder.GetEncoderByType(existing.Type).EncodeOriginal(ctx, input.Original)
-		if err != nil {
-			return nil, fmt.Errorf("encode original failed: %w", err)
-		}
-		defer helper.QuietClose(encoded, m.slogger)
-
-		err = m.imageStorageService.Save(ctx, existing.S3Id, storageMediaType(existing.Type, SavedOriginal), encoded)
-		if err != nil {
-			return nil, fmt.Errorf("save encoded original failed: %w", err)
-		}
-		existing.ImageSize = &size
-	}
-
-	if input.Thumbnail != nil {
-		// thumbnails are always images regardless of meme type
-		thumb, size, err := m.encoder.GetEncoderByType(entity.ImageMetadataType).EncodeThumbnail(ctx, input.Thumbnail)
-		if err != nil {
-			return nil, fmt.Errorf("encode thumbnail failed: %w", err)
-		}
-		defer helper.QuietClose(thumb, m.slogger)
-
-		err = m.imageStorageService.Save(ctx, existing.S3Id, storageMediaType(existing.Type, SavedThumb), thumb)
-		if err != nil {
-			return nil, fmt.Errorf("save thumbnail failed: %w", err)
-		}
-		existing.ThumbSize = &size
 	}
 
 	if llmChanged {
@@ -341,18 +240,12 @@ func (m *MemeCrudServiceImpl) constructMetadataWithUrls(ctx context.Context, ela
 func NewMemeCrudService(
 	imageStore storage2.MediaStorageService,
 	metadataStore storage2.MetadataStorageService,
-	imageMetadataExtract MetadataExtractService,
-	pipelineSaveService PipelineSaveService,
 	searchService SearchService,
-	encoder MediaEncoderService,
 ) MemeCrudService {
 	return &MemeCrudServiceImpl{
 		imageStorageService:    imageStore,
 		metadataStorageService: metadataStore,
-		metadataExtractService: imageMetadataExtract,
-		pipelineSaveService:    pipelineSaveService,
 		searchService:          searchService,
-		encoder:                encoder,
 		slogger:                slog.With("service", "MemeCrudService"),
 	}
 }
