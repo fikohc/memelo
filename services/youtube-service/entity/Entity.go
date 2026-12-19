@@ -25,9 +25,14 @@ const (
 	JobStatusCreated   JobStatus = "created"
 	JobStatusCompleted JobStatus = "completed"
 	JobStatusFailed    JobStatus = "failed"
-	// JobStatusCleaned is an expired job whose S3 objects were deleted.
-	JobStatusCleaned JobStatus = "cleaned"
 )
+
+// CleanupClaim is a job leased for cleanup. ExportDue: its export objects
+// are due too (the job failed, or its TTL after it finished has passed).
+type CleanupClaim struct {
+	Id        uuid.UUID
+	ExportDue bool
+}
 
 type DownloadJob struct {
 	Id        uuid.UUID `gorm:"type:uuid;primaryKey"`
@@ -36,8 +41,13 @@ type DownloadJob struct {
 	StartDate time.Time
 	// TtlSeconds < 0 means the job never expires.
 	TtlSeconds int64
-	// S3Ids are the temp-bucket paths of the downloaded objects.
-	S3Ids    []string `gorm:"serializer:json"`
+	// FinishedAt is when the job completed or failed.
+	FinishedAt *time.Time
+	// Cleaned: all the objects the job owns (job_object) are deleted.
+	Cleaned bool
+	// S3Path is the temp-bucket path of the download, an export object of
+	// the job in job_object, deleted at FinishedAt + TTL.
+	S3Path   string
 	MimeType string
 	Error    string
 	// Attempts counts the runs of the job; one cut short by a graceful

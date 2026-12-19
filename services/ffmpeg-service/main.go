@@ -65,6 +65,7 @@ func main() {
 		fx.Provide(ffmpegstorage.NewTmpDataService),
 		fx.Provide(ffmpegstorage.NewGormDb),
 		fx.Provide(ffmpegstorage.NewFfmpegJobStorage),
+		fx.Provide(ffmpegstorage.NewJobObjectStorage),
 		fx.Provide(kafka.NewResultPublisher),
 		fx.Provide(service.NewFfmpegJobService),
 		fx.Invoke(func(cfg *conf.Config) error {

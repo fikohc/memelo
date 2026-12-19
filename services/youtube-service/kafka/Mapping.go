@@ -33,11 +33,11 @@ func toDownloadRequest(ev *v1.DownloadVideoRequestEvent) (uuid.UUID, entity.Down
 func toResultEvent(job *entity.DownloadJob) *v1.DownloadVideoResultEvent {
 	ev := &v1.DownloadVideoResultEvent{
 		JobId: job.Id.String(),
-		State: toResultState(job.Status),
+		State: toResultState(job),
 	}
 	if job.Status == entity.JobStatusCompleted {
-		if len(job.S3Ids) > 0 {
-			ev.S3Path = &job.S3Ids[0]
+		if job.S3Path != "" {
+			ev.S3Path = &job.S3Path
 		}
 		ev.MimeType = &job.MimeType
 	}
@@ -47,14 +47,17 @@ func toResultEvent(job *entity.DownloadJob) *v1.DownloadVideoResultEvent {
 	return ev
 }
 
-func toResultState(status entity.JobStatus) v1.DownloadJobState {
-	switch status {
+// toResultState: a cleaned job's download is gone (CLEANED), except a failed
+// job's, which keeps its error.
+func toResultState(job *entity.DownloadJob) v1.DownloadJobState {
+	if job.Cleaned && job.Status != entity.JobStatusFailed {
+		return v1.DownloadJobState_JOB_STATE_CLEANED
+	}
+	switch job.Status {
 	case entity.JobStatusCompleted:
 		return v1.DownloadJobState_JOB_STATE_DONE
 	case entity.JobStatusFailed:
 		return v1.DownloadJobState_JOB_STATE_FAILED
-	case entity.JobStatusCleaned:
-		return v1.DownloadJobState_JOB_STATE_CLEANED
 	case entity.JobStatusCreated:
 		return v1.DownloadJobState_JOB_STATE_PENDING
 	default:

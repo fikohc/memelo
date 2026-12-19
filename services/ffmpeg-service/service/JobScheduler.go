@@ -44,8 +44,8 @@ func StartJobScheduler(lc fx.Lifecycle, cfg *conf.Config, jobService FfmpegJobSe
 					case <-ctx.Done():
 						return
 					case <-ticker.C:
-						if _, err := jobService.CleanExpiredJobs(ctx); err != nil && ctx.Err() == nil {
-							log.Error("Clean expired jobs failed", "error", err)
+						if _, err := jobService.CleanFinishedJobs(ctx); err != nil && ctx.Err() == nil {
+							log.Error("Clean finished jobs failed", "error", err)
 						}
 						resume()
 						if _, err := jobService.PublishPendingReplies(ctx); err != nil && ctx.Err() == nil {

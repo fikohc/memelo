@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	commonservice "github.com/fikohc/memelo/common/service"
 	"log/slog"
 	"os"
 	"sync"
@@ -56,6 +57,7 @@ type engineImpl struct {
 	registry *Registry
 	sender   RequestSender
 	pub      ResultPublisher
+	objects  storage.JobObjectStorage
 	deleter  storage.ObjectDeleter
 	cfg      *conf.JobConfig
 	owner    string
@@ -80,9 +82,10 @@ func NewEngine(
 	registry *Registry,
 	sender RequestSender,
 	pub ResultPublisher,
+	objects storage.JobObjectStorage,
 	deleter storage.ObjectDeleter,
 ) Engine {
-	return newEngine(cfg.Job, jobStorage, registry, sender, pub, deleter)
+	return newEngine(cfg.Job, jobStorage, registry, sender, pub, objects, deleter)
 }
 
 func newEngine(
@@ -91,6 +94,7 @@ func newEngine(
 	registry *Registry,
 	sender RequestSender,
 	pub ResultPublisher,
+	objects storage.JobObjectStorage,
 	deleter storage.ObjectDeleter,
 ) *engineImpl {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -99,6 +103,7 @@ func newEngine(
 		registry:       registry,
 		sender:         sender,
 		pub:            pub,
+		objects:        objects,
 		deleter:        deleter,
 		cfg:            cfg,
 		owner:          newOwnerId(),
@@ -205,7 +210,7 @@ func (e *engineImpl) kick(id uuid.UUID) {
 // run drives a leased job until it waits, fails an attempt, finishes, or
 // loses its lease. A heartbeat renews the lease meanwhile.
 func (e *engineImpl) run(j *entity.Job) {
-	ctx, cancel := context.WithCancel(storage.WithJobScope(e.ctx, j.Id))
+	ctx, cancel := context.WithCancel(commonservice.WithJobScope(e.ctx, j.Id))
 	defer cancel()
 	log := e.log.With("jobId", j.Id, "type", j.Type, "media", j.MediaType)
 

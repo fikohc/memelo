@@ -19,11 +19,17 @@ type hangingAction struct {
 	runs atomic.Int32
 }
 
-func (a *hangingAction) run(ctx context.Context, _ *entity.FfmpegJob) (entity.JobResult, []string, error) {
+func (a *hangingAction) run(ctx context.Context, _ *entity.FfmpegJob) (entity.JobResult, error) {
 	a.runs.Add(1)
 	<-ctx.Done()
-	return entity.JobResult{}, nil, ctx.Err()
+	return entity.JobResult{}, ctx.Err()
 }
+
+// noObjects is a ledger without objects.
+type noObjects struct{}
+
+func (noObjects) ListReserved(context.Context, uuid.UUID, bool) ([]string, error) { return nil, nil }
+func (noObjects) MarkDeleted(context.Context, uuid.UUID, string) error            { return nil }
 
 // fakeJobStorage records how a job run ended; the other methods are unused.
 type fakeJobStorage struct {
@@ -55,7 +61,7 @@ func (f *fakeJobStorage) Fail(_ context.Context, _ uuid.UUID, _ string, errMsg s
 	return true, nil
 }
 
-func (f *fakeJobStorage) Complete(context.Context, uuid.UUID, string, []string, entity.JobResult) (bool, error) {
+func (f *fakeJobStorage) Complete(context.Context, uuid.UUID, string, entity.JobResult) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.completed++
@@ -66,6 +72,7 @@ func newTestJobService(storage *fakeJobStorage, action *hangingAction, lease tim
 	runCtx, cancelRun := context.WithCancel(context.Background())
 	return &ffmpegJobServiceImpl{
 		jobStorage:  storage,
+		objects:     noObjects{},
 		action:      action.run,
 		owner:       "test-pod",
 		lease:       lease,

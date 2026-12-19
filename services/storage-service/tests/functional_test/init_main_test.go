@@ -32,6 +32,7 @@ var (
 	testFfmpeg      = &localFfmpegSender{}
 	testReplies     = &recordingPublisher{}
 	testJobs        storage.JobStorage
+	testObjects     storage.JobObjectStorage
 	testEngine      job.Engine
 	testDb          *sql.DB
 	testAddr        string

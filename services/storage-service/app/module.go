@@ -93,6 +93,8 @@ func Module() fx.Option {
 		// Jobs: Postgres tables, the state machine and its Kafka transport.
 		fx.Provide(storage2.NewGormDb),
 		fx.Provide(storage2.NewJobStorage),
+		fx.Provide(storage2.NewJobObjectStorage),
+		fx.Provide(storage2.NewTempJobObjectLedger),
 		fx.Provide(storage2.NewObjectDeleter),
 		jobState(service.NewNewMediaJobState),
 		jobState(service.NewHashingJobState),

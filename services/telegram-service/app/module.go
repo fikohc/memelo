@@ -43,12 +43,14 @@ func jobProgress(p *service.JobProgress) job.Progress { return p }
 func JobModule() fx.Option {
 	return fx.Options(
 		fx.Provide(tgstorage.NewJobStorage),
+		fx.Provide(tgstorage.NewJobObjectStorage),
+		// Job states upload into the job's scope: see commonservice.WithJobScope.
+		fx.Provide(tgstorage.NewTmpDataService),
 		fx.Provide(job.NewRegistry),
 		fx.Provide(jobConfig),
 		fx.Provide(tickInterval),
 		fx.Provide(service.NewJobProgress),
 		fx.Provide(jobProgress),
-		fx.Provide(service.NewJobFinisher),
 		fx.Provide(job.NewEngine),
 
 		fx.Provide(jobState(service.NewNewJobState)),
@@ -69,7 +71,6 @@ func Module() fx.Option {
 		fx.Provide(service.NewTelegramBot),
 		fx.Provide(botMessenger),
 		fx.Provide(tgstorage.NewTmpDataServiceS3Adapter),
-		fx.Provide(tgstorage.NewTmpDataService),
 		fx.Provide(tgstorage.NewGormDb),
 		fx.Provide(tgstorage.NewMtprotoSessionStorage),
 		fx.Provide(tgstorage.NewMediaFileCacheStorage),

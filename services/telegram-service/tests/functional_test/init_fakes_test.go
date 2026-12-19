@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	commonservice "github.com/fikohc/memelo/common/service"
 	"io"
 	"math/rand/v2"
 	"sync"
@@ -276,4 +277,26 @@ func objectExists(t *testing.T, path string) bool {
 	t.Helper()
 	_, err := testMinioClient.StatObject(context.Background(), testTempBucket, path, minio.StatObjectOptions{})
 	return err == nil
+}
+
+// jobObjectsLeft waits a little for the scheduler's cleanup, which runs on
+// its next tick after a job finished, and returns the job's objects left in the temp
+// bucket and in its ledger as reserved.
+func jobObjectsLeft(t *testing.T, id uuid.UUID) (inBucket []string, reserved int) {
+	t.Helper()
+	ctx := context.Background()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		inBucket = nil
+		for o := range testMinioClient.ListObjects(ctx, testTempBucket, minio.ListObjectsOptions{Prefix: commonservice.JobObjectPath(id, ""), Recursive: true}) {
+			if o.Err == nil {
+				inBucket = append(inBucket, o.Key)
+			}
+		}
+		if err := testDb.QueryRow("SELECT count(*) FROM job_object WHERE job_id = $1 AND state = 'reserved'", id).Scan(&reserved); err != nil {
+			t.Fatalf("count reserved objects: %v", err)
+		}
+		if (len(inBucket) == 0 && reserved == 0) || time.Now().After(deadline) {
+			return inBucket, reserved
+		}
+	}
 }

@@ -39,6 +39,7 @@ var (
 	testEngine      job.Engine
 	testHandler     service.MessageHandlerService
 	testMediaCache  tgstorage.MediaFileCacheStorage
+	testObjects     tgstorage.JobObjectStorage
 	testDb          *sql.DB
 	testMinioClient *minio.Client
 )
@@ -132,7 +133,7 @@ func startApp(cfg *conf.Config) (func(), error) {
 		fx.Provide(func() service.MediaSizeProber { return fakeSizeProber{} }),
 		fx.Provide(func() service.PermissionService { return fakePermissions{} }),
 		fx.Provide(service.NewMessageHandlerService),
-		fx.Populate(&testJobs, &testEngine, &testHandler, &testMediaCache),
+		fx.Populate(&testJobs, &testEngine, &testHandler, &testMediaCache, &testObjects),
 	)
 	if err := fxapp.Start(context.Background()); err != nil {
 		return nil, fmt.Errorf("start: %w", err)

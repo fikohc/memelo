@@ -2,11 +2,11 @@ package functional_test //nolint
 
 import (
 	"context"
+	commonservice "github.com/fikohc/memelo/common/service"
 	"strings"
 	"testing"
 
 	"github.com/fikohc/memelo/storage-service/entity"
-	"github.com/fikohc/memelo/storage-service/storage"
 	"github.com/google/uuid"
 	"github.com/minio/minio-go/v7"
 )
@@ -61,7 +61,7 @@ func TestScopedTmpData_OutsideJob_CloseDeletes(t *testing.T) {
 
 func TestScopedTmpData_InsideJob_RecordedAndKeptOnClose(t *testing.T) {
 	j := newHeldJob(t)
-	ctx := storage.WithJobScope(context.Background(), j.Id)
+	ctx := commonservice.WithJobScope(context.Background(), j.Id)
 	tmp := testFfmpeg.tmp
 
 	data, err := tmp.ByBytes(ctx, "image/jpeg", minimalJPEG(2))
@@ -75,7 +75,7 @@ func TestScopedTmpData_InsideJob_RecordedAndKeptOnClose(t *testing.T) {
 	if !strings.HasPrefix(path, "jobs/"+j.Id.String()+"/") {
 		t.Fatalf("path = %s, want it under the job's prefix", path)
 	}
-	reserved, err := testJobs.ListReserved(ctx, j.Id)
+	reserved, err := testObjects.ListReserved(ctx, j.Id)
 	if err != nil || len(reserved) != 1 || reserved[0].Path != path || reserved[0].Bucket != entity.BucketTemp {
 		t.Fatalf("ledger = %+v, %v; want the object reserved for the job", reserved, err)
 	}
@@ -92,5 +92,9 @@ func TestScopedTmpData_InsideJob_RecordedAndKeptOnClose(t *testing.T) {
 	_ = wrapped.Close()
 	if !tempObjectExists(t, internal) {
 		t.Error("Close of a wrapped internal object inside a job must not delete it")
+	}
+	reserved, err = testObjects.ListReserved(ctx, j.Id)
+	if err != nil || len(reserved) != 2 || reserved[1].Path != internal {
+		t.Fatalf("ledger = %+v, %v; want the taken-over object reserved for the job", reserved, err)
 	}
 }

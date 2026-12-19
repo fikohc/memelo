@@ -51,7 +51,7 @@ func toJobRequest(ev *v1.FfmpegJobRequestEvent) (uuid.UUID, entity.JobRequest, e
 func toResultEvent(job *entity.FfmpegJob) *v1.FfmpegJobResultEvent {
 	ev := &v1.FfmpegJobResultEvent{
 		JobId: job.Id.String(),
-		State: toResultState(job.Status),
+		State: toResultState(job),
 	}
 	if job.Status == entity.JobStatusCompleted {
 		if job.Result.OutputS3Path != "" {
@@ -71,14 +71,17 @@ func toResultEvent(job *entity.FfmpegJob) *v1.FfmpegJobResultEvent {
 	return ev
 }
 
-func toResultState(status entity.JobStatus) v1.FfmpegJobState {
-	switch status {
+// toResultState: a cleaned job's outputs are gone (CLEANED), except a failed
+// job's, which keeps its error.
+func toResultState(job *entity.FfmpegJob) v1.FfmpegJobState {
+	if job.Cleaned && job.Status != entity.JobStatusFailed {
+		return v1.FfmpegJobState_FFMPEG_JOB_STATE_CLEANED
+	}
+	switch job.Status {
 	case entity.JobStatusCompleted:
 		return v1.FfmpegJobState_FFMPEG_JOB_STATE_DONE
 	case entity.JobStatusFailed:
 		return v1.FfmpegJobState_FFMPEG_JOB_STATE_FAILED
-	case entity.JobStatusCleaned:
-		return v1.FfmpegJobState_FFMPEG_JOB_STATE_CLEANED
 	case entity.JobStatusCreated:
 		return v1.FfmpegJobState_FFMPEG_JOB_STATE_PENDING
 	default:

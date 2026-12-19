@@ -1,0 +1,1 @@
+ALTER TABLE job_object DROP COLUMN IF EXISTS export;

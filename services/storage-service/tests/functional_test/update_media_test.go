@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	commonservice "github.com/fikohc/memelo/common/service"
 	"os"
 	"os/exec"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"connectrpc.com/connect"
 	v1 "github.com/fikohc/memelo/gen/proto/v1"
 	"github.com/fikohc/memelo/storage-service/entity"
-	"github.com/fikohc/memelo/storage-service/storage"
 	"github.com/google/uuid"
 )
 
@@ -35,7 +35,7 @@ func assertUpdateJobCleaned(t *testing.T, accountId, memeId uuid.UUID) {
 			t.Errorf("ledger %s is %s, want only deleted temp objects", key, state)
 		}
 	}
-	if left := objectsUnder(t, testTempBucket, storage.JobObjectPath(id, "")); len(left) != 0 {
+	if left := objectsUnder(t, testTempBucket, commonservice.JobObjectPath(id, "")); len(left) != 0 {
 		t.Errorf("temp objects of the update job left: %v", left)
 	}
 	if kept := objectsUnder(t, testMediaBucket, j.Data.S3Id.String()+"/"); len(kept) != 2 {

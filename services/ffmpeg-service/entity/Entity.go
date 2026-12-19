@@ -44,9 +44,14 @@ const (
 	JobStatusCreated   JobStatus = "created"
 	JobStatusCompleted JobStatus = "completed"
 	JobStatusFailed    JobStatus = "failed"
-	// JobStatusCleaned is an expired job whose S3 objects were deleted.
-	JobStatusCleaned JobStatus = "cleaned"
 )
+
+// CleanupClaim is a job leased for cleanup. ExportDue: its export objects
+// are due too (the job failed, or its TTL after it finished has passed).
+type CleanupClaim struct {
+	Id        uuid.UUID
+	ExportDue bool
+}
 
 type FfmpegJob struct {
 	Id     uuid.UUID  `gorm:"type:uuid;primaryKey"`
@@ -62,8 +67,12 @@ type FfmpegJob struct {
 	// Attempts counts the runs of the job; one cut short by a graceful
 	// shutdown is not counted.
 	Attempts int
-	// S3Ids are the temp-bucket paths of all output objects.
-	S3Ids  []string  `gorm:"serializer:json"`
+	// FinishedAt is when the job completed or failed.
+	FinishedAt *time.Time
+	// Cleaned: all the objects the job owns (job_object) are deleted.
+	Cleaned bool
+	// Result holds the output paths. The outputs are export objects of the
+	// job in job_object, deleted at FinishedAt + TTL.
 	Result JobResult `gorm:"serializer:json"`
 	Error  string
 	// LockedBy and LockedUntil are the lease of the pod processing the job.

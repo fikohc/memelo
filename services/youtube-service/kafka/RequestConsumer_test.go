@@ -175,12 +175,32 @@ func TestHandleBatch_Stopped_DoesNotReportUnhandledRecords(t *testing.T) {
 }
 
 func TestToResultEvent_CompletedJob(t *testing.T) {
-	job := &entity.DownloadJob{Id: uuid.New(), Status: entity.JobStatusCompleted, S3Ids: []string{"v.mp4"}, MimeType: "video/mp4"}
+	job := &entity.DownloadJob{Id: uuid.New(), Status: entity.JobStatusCompleted, S3Path: "v.mp4", MimeType: "video/mp4"}
 
 	ev := toResultEvent(job)
 
 	if ev.JobId != job.Id.String() || ev.State != v1.DownloadJobState_JOB_STATE_DONE ||
 		ev.GetS3Path() != "v.mp4" || ev.GetMimeType() != "video/mp4" || ev.Error != nil {
 		t.Fatalf("event = %v, want a DONE event with the s3 path", ev)
+	}
+}
+
+func TestToResultState_CleanedJob(t *testing.T) {
+	cases := []struct {
+		status entity.JobStatus
+		want   v1.DownloadJobState
+	}{
+		// The download is gone.
+		{entity.JobStatusCompleted, v1.DownloadJobState_JOB_STATE_CLEANED},
+		// Expired before it ran.
+		{entity.JobStatusCreated, v1.DownloadJobState_JOB_STATE_CLEANED},
+		// A failed job keeps its error.
+		{entity.JobStatusFailed, v1.DownloadJobState_JOB_STATE_FAILED},
+	}
+	for _, c := range cases {
+		job := &entity.DownloadJob{Status: c.status, Cleaned: true}
+		if got := toResultEvent(job).State; got != c.want {
+			t.Errorf("cleaned %s job: state = %v, want %v", c.status, got, c.want)
+		}
 	}
 }

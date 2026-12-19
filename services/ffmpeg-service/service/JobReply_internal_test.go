@@ -62,8 +62,8 @@ func (p *recordingPublisher) Publish(_ context.Context, job *entity.FfmpegJob) e
 	return p.err
 }
 
-func completingAction(context.Context, *entity.FfmpegJob) (entity.JobResult, []string, error) {
-	return entity.JobResult{OutputS3Path: "out.mp4"}, []string{"out.mp4"}, nil
+func completingAction(context.Context, *entity.FfmpegJob) (entity.JobResult, error) {
+	return entity.JobResult{OutputS3Path: "out.mp4"}, nil
 }
 
 func newReplyTestService(storage *replyStorage, publisher *recordingPublisher) *ffmpegJobServiceImpl {
