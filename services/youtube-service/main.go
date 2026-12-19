@@ -8,8 +8,6 @@ import (
 	"net/http"
 
 	"github.com/fikohc/memelo/common/config"
-	"github.com/fikohc/memelo/gen/proto/v1/v1connect"
-	"github.com/fikohc/memelo/youtube-service/api"
 	"github.com/fikohc/memelo/youtube-service/conf"
 	"github.com/fikohc/memelo/youtube-service/kafka"
 	"github.com/fikohc/memelo/youtube-service/service"
@@ -20,12 +18,11 @@ import (
 	"golang.org/x/net/http2/h2c"
 )
 
-func Startup(lc fx.Lifecycle, cfg *conf.Config, apiHandler *api.YouTubeServiceApi) {
+func Startup(lc fx.Lifecycle, cfg *conf.Config) {
 	var srv *http.Server
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
 			mux := http.NewServeMux()
-			mux.Handle(v1connect.NewYouTubeServiceHandler(apiHandler))
 			mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusOK)
 			})
@@ -71,7 +68,6 @@ func main() {
 		fx.Provide(kafka.NewResultPublisher),
 		fx.Provide(service.NewYouTubeDownloader),
 		fx.Provide(service.NewVideoJobService),
-		fx.Provide(api.NewYouTubeServiceApi),
 		fx.Invoke(func(cfg *conf.Config) error {
 			return ytstorage.RunMigrations(cfg, slog.With("service", "Migrator"))
 		}),

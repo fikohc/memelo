@@ -39,6 +39,10 @@ func (c *CachedEmbeddingExtractor) GetImageEmbedding(ctx context.Context, image 
 	return c.inner.GetImageEmbedding(ctx, image)
 }
 
+func (c *CachedEmbeddingExtractor) EmbedsVideoAsFrames() bool {
+	return c.inner.EmbedsVideoAsFrames()
+}
+
 func (c *CachedEmbeddingExtractor) GetVideoEmbedding(ctx context.Context, video temp.Data) ([]entity.EmbeddingItem, error) {
 	return c.inner.GetVideoEmbedding(ctx, video)
 }

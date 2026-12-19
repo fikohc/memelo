@@ -4,8 +4,14 @@ option go_package = "github.com/fikohc/memelo/gen/proto/v1";
 package proto.memelo.v1;
 
 service YouTubeService {
-  rpc DownloadVideoAsync(DownloadVideoRequest) returns (DownloadVideoAsyncResponse);
-  rpc GetDownloadJobStatus(GetDownloadJobStatusRequest) returns (GetDownloadJobStatusResponse);
+  // Deprecated: not served; use youtube.download.request / youtube.download.response.
+  rpc DownloadVideoAsync(DownloadVideoRequest) returns (DownloadVideoAsyncResponse) {
+    option deprecated = true;
+  }
+  // Deprecated: not served; use youtube.download.request / youtube.download.response.
+  rpc GetDownloadJobStatus(GetDownloadJobStatusRequest) returns (GetDownloadJobStatusResponse) {
+    option deprecated = true;
+  }
 }
 
 message DownloadVideoRequest {

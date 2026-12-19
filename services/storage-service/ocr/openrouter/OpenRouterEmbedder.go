@@ -3,6 +3,7 @@ package openrouter
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,25 +18,23 @@ import (
 )
 
 type OpenRouterEmbedder struct {
-	client       *orsdk.OpenRouter
-	model        string
-	frameExtract ocr.Video2FrameExtractor
-	wrapper      *ocr.ConnectorWrapper
-	slogger      *slog.Logger
+	client  *orsdk.OpenRouter
+	model   string
+	wrapper *ocr.ConnectorWrapper
+	slogger *slog.Logger
 }
 
-func NewOpenRouterEmbedder(cfg *conf.Config, fe ocr.Video2FrameExtractor) (ocr.LlmEmbeddingExtractor, error) {
+func NewOpenRouterEmbedder(cfg *conf.Config) (ocr.LlmEmbeddingExtractor, error) {
 	c := cfg.OpenRouterEmbedding
 	if c == nil {
 		return nil, fmt.Errorf("openrouter-embedding config is missing")
 	}
 	client := orsdk.New(orsdk.WithSecurity(c.ApiKey))
 	return &OpenRouterEmbedder{
-		client:       client,
-		model:        c.Model,
-		frameExtract: fe,
-		wrapper:      ocr.NewConnectorWrapper(10, 3),
-		slogger:      slog.With("service", "OpenRouterEmbedder"),
+		client:  client,
+		model:   c.Model,
+		wrapper: ocr.NewConnectorWrapper(10, 3),
+		slogger: slog.With("service", "OpenRouterEmbedder"),
 	}, nil
 }
 
@@ -114,23 +113,13 @@ func (e *OpenRouterEmbedder) GetImageEmbedding(ctx context.Context, rawImage tem
 	return result, nil
 }
 
-func (e *OpenRouterEmbedder) GetVideoEmbedding(ctx context.Context, video temp.Data) ([]entity.EmbeddingItem, error) {
-	e.slogger.InfoContext(ctx, "GetVideoEmbedding start")
+// EmbedsVideoAsFrames is true: OpenRouter embedding models take no video, so
+// the job pipeline embeds the frames of a video's slices instead.
+func (e *OpenRouterEmbedder) EmbedsVideoAsFrames() bool { return true }
 
-	frame, err := e.frameExtract.ExtractOneFrame(ctx, video)
-	if err != nil {
-		return nil, fmt.Errorf("GetVideoEmbedding: extract frame: %w", err)
-	}
-	defer helper.QuietClose(frame, e.slogger)
-
-	item, err := e.GetImageEmbedding(ctx, frame)
-	if err != nil {
-		return nil, fmt.Errorf("GetVideoEmbedding: %w", err)
-	}
-	item.Type = entity.EmbeddingTypeVideo
-
-	e.slogger.InfoContext(ctx, "GetVideoEmbedding done")
-	return []entity.EmbeddingItem{*item}, nil
+// GetVideoEmbedding is not supported; see EmbedsVideoAsFrames.
+func (e *OpenRouterEmbedder) GetVideoEmbedding(context.Context, temp.Data) ([]entity.EmbeddingItem, error) {
+	return nil, errors.New("OpenRouterEmbedder: video input is not supported, embed its frames")
 }
 
 func extractEmbedding(resp *operations.CreateEmbeddingsResponse) ([]float32, error) {

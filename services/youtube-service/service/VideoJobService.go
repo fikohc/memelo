@@ -38,7 +38,6 @@ const replyBatchSize = 100
 const finishTimeout = 10 * time.Second
 
 type VideoJobService interface {
-	CreateJob(ctx context.Context, req entity.DownloadRequest) (uuid.UUID, error)
 	GetJob(ctx context.Context, jobId uuid.UUID) (*entity.DownloadJob, error)
 	// ResumeJobs claims up to limit unfinished jobs with a free lease and runs
 	// them; a job out of attempts is failed instead.
@@ -48,12 +47,12 @@ type VideoJobService interface {
 	// Shutdown stops the running jobs and releases their leases, so other pods take them over.
 	Shutdown(ctx context.Context) error
 
-	// SubmitIdempotent creates a job with the caller's id that publishes its
+	// Submit creates a job with the caller's id that publishes its
 	// result once finished, and starts it; if the claim fails, the scheduler
 	// of some pod starts it later. If a job with that id exists, no job is
 	// created and a finished job publishes its result again. created reports
 	// whether a new job was made.
-	SubmitIdempotent(ctx context.Context, id uuid.UUID, req entity.DownloadRequest) (created bool, err error)
+	Submit(ctx context.Context, id uuid.UUID, req entity.DownloadRequest) (created bool, err error)
 	// PublishPendingReplies publishes the results of finished jobs that were
 	// not published yet, e.g. because Kafka was down or the pod crashed.
 	PublishPendingReplies(ctx context.Context) (int, error)
@@ -81,18 +80,7 @@ type videoJobServiceImpl struct {
 	log       *slog.Logger
 }
 
-func (s *videoJobServiceImpl) CreateJob(ctx context.Context, req entity.DownloadRequest) (uuid.UUID, error) {
-	ttlSeconds := resolveTtlSeconds(req.RetentionSeconds, s.jobTTL)
-	job, err := s.jobStorage.CreateLeased(ctx, req.YoutubeURL, ttlSeconds, s.owner, s.lease)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("create job: %w", err)
-	}
-
-	s.startJob(job)
-	return job.Id, nil
-}
-
-func (s *videoJobServiceImpl) SubmitIdempotent(ctx context.Context, id uuid.UUID, req entity.DownloadRequest) (bool, error) {
+func (s *videoJobServiceImpl) Submit(ctx context.Context, id uuid.UUID, req entity.DownloadRequest) (bool, error) {
 	ttlSeconds := resolveTtlSeconds(req.RetentionSeconds, s.jobTTL)
 	job, created, err := s.jobStorage.CreatePendingIdempotent(ctx, id, req.YoutubeURL, ttlSeconds)
 	if err != nil {

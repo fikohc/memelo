@@ -42,7 +42,13 @@ const (
 
 // FfmpegServiceClient is a client for the proto.memelo.v1.FfmpegService service.
 type FfmpegServiceClient interface {
+	// Deprecated: not served; use ffmpeg.job.request / ffmpeg.job.response.
+	//
+	// Deprecated: do not use.
 	SubmitJob(context.Context, *v1.SubmitFfmpegJobRequest) (*v1.SubmitFfmpegJobResponse, error)
+	// Deprecated: not served; use ffmpeg.job.request / ffmpeg.job.response.
+	//
+	// Deprecated: do not use.
 	GetJobStatus(context.Context, *v1.GetFfmpegJobStatusRequest) (*v1.GetFfmpegJobStatusResponse, error)
 }
 
@@ -79,6 +85,8 @@ type ffmpegServiceClient struct {
 }
 
 // SubmitJob calls proto.memelo.v1.FfmpegService.SubmitJob.
+//
+// Deprecated: do not use.
 func (c *ffmpegServiceClient) SubmitJob(ctx context.Context, req *v1.SubmitFfmpegJobRequest) (*v1.SubmitFfmpegJobResponse, error) {
 	response, err := c.submitJob.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
@@ -88,6 +96,8 @@ func (c *ffmpegServiceClient) SubmitJob(ctx context.Context, req *v1.SubmitFfmpe
 }
 
 // GetJobStatus calls proto.memelo.v1.FfmpegService.GetJobStatus.
+//
+// Deprecated: do not use.
 func (c *ffmpegServiceClient) GetJobStatus(ctx context.Context, req *v1.GetFfmpegJobStatusRequest) (*v1.GetFfmpegJobStatusResponse, error) {
 	response, err := c.getJobStatus.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
@@ -98,7 +108,13 @@ func (c *ffmpegServiceClient) GetJobStatus(ctx context.Context, req *v1.GetFfmpe
 
 // FfmpegServiceHandler is an implementation of the proto.memelo.v1.FfmpegService service.
 type FfmpegServiceHandler interface {
+	// Deprecated: not served; use ffmpeg.job.request / ffmpeg.job.response.
+	//
+	// Deprecated: do not use.
 	SubmitJob(context.Context, *v1.SubmitFfmpegJobRequest) (*v1.SubmitFfmpegJobResponse, error)
+	// Deprecated: not served; use ffmpeg.job.request / ffmpeg.job.response.
+	//
+	// Deprecated: do not use.
 	GetJobStatus(context.Context, *v1.GetFfmpegJobStatusRequest) (*v1.GetFfmpegJobStatusResponse, error)
 }
 

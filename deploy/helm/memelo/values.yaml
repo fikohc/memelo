@@ -72,6 +72,25 @@ postgres:
   telegramDb: ""
   youtubeDb: ""
   ffmpegDb: ""
+  storageDb: ""
+
+# External Kafka (managed); the chart deploys none. Brokers and credentials
+# come from secrets (kafkaBrokers, kafkaUsername, kafkaPassword).
+# Create the topics up front, as managed clusters usually disable
+# auto-creation: storage.job.request, storage.job.response,
+# ffmpeg.job.request, ffmpeg.job.response, youtube.download.request and
+# youtube.download.response.
+kafka:
+  tls: false
+  # "", plain, scram-sha-256 or scram-sha-512
+  saslMechanism: ""
+  topics:
+    storageRequest: storage.job.request
+    storageResponse: storage.job.response
+    ffmpegRequest: ffmpeg.job.request
+    ffmpegResponse: ffmpeg.job.response
+    youtubeRequest: youtube.download.request
+    youtubeResponse: youtube.download.response
 
 ffmpeg:
   cpuLimit: 80

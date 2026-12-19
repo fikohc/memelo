@@ -11,6 +11,7 @@ postgres:
   telegramDb: "melo-prod-telegram"
   youtubeDb: "melo-prod-youtube"
   ffmpegDb: "melo-prod-ffmpeg"
+  storageDb: "melo-prod-storage"
 
 ingress:
   webappDomain: "webapp.prod.cluster.memelo.cloud"   # e.g. app.example.com

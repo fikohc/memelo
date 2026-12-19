@@ -72,7 +72,6 @@ func NewCheckDuplicateByEmbeddingVidPipelineStep(metadata storage.MetadataStorag
 	return &CheckDuplicateByEmbeddingVideoPipelineStep{
 		BasePipelineStep: BasePipelineStep{
 			typ: []entity.MetadataType{entity.VideoMetadataType},
-			pos: 40,
 			key: CheckDuplicateByEmbeddingKey,
 		},
 		metadata:     metadata,

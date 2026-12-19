@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	commonkafka "github.com/fikohc/memelo/common/kafka"
 	"github.com/fikohc/memelo/ffmpeg-service/conf"
 	"github.com/fikohc/memelo/ffmpeg-service/entity"
 	"github.com/fikohc/memelo/ffmpeg-service/service"
@@ -53,7 +54,7 @@ func (h *requestHandler) handle(ctx context.Context, rec *kgo.Record) error {
 		return h.reject(ctx, &ev, err)
 	}
 
-	created, err := h.jobService.SubmitIdempotent(ctx, jobId, req)
+	created, err := h.jobService.Submit(ctx, jobId, req)
 	if err != nil {
 		return fmt.Errorf("submit job %s: %w", jobId, err)
 	}
@@ -120,19 +121,13 @@ func (h *requestHandler) handleBatch(ctx context.Context, records []*kgo.Record)
 	return records
 }
 
-// StartRequestConsumer consumes the request topic while the app runs, when
-// Kafka is on. Offsets are committed only after the jobs of the records were
+// StartRequestConsumer consumes the request topic while the app runs. Offsets are committed only after the jobs of the records were
 // stored, and a job id seen before creates no new job, so a redelivered
 // request is harmless. Registered after the job scheduler, it stops first, so
 // no job is submitted after the scheduler released its leases.
 func StartRequestConsumer(lc fx.Lifecycle, cfg *conf.Config, jobService service.FfmpegJobService, publisher service.JobResultPublisher) error {
 	log := slog.With("service", "KafkaRequestConsumer")
-	if !enabled(cfg) {
-		log.Info("Kafka is disabled, not consuming job requests")
-		return nil
-	}
-
-	cl, err := newClient(cfg.Kafka,
+	cl, err := commonkafka.NewClient(&cfg.Kafka.Config,
 		kgo.ConsumerGroup(cfg.Kafka.GroupId),
 		kgo.ConsumeTopics(cfg.Kafka.RequestTopic),
 		kgo.DisableAutoCommit(),

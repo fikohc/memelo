@@ -27,7 +27,7 @@ type fakeJobService struct {
 	calls     int
 }
 
-func (f *fakeJobService) SubmitIdempotent(_ context.Context, id uuid.UUID, req entity.DownloadRequest) (bool, error) {
+func (f *fakeJobService) Submit(_ context.Context, id uuid.UUID, req entity.DownloadRequest) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++

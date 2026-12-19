@@ -4,8 +4,14 @@ option go_package = "github.com/fikohc/memelo/gen/proto/v1";
 package proto.memelo.v1;
 
 service FfmpegService {
-  rpc SubmitJob(SubmitFfmpegJobRequest) returns (SubmitFfmpegJobResponse);
-  rpc GetJobStatus(GetFfmpegJobStatusRequest) returns (GetFfmpegJobStatusResponse);
+  // Deprecated: not served; use ffmpeg.job.request / ffmpeg.job.response.
+  rpc SubmitJob(SubmitFfmpegJobRequest) returns (SubmitFfmpegJobResponse) {
+    option deprecated = true;
+  }
+  // Deprecated: not served; use ffmpeg.job.request / ffmpeg.job.response.
+  rpc GetJobStatus(GetFfmpegJobStatusRequest) returns (GetFfmpegJobStatusResponse) {
+    option deprecated = true;
+  }
 }
 
 message SubmitFfmpegJobRequest {

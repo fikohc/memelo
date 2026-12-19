@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	commonconfig "github.com/fikohc/memelo/common/config"
+	commonkafka "github.com/fikohc/memelo/common/kafka"
 	"github.com/spf13/viper"
 )
 
@@ -31,11 +32,10 @@ type JobConfig struct {
 	CleanupIntervalSeconds int
 }
 
+// KafkaConfig is required: job requests arrive and results leave only over
+// Kafka.
 type KafkaConfig struct {
-	// Enabled turns on the request consumer and the result publisher.
-	Enabled bool
-	// Brokers is a comma-separated list of seed brokers.
-	Brokers string
+	commonkafka.Config `mapstructure:",squash"`
 	// GroupId is the consumer group of the request topic consumer.
 	GroupId       string
 	RequestTopic  string
@@ -61,5 +61,22 @@ func NewConfig() (*Config, error) {
 	if err := viper.Unmarshal(cfg); err != nil {
 		return nil, fmt.Errorf("error reading config: %w", err)
 	}
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
 	return cfg, nil
+}
+
+// Validate checks the Kafka section, without which no job can be received.
+func (c *Config) Validate() error {
+	if c.Kafka == nil {
+		return fmt.Errorf("kafka section is required")
+	}
+	if err := c.Kafka.Config.Validate(); err != nil {
+		return err
+	}
+	if c.Kafka.GroupId == "" || c.Kafka.RequestTopic == "" || c.Kafka.ResponseTopic == "" {
+		return fmt.Errorf("kafka: GroupId, RequestTopic and ResponseTopic are required")
+	}
+	return nil
 }

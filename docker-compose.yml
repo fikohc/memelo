@@ -130,7 +130,10 @@ services:
       GEMINI_EXTRACTOR_APIKEY: ${GEMINI_API_KEY:-}
       GEMINI_EMBEDDING_APIKEY: ${GEMINI_API_KEY:-}
 
-      FFMPEG_SERVICE_URI: http://ffmpeg-service:7005
+
+      POSTGRES_DSN: postgres://${POSTGRES_USER:-memelo}:${POSTGRES_PASSWORD:-memelo}@postgres:5432/storage?sslmode=disable
+      # With Kafka off, ffmpeg requests go over RPC instead.
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-kafka:9092}
 
     restart: unless-stopped
     ports:
@@ -150,7 +153,9 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
-      ffmpeg-service:
+      postgres:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
 
   telegram-service:
@@ -225,7 +230,6 @@ services:
       TEMP_STORAGE_BUCKET: ${TEMP_STORAGE_BUCKET:-memelo-temp}
       POSTGRES_DSN: postgres://${POSTGRES_USER:-memelo}:${POSTGRES_PASSWORD:-memelo}@postgres:5432/youtube?sslmode=disable
       YOUTUBE_APIKEY: ${YOUTUBE_PROVIDER_APIKEY:-}
-      KAFKA_ENABLED: ${KAFKA_ENABLED:-true}
       KAFKA_BROKERS: ${KAFKA_BROKERS:-kafka:9092}
     restart: unless-stopped
     ports:
@@ -265,7 +269,6 @@ services:
       FFMPEG_CPULIMIT: ${FFMPEG_CPULIMIT:-0}
       FFMPEG_THREADSLIMIT: ${FFMPEG_THREADSLIMIT:-0}
       POSTGRES_DSN: postgres://${POSTGRES_USER:-memelo}:${POSTGRES_PASSWORD:-memelo}@postgres:5432/ffmpeg?sslmode=disable
-      KAFKA_ENABLED: ${KAFKA_ENABLED:-true}
       KAFKA_BROKERS: ${KAFKA_BROKERS:-kafka:9092}
     restart: unless-stopped
     ports:

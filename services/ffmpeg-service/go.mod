@@ -3,7 +3,6 @@ module github.com/fikohc/memelo/ffmpeg-service
 go 1.26.0
 
 require (
-	connectrpc.com/connect v1.19.1
 	github.com/fikohc/memelo/common v0.0.0-00010101000000-000000000000
 	github.com/fikohc/memelo/gen v0.0.0-00010101000000-000000000000
 	github.com/golang-migrate/migrate/v4 v4.19.0
@@ -37,6 +36,7 @@ require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/ebitengine/purego v0.10.0 // indirect
 	github.com/felixge/httpsnoop v1.0.4 // indirect
+	github.com/fikohc/memelo/common/kafka v0.0.0-00010101000000-000000000000
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/go-ini/ini v1.67.0 // indirect
 	github.com/go-logr/logr v1.4.3 // indirect
@@ -109,3 +109,5 @@ replace (
 	github.com/fikohc/memelo/common => ../common
 	github.com/fikohc/memelo/gen => ../gen
 )
+
+replace github.com/fikohc/memelo/common/kafka => ../common/kafka

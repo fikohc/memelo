@@ -27,7 +27,7 @@ type fakeJobService struct {
 	calls     int
 }
 
-func (f *fakeJobService) SubmitIdempotent(_ context.Context, id uuid.UUID, req entity.JobRequest) (bool, error) {
+func (f *fakeJobService) Submit(_ context.Context, id uuid.UUID, req entity.JobRequest) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
@@ -208,12 +208,5 @@ func TestToResultEvent_CompletedSliceJob(t *testing.T) {
 	if ev.JobId != job.Id.String() || ev.State != v1.FfmpegJobState_FFMPEG_JOB_STATE_DONE ||
 		len(ev.Slices) != 1 || ev.Slices[0].S3Path != "a.mp4" || ev.Slices[0].EndTimeSeconds != 15 || ev.OutputS3Path != nil || ev.Error != nil {
 		t.Fatalf("event = %v, want a DONE event with one slice", ev)
-	}
-}
-
-func TestParseBrokers(t *testing.T) {
-	got := parseBrokers(" a:9092, ,b:9092 ")
-	if len(got) != 2 || got[0] != "a:9092" || got[1] != "b:9092" {
-		t.Fatalf("brokers = %v", got)
 	}
 }

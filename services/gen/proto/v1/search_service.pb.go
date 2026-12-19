@@ -871,12 +871,12 @@ const file_proto_v1_search_service_proto_rawDesc = "" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
 	"STATUS_NEW\x10\x01\x12\x14\n" +
-	"\x10STATUS_DUPLICATE\x10\x022\xed\x04\n" +
+	"\x10STATUS_DUPLICATE\x10\x022\xf2\x04\n" +
 	"\rSearchService\x12U\n" +
 	"\n" +
-	"SearchMeme\x12\".proto.memelo.v1.SearchMemeRequest\x1a#.proto.memelo.v1.SearchMemeResponse\x12U\n" +
+	"SearchMeme\x12\".proto.memelo.v1.SearchMemeRequest\x1a#.proto.memelo.v1.SearchMemeResponse\x12Z\n" +
 	"\n" +
-	"CreateMeme\x12\".proto.memelo.v1.CreateMemeRequest\x1a#.proto.memelo.v1.CreateMemeResponse\x12L\n" +
+	"CreateMeme\x12\".proto.memelo.v1.CreateMemeRequest\x1a#.proto.memelo.v1.CreateMemeResponse\"\x03\x88\x02\x01\x12L\n" +
 	"\aGetMeme\x12\x1f.proto.memelo.v1.GetMemeRequest\x1a .proto.memelo.v1.GetMemeResponse\x12U\n" +
 	"\n" +
 	"DeleteMeme\x12\".proto.memelo.v1.DeleteMemeRequest\x1a#.proto.memelo.v1.DeleteMemeResponse\x12U\n" +
