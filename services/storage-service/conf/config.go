@@ -145,6 +145,7 @@ type JobConfig struct {
 // is called, only over Kafka.
 type KafkaConfig struct {
 	commonkafka.Config `mapstructure:",squash"`
+
 	// GroupId is the consumer group of the request and response topics.
 	GroupId string
 	// RequestTopic and ResponseTopic carry job requests and results.
@@ -201,7 +202,7 @@ func (c *Config) Validate() error {
 	if c.Kafka == nil {
 		return fmt.Errorf("the kafka section is required")
 	}
-	if err := c.Kafka.Config.Validate(); err != nil {
+	if err := c.Kafka.Validate(); err != nil {
 		return err
 	}
 	k := c.Kafka

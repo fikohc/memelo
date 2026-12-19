@@ -92,19 +92,27 @@ func exportJpeg(img *vips.ImageRef) (temp.Data, error) {
 // must run once per process, also when several fx apps run in one test binary.
 // libvips is never shut down: vips.Shutdown can't be undone, and the process
 // exit releases it.
-var vipsStartOnce sync.Once
+var (
+	vipsStartOnce sync.Once
+	errVipsStart  error
+)
 
 // StartVips initializes libvips; it is safe to call more than once. libvips
 // logs every operation at info level, so only warnings and errors are kept.
-func StartVips() {
+func StartVips() error {
 	vipsStartOnce.Do(func() {
 		vips.LoggingSettings(nil, vips.LogLevelWarning)
-		vips.Startup(nil)
+		if err := vips.Startup(nil); err != nil {
+			errVipsStart = fmt.Errorf("start libvips: %w", err)
+		}
 	})
+	return errVipsStart
 }
 
 func NewImageConverter(cfg *conf.Config) (ImageConveter, error) {
-	StartVips()
+	if err := StartVips(); err != nil {
+		return nil, err
+	}
 	return &ImageConveterImpl{
 		config: cfg.ImageConverter,
 	}, nil

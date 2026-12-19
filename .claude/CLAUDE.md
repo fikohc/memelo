@@ -56,7 +56,7 @@ A meme sent to the bot (photo, video, document, YouTube link) is a job in telegr
 
 ## Owned S3 objects (job ledger)
 
-- Inside a job, the context carries a job scope (`storage.WithJobScope`); the provided `TmpDataService` is `storage.ScopedTmpDataService`, which writes data under `jobs/<jobId>/`, records it in `job_object` **before** uploading, and never deletes it on `Close`. The scheduler deletes the `reserved` objects of finished jobs.
+- Inside a job, the context carries a job scope (`storage.WithJobScope`); the provided `TmpDataService` (`storage.NewScopedTmpDataService`, wrapping the common one) writes data under `jobs/<jobId>/`, records it in `job_object` **before** uploading, and never deletes it on `Close` — nor objects wrapped with `WrapInternalS3Path`. Outside a scope it is the common service. The scheduler deletes the `reserved` objects of finished jobs.
 - Caller inputs and ffmpeg outputs are never in the ledger and never deleted by a job. A create job reserves the meme's media objects before saving; DONE releases them to the meme. `update_media` and recompute overwrite media in place and reserve nothing.
 - Recompute: `recompute_batch` creates one `recompute_item` per meme (id `uuidv5(batch, imageId)`); `GetRecomputeJobStatus` sums up the children.
 

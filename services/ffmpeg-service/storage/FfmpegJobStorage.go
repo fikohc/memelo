@@ -138,6 +138,7 @@ const (
 	argOwner   = "owner"
 	argLease   = "lease"
 	argCreated = "created"
+	argLimit   = "limit"
 )
 
 type FfmpegJobStorageImpl struct {
@@ -166,7 +167,7 @@ func (s *FfmpegJobStorageImpl) ClaimCreated(ctx context.Context, owner string, l
 		argOwner:   owner,
 		argLease:   lease.Seconds(),
 		argCreated: entity.JobStatusCreated,
-		"limit":    limit,
+		argLimit:   limit,
 	}).Scan(&jobs).Error
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg job: claim created failed: %w", err)
@@ -180,7 +181,7 @@ func (s *FfmpegJobStorageImpl) ClaimExpired(ctx context.Context, owner string, l
 		argOwner:  owner,
 		argLease:  lease.Seconds(),
 		"cleaned": entity.JobStatusCleaned,
-		"limit":   limit,
+		argLimit:  limit,
 	}).Scan(&jobs).Error
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg job: claim expired failed: %w", err)
@@ -280,7 +281,7 @@ func (s *FfmpegJobStorageImpl) ClaimPendingReplies(ctx context.Context, owner st
 		argOwner:   owner,
 		argLease:   lease.Seconds(),
 		argCreated: entity.JobStatusCreated,
-		"limit":    limit,
+		argLimit:   limit,
 	}).Scan(&jobs).Error
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg job: claim pending replies failed: %w", err)

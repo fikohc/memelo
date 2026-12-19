@@ -31,6 +31,7 @@ type YouTubeConfig struct {
 // Kafka.
 type KafkaConfig struct {
 	commonkafka.Config `mapstructure:",squash"`
+
 	// GroupId is the consumer group of the request topic consumer.
 	GroupId       string
 	RequestTopic  string
@@ -66,7 +67,7 @@ func (c *Config) Validate() error {
 	if c.Kafka == nil {
 		return fmt.Errorf("kafka section is required")
 	}
-	if err := c.Kafka.Config.Validate(); err != nil {
+	if err := c.Kafka.Validate(); err != nil {
 		return err
 	}
 	if c.Kafka.GroupId == "" || c.Kafka.RequestTopic == "" || c.Kafka.ResponseTopic == "" {

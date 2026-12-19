@@ -34,22 +34,19 @@ func JobObjectPath(jobId uuid.UUID, name string) string {
 	return "jobs/" + jobId.String() + "/" + name
 }
 
-// ScopedTmpDataService is the TmpDataService of storage-service. Outside a
+// scopedTmpDataService is the TmpDataService of storage-service. Outside a
 // job scope it is the plain temp-data service; inside one (WithJobScope) the
-// data it creates is owned by the job, see WithJobScope.
-type ScopedTmpDataService interface {
-	commonservice.TmpDataService
-	// UploadAt reserves path for the job and uploads data to it.
-	UploadAt(ctx context.Context, jobId uuid.UUID, path string, mime string, data temp.Data) error
-}
-
+// data it creates or wraps is owned by the job, see WithJobScope.
 type scopedTmpDataService struct {
 	commonservice.TmpDataService
+
 	ops    commonstorage.S3OperationsAdapter
 	ledger JobStorage
 }
 
-func NewScopedTmpDataService(adapter TmpDataServiceS3OperationsAdapter, ledger JobStorage) (ScopedTmpDataService, error) {
+// NewScopedTmpDataService is the TmpDataService every storage-service user
+// gets, so pipeline steps that close their data are safe inside a job.
+func NewScopedTmpDataService(adapter TmpDataServiceS3OperationsAdapter, ledger JobStorage) (commonservice.TmpDataService, error) {
 	base, err := commonservice.NewTmpDataS3Service(adapter)
 	if err != nil {
 		return nil, err
@@ -78,7 +75,7 @@ func (s *scopedTmpDataService) ByReaderUpload(ctx context.Context, mime string, 
 		return s.TmpDataService.ByReaderUpload(ctx, mime, reader)
 	}
 	path := JobObjectPath(jobId, newObjectName(mime))
-	if err := s.UploadAt(ctx, jobId, path, mime, temp.DataStream(reader)); err != nil {
+	if err := s.uploadAt(ctx, jobId, path, mime, temp.DataStream(reader)); err != nil {
 		return nil, err
 	}
 	return s.wrapOwned(path), nil
@@ -94,7 +91,7 @@ func (s *scopedTmpDataService) WrapData(ctx context.Context, mime string, data t
 		s.ops.IsGs(),
 		func(ctx context.Context, d temp.Data) (string, error) {
 			path := JobObjectPath(jobId, newObjectName(mime))
-			if err := s.UploadAt(ctx, jobId, path, mime, d); err != nil {
+			if err := s.uploadAt(ctx, jobId, path, mime, d); err != nil {
 				return "", err
 			}
 			return path, nil
@@ -105,7 +102,17 @@ func (s *scopedTmpDataService) WrapData(ctx context.Context, mime string, data t
 	), nil
 }
 
-func (s *scopedTmpDataService) UploadAt(ctx context.Context, jobId uuid.UUID, path string, mime string, data temp.Data) error {
+// WrapInternalS3Path wraps a temp object; inside a job scope Close never
+// deletes it, as the object may be read by a later state or another service.
+func (s *scopedTmpDataService) WrapInternalS3Path(ctx context.Context, path string) (temp.S3BackedData, error) {
+	if _, ok := JobScope(ctx); !ok {
+		return s.TmpDataService.WrapInternalS3Path(ctx, path)
+	}
+	return s.wrapOwned(path), nil
+}
+
+// uploadAt reserves path for the job and uploads data to it.
+func (s *scopedTmpDataService) uploadAt(ctx context.Context, jobId uuid.UUID, path string, mime string, data temp.Data) error {
 	// Reserve first: a crash after the upload must not leave an object the
 	// ledger doesn't know about.
 	if err := s.ledger.Reserve(ctx, jobId, entity.BucketTemp, path); err != nil {
@@ -117,7 +124,8 @@ func (s *scopedTmpDataService) UploadAt(ctx context.Context, jobId uuid.UUID, pa
 	return nil
 }
 
-// wrapOwned wraps an uploaded job object; its cleanup deletes it, not Close.
+// wrapOwned wraps an object of a job scope; Close never deletes it: the job's
+// cleanup deletes the objects in its ledger.
 func (s *scopedTmpDataService) wrapOwned(path string) temp.S3BackedData {
 	return temp.NewS3BackedDataFromPath(path, s.ops.IsGs(), s.ops.Read, s.ops.GetUrl, s.ops.GetPresignedUrl, noDelete)
 }
