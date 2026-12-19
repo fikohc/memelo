@@ -2,6 +2,7 @@ package functional_test
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log"
 	"os"
@@ -10,11 +11,15 @@ import (
 	elasticsearch8 "github.com/elastic/go-elasticsearch/v8"
 	commonconfig "github.com/fikohc/memelo/common/config"
 	"github.com/fikohc/memelo/storage-service/conf"
+	"github.com/fikohc/memelo/storage-service/service/job"
+	"github.com/fikohc/memelo/storage-service/storage"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/testcontainers/testcontainers-go"
 	tcElastic "github.com/testcontainers/testcontainers-go/modules/elasticsearch"
 	tcMinio "github.com/testcontainers/testcontainers-go/modules/minio"
+	tcPostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
 const (
@@ -24,6 +29,11 @@ const (
 )
 
 var (
+	testFfmpeg      = &localFfmpegSender{}
+	testReplies     = &recordingPublisher{}
+	testJobs        storage.JobStorage
+	testEngine      job.Engine
+	testDb          *sql.DB
 	testAddr        string
 	testStop        func()
 	testMockEx      *MockLlmExtractor
@@ -76,7 +86,30 @@ func TestMain(m *testing.M) {
 		log.Fatalf("create minio client: %v", err)
 	}
 
+	// Start Postgres (job tables)
+	pgContainer, err := tcPostgres.Run(ctx, "postgres:17-alpine",
+		tcPostgres.WithDatabase("storage"),
+		tcPostgres.WithUsername("storage"),
+		tcPostgres.WithPassword("storage"),
+		tcPostgres.BasicWaitStrategies(),
+	)
+	if err != nil {
+		log.Fatalf("start postgres: %v", err)
+	}
+	defer func() { _ = pgContainer.Terminate(ctx) }()
+
+	pgDsn, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		log.Fatalf("postgres connection string: %v", err)
+	}
+	testDb, err = sql.Open("pgx", pgDsn)
+	if err != nil {
+		log.Fatalf("open postgres: %v", err)
+	}
+	defer testDb.Close()
+
 	cfg := buildTestConfig(esAddress, minioEndpoint, minioContainer.Username, minioContainer.Password)
+	cfg.Postgres = &conf.PostgresConfig{Dsn: pgDsn}
 
 	testMockEx = &MockLlmExtractor{}
 	testMockEmb = &MockEmbeddingExtractor{}
@@ -124,6 +157,20 @@ func buildTestConfig(esAddr, minioEndpoint, minioUser, minioPass string) *conf.C
 		ImageConverter:  &conf.ImageConverterConfig{ThumbSize: 360, OriginalMaxSize: 4096},
 		GeminiExtractor: &conf.GeminiExtractorConfig{},
 		GeminiEmbedding: &conf.GeminiEmbeddingConfig{},
+		FfmpegService:   &conf.FfmpegServiceConfig{RetentionSeconds: 3600},
+		Job: &conf.JobConfig{
+			MaxConcurrentJobs:        4,
+			LeaseSeconds:             30,
+			MaxAttempts:              2,
+			RetryBackoffSeconds:      1,
+			DeadlineSeconds:          600,
+			RequestTimeoutSeconds:    60,
+			MaxRequestSends:          2,
+			MaxRequestAttempts:       2,
+			SchedulerIntervalSeconds: 1,
+			ClaimLimit:               20,
+			TtlSeconds:               3600,
+		},
 	}
 }
 
@@ -143,6 +190,8 @@ func resetState(t *testing.T) {
 
 	testMockEx.Reset()
 	testMockEmb.Reset()
+	testFfmpeg.Reset()
+	testReplies.Reset()
 }
 
 // testClient returns a ready-to-use TestClient pointed at the running test server.

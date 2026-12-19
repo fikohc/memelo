@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"connectrpc.com/connect"
 	"log/slog"
 
 	v1 "github.com/fikohc/memelo/gen/proto/v1"
@@ -72,16 +75,16 @@ func (r *RecomputeGrpcApiImpl) StartRecomputeJob(ctx context.Context, req *v1.Re
 
 func (r *RecomputeGrpcApiImpl) GetRecomputeJobStatus(ctx context.Context, req *v1.RecomputeJob) (*v1.RecomputeJobStatus, error) {
 	job, err := r.recomputeService.GetJobStatus(ctx, req.JobId)
+	if errors.Is(err, service.ErrRecomputeJobNotFound) {
+		return nil, connect.NewError(connect.CodeNotFound, err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("get recompute status failed: %w", err)
 	}
 
-	job.Mu.RLock()
-	defer job.Mu.RUnlock()
-
-	errors := make([]*v1.RecomputeError, len(job.Errors))
+	errs := make([]*v1.RecomputeError, len(job.Errors))
 	for i, e := range job.Errors {
-		errors[i] = &v1.RecomputeError{
+		errs[i] = &v1.RecomputeError{
 			ObjectId:  e.ObjectId,
 			ErrorText: e.ErrorText,
 		}
@@ -92,7 +95,7 @@ func (r *RecomputeGrpcApiImpl) GetRecomputeJobStatus(ctx context.Context, req *v
 		State:        stateToProto(job.State),
 		Processed:    job.Processed,
 		Total:        job.Total,
-		Errors:       errors,
+		Errors:       errs,
 		ProcessedIds: job.ProcessedIds,
 	}, nil
 }

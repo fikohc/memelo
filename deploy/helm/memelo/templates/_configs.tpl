@@ -17,6 +17,18 @@ postgres:
   Dsn: "postgres://{{ .Values.secrets.postgresUser }}:{{ .Values.secrets.postgresPassword }}@{{ .Values.secrets.postgresHost }}:{{ .Values.secrets.postgresPort }}/{{ .Values.postgres.authDb }}?sslmode=disable"
 {{- end }}
 
+{{- /*
+Connection to the external Kafka cluster, shared by the services that take
+job requests and publish results over Kafka. The chart deploys no Kafka.
+*/ -}}
+{{- define "memelo.kafka.connection" }}
+  Brokers: {{ .Values.secrets.kafkaBrokers | quote }}
+  Tls: {{ .Values.kafka.tls }}
+  SaslMechanism: {{ .Values.kafka.saslMechanism | quote }}
+  SaslUsername: {{ .Values.secrets.kafkaUsername | quote }}
+  SaslPassword: {{ .Values.secrets.kafkaPassword | quote }}
+{{- end }}
+
 {{- define "memelo.config.ffmpeg-service" -}}
 log:
   Level: info
@@ -48,6 +60,11 @@ job:
   JobTimeoutSeconds: 300
   MaxAttempts: 3
   CleanupIntervalSeconds: 60
+
+kafka:{{ include "memelo.kafka.connection" . }}
+  GroupId: ffmpeg-service
+  RequestTopic: {{ .Values.kafka.topics.ffmpegRequest }}
+  ResponseTopic: {{ .Values.kafka.topics.ffmpegResponse }}
 {{- end }}
 
 {{- define "memelo.config.storage-service" -}}
@@ -110,9 +127,31 @@ ffmpeg:
   ThreadsLimit: {{ .Values.ffmpeg.threadsLimit }}
 
 ffmpeg-service:
-  Uri: "http://ffmpeg-service:{{ (index .Values.services "ffmpeg-service").port }}"
-  PollIntervalMs: 500
-  PollMaxWaitSec: 300
+  # ffmpeg outputs must outlive job.DeadlineSeconds
+  RetentionSeconds: 86400
+
+postgres:
+  Dsn: "postgres://{{ .Values.secrets.postgresUser }}:{{ .Values.secrets.postgresPassword }}@{{ .Values.secrets.postgresHost }}:{{ .Values.secrets.postgresPort }}/{{ .Values.postgres.storageDb }}?sslmode=disable"
+
+job:
+  MaxConcurrentJobs: 4
+  LeaseSeconds: 60
+  MaxAttempts: 3
+  RetryBackoffSeconds: 5
+  DeadlineSeconds: 7200
+  RequestTimeoutSeconds: 600
+  MaxRequestSends: 3
+  MaxRequestAttempts: 2
+  SchedulerIntervalSeconds: 5
+  ClaimLimit: 20
+  TtlSeconds: 604800
+
+kafka:{{ include "memelo.kafka.connection" . }}
+  GroupId: storage-service
+  RequestTopic: {{ .Values.kafka.topics.storageRequest }}
+  ResponseTopic: {{ .Values.kafka.topics.storageResponse }}
+  FfmpegRequestTopic: {{ .Values.kafka.topics.ffmpegRequest }}
+  FfmpegResponseTopic: {{ .Values.kafka.topics.ffmpegResponse }}
 
 extractor-provider: {{ .Values.providers.extractor }}
 embedder-provider: {{ .Values.providers.embedder }}
@@ -195,6 +234,24 @@ user-account:
 webhook:
   ExternalUrl: "https://{{ .Values.ingress.webhookDomain }}"
 
+kafka:{{ include "memelo.kafka.connection" . }}
+  GroupId: telegram-service
+  StorageRequestTopic: {{ .Values.kafka.topics.storageRequest }}
+  StorageResponseTopic: {{ .Values.kafka.topics.storageResponse }}
+  YoutubeRequestTopic: {{ .Values.kafka.topics.youtubeRequest }}
+  YoutubeResponseTopic: {{ .Values.kafka.topics.youtubeResponse }}
+
+job:
+  MaxAttempts: 5
+  LeaseSeconds: 60
+  BackoffMs: 2000
+  DeadlineSeconds: 1800
+  UnsentSeconds: 30
+  ResendSeconds: 600
+  RetentionHours: 24
+  TickMs: 2000
+  Workers: 16
+
 temp-storage:
   Endpoint: {{ .Values.s3.endpoint }}
   AccessKey: {{ .Values.secrets.s3AccessKey }}
@@ -226,9 +283,6 @@ permissions:
       {{- range .Values.permissions.searchAllowed }}
         - {{ . }}
       {{- end }}
-
-youtube-service:
-  Uri: "http://youtube-service:{{ (index .Values.services "youtube-service").port }}"
 {{- end }}
 
 {{- define "memelo.config.youtube-service" -}}
@@ -261,6 +315,11 @@ youtube:
   ApiHost: p.savenow.to
   VideoFormat: "720"
   MaxDuration: 10
+
+kafka:{{ include "memelo.kafka.connection" . }}
+  GroupId: youtube-service
+  RequestTopic: {{ .Values.kafka.topics.youtubeRequest }}
+  ResponseTopic: {{ .Values.kafka.topics.youtubeResponse }}
 {{- end }}
 
 {{- define "memelo.config.webapp-service" -}}

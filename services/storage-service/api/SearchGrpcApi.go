@@ -9,8 +9,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/fikohc/memelo/common/helper"
-	commonservice "github.com/fikohc/memelo/common/service"
-	"github.com/fikohc/memelo/common/temp"
 	"github.com/google/uuid"
 
 	v1 "github.com/fikohc/memelo/gen/proto/v1"
@@ -37,9 +35,8 @@ func parseAccountIds(ids []string) ([]uuid.UUID, error) {
 }
 
 type SearchServiceApi struct {
-	crud        service.MemeCrudService
-	dataService commonservice.TmpDataService
-	slogger     *slog.Logger
+	crud    service.MemeCrudService
+	slogger *slog.Logger
 }
 
 func (api *SearchServiceApi) UpdateMeme(ctx context.Context, req *v1.UpdateMemeRequest) (*v1.UpdateMemeResponse, error) {
@@ -55,22 +52,9 @@ func (api *SearchServiceApi) UpdateMeme(ctx context.Context, req *v1.UpdateMemeR
 		return nil, fmt.Errorf("error parsing Id: %w", err)
 	}
 
-	var originalData temp.S3BackedData
-	if req.Original != nil {
-		originalData, err = api.toData(ctx, req.Original)
-		if err != nil {
-			return nil, fmt.Errorf("error reading original media: %w", err)
-		}
-		defer helper.QuietClose(originalData, api.slogger)
-	}
-
-	var thumbnailData temp.S3BackedData
-	if req.Thumbnail != nil {
-		thumbnailData, err = api.toData(ctx, req.Thumbnail)
-		if err != nil {
-			return nil, fmt.Errorf("error reading thumbnail: %w", err)
-		}
-		defer helper.QuietClose(thumbnailData, api.slogger)
+	if req.Original != nil || req.Thumbnail != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument,
+			errors.New("media is replaced by an update_media request on "+StorageJobRequestTopicHint))
 	}
 
 	result, err := api.crud.UpdateMeme(ctx, service.UpdateMemeInput{
@@ -80,8 +64,6 @@ func (api *SearchServiceApi) UpdateMeme(ctx context.Context, req *v1.UpdateMemeR
 		AudioTranscript: req.AudioTranscription,
 		Caption:         req.Caption,
 		AudioTrack:      req.AudioTrack,
-		Original:        originalData,
-		Thumbnail:       thumbnailData,
 	})
 	if errors.Is(err, service.ErrMemeNotFound) {
 		return nil, connect.NewError(connect.CodeNotFound, err)
@@ -227,48 +209,14 @@ func (api *SearchServiceApi) SearchMeme(ctx context.Context, req *v1.SearchMemeR
 	}, nil
 }
 
-func (api *SearchServiceApi) CreateMeme(ctx context.Context, req *v1.CreateMemeRequest) (*v1.CreateMemeResponse, error) {
-	ctx = context.WithValue(ctx, key.AccountId, req.AccountId)
+// StorageJobRequestTopicHint names the topic jobs are submitted to, for errors.
+const StorageJobRequestTopicHint = "the storage job request topic"
 
-	api.slogger.InfoContext(ctx, "CreateMeme request")
-
-	accountIdUuid, err := uuid.Parse(req.AccountId)
-	if err != nil {
-		return nil, fmt.Errorf("error parsing AccountId: %w", err)
-	}
-
-	var meme *service.CreateResult
-	var data temp.S3BackedData
-	var metadataType entity.MetadataType
-	if req.GetImage() != nil {
-		metadataType = entity.ImageMetadataType
-		data, err = api.toData(ctx, req.GetImage())
-		if err != nil {
-			return nil, fmt.Errorf("error reading image: %w", err)
-		}
-	} else if req.GetVideo() != nil {
-		metadataType = entity.VideoMetadataType
-		data, err = api.toData(ctx, req.GetVideo())
-		if err != nil {
-			return nil, fmt.Errorf("error reading video: %w", err)
-		}
-	}
-	defer helper.QuietClose(data, api.slogger)
-
-	meme, err = api.crud.CreateMeme(ctx, accountIdUuid, metadataType, data)
-	if err != nil || meme == nil {
-		api.slogger.ErrorContext(ctx, "CreateMeme error", "err", err)
-		return nil, err
-	}
-
-	api.slogger.Info("CreateMeme response",
-		"id", meme.Metadata.Metadata.ImageId.String(),
-		"status", meme.Status)
-
-	return &v1.CreateMemeResponse{
-		Result: api.metadataToMemeDto(meme.Metadata),
-		Status: v1.CreateMemeStatus(meme.Status),
-	}, nil
+// CreateMeme is not served: a meme is created by a create_meme request on the
+// storage job request topic, and its result is published on the response topic.
+func (api *SearchServiceApi) CreateMeme(context.Context, *v1.CreateMemeRequest) (*v1.CreateMemeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented,
+		errors.New("CreateMeme is not served: submit a create_meme request on "+StorageJobRequestTopicHint))
 }
 
 func (api *SearchServiceApi) GetMeme(ctx context.Context, req *v1.GetMemeRequest) (*v1.GetMemeResponse, error) {
@@ -320,32 +268,9 @@ func (api *SearchServiceApi) GetRandomMeme(ctx context.Context, req *v1.GetRando
 	return &v1.GetRandomMemeResponse{Result: api.metadataToMemeDto(result)}, nil
 }
 
-func (api *SearchServiceApi) toData(ctx context.Context, media *v1.MediaDataDto) (temp.S3BackedData, error) {
-	if media.GetS3Path() != "" {
-		// The caller owns the object: Close() must not delete it.
-		result, err := api.dataService.WrapExternalS3Path(ctx, media.GetS3Path())
-		if err != nil {
-			return nil, fmt.Errorf("failed to create backed temp by s3 path: %w", err)
-		}
-		return result, nil
-	}
-
-	if media.GetData() != nil {
-		data, err := api.dataService.ByBytes(ctx, "application/octet-stream", media.GetData())
-		if err != nil {
-			return nil, fmt.Errorf("failed to get data from bytes: %w", err)
-		}
-		return data, nil
-	}
-
-	return nil, errors.New("media temp is empty")
-}
-
-func NewSearchServiceApi(crud service.MemeCrudService, dataService commonservice.TmpDataService) v1connect.SearchServiceHandler {
+func NewSearchServiceApi(crud service.MemeCrudService) v1connect.SearchServiceHandler {
 	return &SearchServiceApi{
-		crud:        crud,
-		dataService: dataService,
-
+		crud:    crud,
 		slogger: slog.With("service", "SearchServiceApi"),
 	}
 }

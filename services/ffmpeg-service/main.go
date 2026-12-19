@@ -8,23 +8,21 @@ import (
 	"net/http"
 
 	"github.com/fikohc/memelo/common/config"
-	"github.com/fikohc/memelo/ffmpeg-service/api"
 	"github.com/fikohc/memelo/ffmpeg-service/conf"
+	"github.com/fikohc/memelo/ffmpeg-service/kafka"
 	"github.com/fikohc/memelo/ffmpeg-service/service"
 	ffmpegstorage "github.com/fikohc/memelo/ffmpeg-service/storage"
-	"github.com/fikohc/memelo/gen/proto/v1/v1connect"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxevent"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 )
 
-func Startup(lc fx.Lifecycle, cfg *conf.Config, apiHandler *api.FfmpegServiceApi) {
+func Startup(lc fx.Lifecycle, cfg *conf.Config) {
 	var srv *http.Server
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
 			mux := http.NewServeMux()
-			mux.Handle(v1connect.NewFfmpegServiceHandler(apiHandler))
 			mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusOK)
 			})
@@ -67,14 +65,16 @@ func main() {
 		fx.Provide(ffmpegstorage.NewTmpDataService),
 		fx.Provide(ffmpegstorage.NewGormDb),
 		fx.Provide(ffmpegstorage.NewFfmpegJobStorage),
+		fx.Provide(kafka.NewResultPublisher),
 		fx.Provide(service.NewFfmpegJobService),
-		fx.Provide(api.NewFfmpegServiceApi),
 		fx.Invoke(func(cfg *conf.Config) error {
 			return ffmpegstorage.RunMigrations(cfg, slog.With("service", "Migrator"))
 		}),
 		// Registered before Startup so on stop the server shuts down first,
 		// and no new job starts after the scheduler released its leases.
 		fx.Invoke(service.StartJobScheduler),
+		// Registered after the scheduler so on stop it stops consuming first.
+		fx.Invoke(kafka.StartRequestConsumer),
 		fx.Invoke(Startup),
 	).Run()
 }

@@ -586,10 +586,10 @@ const file_proto_v1_ffmpeg_service_proto_rawDesc = "" +
 	"\x18FFMPEG_JOB_STATE_RUNNING\x10\x02\x12\x19\n" +
 	"\x15FFMPEG_JOB_STATE_DONE\x10\x03\x12\x1b\n" +
 	"\x17FFMPEG_JOB_STATE_FAILED\x10\x04\x12\x1c\n" +
-	"\x18FFMPEG_JOB_STATE_CLEANED\x10\x052\xd8\x01\n" +
-	"\rFfmpegService\x12^\n" +
-	"\tSubmitJob\x12'.proto.memelo.v1.SubmitFfmpegJobRequest\x1a(.proto.memelo.v1.SubmitFfmpegJobResponse\x12g\n" +
-	"\fGetJobStatus\x12*.proto.memelo.v1.GetFfmpegJobStatusRequest\x1a+.proto.memelo.v1.GetFfmpegJobStatusResponseB\xae\x01\n" +
+	"\x18FFMPEG_JOB_STATE_CLEANED\x10\x052\xe2\x01\n" +
+	"\rFfmpegService\x12c\n" +
+	"\tSubmitJob\x12'.proto.memelo.v1.SubmitFfmpegJobRequest\x1a(.proto.memelo.v1.SubmitFfmpegJobResponse\"\x03\x88\x02\x01\x12l\n" +
+	"\fGetJobStatus\x12*.proto.memelo.v1.GetFfmpegJobStatusRequest\x1a+.proto.memelo.v1.GetFfmpegJobStatusResponse\"\x03\x88\x02\x01B\xae\x01\n" +
 	"\x13com.proto.memelo.v1B\x12FfmpegServiceProtoP\x01Z%github.com/fikohc/memelo/gen/proto/v1\xa2\x02\x03PMX\xaa\x02\x0fProto.Memelo.V1\xca\x02\x0fProto\\Memelo\\V1\xe2\x02\x1bProto\\Memelo\\V1\\GPBMetadata\xea\x02\x11Proto::Memelo::V1b\x06proto3"
 
 var (

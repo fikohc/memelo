@@ -57,6 +57,9 @@ const (
 // SearchServiceClient is a client for the proto.memelo.v1.SearchService service.
 type SearchServiceClient interface {
 	SearchMeme(context.Context, *v1.SearchMemeRequest) (*v1.SearchMemeResponse, error)
+	// Deprecated: not served; submit a CreateMeme to storage.job.request.
+	//
+	// Deprecated: do not use.
 	CreateMeme(context.Context, *v1.CreateMemeRequest) (*v1.CreateMemeResponse, error)
 	GetMeme(context.Context, *v1.GetMemeRequest) (*v1.GetMemeResponse, error)
 	DeleteMeme(context.Context, *v1.DeleteMemeRequest) (*v1.DeleteMemeResponse, error)
@@ -142,6 +145,8 @@ func (c *searchServiceClient) SearchMeme(ctx context.Context, req *v1.SearchMeme
 }
 
 // CreateMeme calls proto.memelo.v1.SearchService.CreateMeme.
+//
+// Deprecated: do not use.
 func (c *searchServiceClient) CreateMeme(ctx context.Context, req *v1.CreateMemeRequest) (*v1.CreateMemeResponse, error) {
 	response, err := c.createMeme.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
@@ -198,6 +203,9 @@ func (c *searchServiceClient) GetRandomMeme(ctx context.Context, req *v1.GetRand
 // SearchServiceHandler is an implementation of the proto.memelo.v1.SearchService service.
 type SearchServiceHandler interface {
 	SearchMeme(context.Context, *v1.SearchMemeRequest) (*v1.SearchMemeResponse, error)
+	// Deprecated: not served; submit a CreateMeme to storage.job.request.
+	//
+	// Deprecated: do not use.
 	CreateMeme(context.Context, *v1.CreateMemeRequest) (*v1.CreateMemeResponse, error)
 	GetMeme(context.Context, *v1.GetMemeRequest) (*v1.GetMemeResponse, error)
 	DeleteMeme(context.Context, *v1.DeleteMemeRequest) (*v1.DeleteMemeResponse, error)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	commonconfig "github.com/fikohc/memelo/common/config"
+	commonkafka "github.com/fikohc/memelo/common/kafka"
 	"github.com/spf13/viper"
 )
 
@@ -26,6 +27,17 @@ type YouTubeConfig struct {
 	MaxDuration            int
 }
 
+// KafkaConfig is required: job requests arrive and results leave only over
+// Kafka.
+type KafkaConfig struct {
+	commonkafka.Config `mapstructure:",squash"`
+
+	// GroupId is the consumer group of the request topic consumer.
+	GroupId       string
+	RequestTopic  string
+	ResponseTopic string
+}
+
 type PostgresConfig struct {
 	Dsn string
 }
@@ -36,6 +48,7 @@ type Config struct {
 	TempStorage *commonconfig.MediaStorageConfig `mapstructure:"temp-storage"`
 	YouTube     *YouTubeConfig                   `mapstructure:"youtube"`
 	Postgres    *PostgresConfig                  `mapstructure:"postgres"`
+	Kafka       *KafkaConfig                     `mapstructure:"kafka"`
 }
 
 func NewConfig() (*Config, error) {
@@ -43,5 +56,22 @@ func NewConfig() (*Config, error) {
 	if err := viper.Unmarshal(cfg); err != nil {
 		return nil, fmt.Errorf("error reading config: %w", err)
 	}
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
 	return cfg, nil
+}
+
+// Validate checks the Kafka section, without which no job can be received.
+func (c *Config) Validate() error {
+	if c.Kafka == nil {
+		return fmt.Errorf("kafka section is required")
+	}
+	if err := c.Kafka.Validate(); err != nil {
+		return err
+	}
+	if c.Kafka.GroupId == "" || c.Kafka.RequestTopic == "" || c.Kafka.ResponseTopic == "" {
+		return fmt.Errorf("kafka: GroupId, RequestTopic and ResponseTopic are required")
+	}
+	return nil
 }

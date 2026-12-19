@@ -2,29 +2,25 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"strings"
-	"time"
 	"unicode/utf16"
 
 	"github.com/fikohc/memelo/common/helper"
-	commonservice "github.com/fikohc/memelo/common/service"
-	"github.com/fikohc/memelo/common/temp"
 	"github.com/fikohc/memelo/telegram-service/conf"
 	"github.com/fikohc/memelo/telegram-service/entity"
-	tgstorage "github.com/fikohc/memelo/telegram-service/storage"
+	"github.com/fikohc/memelo/telegram-service/service/job"
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/google/uuid"
 )
 
+// MessageHandlerService turns a message sent to the bot into a meme job.
 type MessageHandlerService interface {
-	ProcessImageMessage(ctx context.Context, message *tgbotapi.Message) (*MessageHandlerResponse, error)
-	ProcessVideoMessage(ctx context.Context, message *tgbotapi.Message) (*MessageHandlerResponse, error)
-	ProcessDocumentMessage(ctx context.Context, message *tgbotapi.Message) (*MessageHandlerResponse, error)
-	ProcessYouTubeMessage(ctx context.Context, message *tgbotapi.Message) (*MessageHandlerResponse, error)
+	// Submit stores the job of message and starts it, once per message: a
+	// redelivered webhook finds the job created already. A *RejectedError
+	// is meant for the user; other errors are worth a webhook retry.
+	Submit(ctx context.Context, message *tgbotapi.Message) error
 }
 
 const (
@@ -41,9 +37,28 @@ const (
 		" ID: `%s` \n" +
 		" Status: `%s`"
 
-	// duplicateStatus is the CreateMemeStatus name of an already stored meme.
+	// duplicateStatus and newStatus are the CreateMemeStatus names shown
+	// for an already stored meme and a new one.
 	duplicateStatus = "STATUS_DUPLICATE"
+	newStatus       = "STATUS_NEW"
 )
+
+// jobNamespace derives a job id from (chat, message), so each message makes
+// one job.
+var jobNamespace = uuid.MustParse("6f1c3b0e-6a52-4c8e-9a51-2a8f0c1d7e44")
+
+// JobIdOf is the id of the job of a message.
+func JobIdOf(chatId int64, messageId int) uuid.UUID {
+	return uuid.NewSHA1(jobNamespace, fmt.Appendf(nil, "%d:%d", chatId, messageId))
+}
+
+// RejectedError is a message the bot does not make a meme of; its text is
+// the reply to the user.
+type RejectedError struct{ Reason string }
+
+func (e *RejectedError) Error() string { return e.Reason }
+
+func rejected(reason string) error { return &RejectedError{Reason: reason} }
 
 type MessageHandlerResponse struct {
 	Message   string
@@ -51,233 +66,72 @@ type MessageHandlerResponse struct {
 }
 
 type MessageHandlerServiceImpl struct {
-	storage           StorageConnector
-	fileDownloader    TelegramFileDownloader
-	mediaCache        tgstorage.MediaFileCacheStorage
-	sizeProber        MediaSizeProber
+	engine            job.Engine
 	permissionService PermissionService
-	tmpDataService    commonservice.TmpDataService
-	youtubeConnector  YouTubeConnector
 	slogger           *slog.Logger
 	staticAccountId   uuid.UUID
 }
 
-func (m MessageHandlerServiceImpl) ProcessImageMessage(ctx context.Context, message *tgbotapi.Message) (*MessageHandlerResponse, error) {
+func (m *MessageHandlerServiceImpl) Submit(ctx context.Context, message *tgbotapi.Message) error {
 	if message.From == nil {
-		return nil, errors.New("messageHandlerService: message has no sender")
+		return rejected("message has no sender")
 	}
-	return InvokeWithPermission(ctx, m.permissionService, message.From.ID, PermissionCreate, func() (*MessageHandlerResponse, error) {
-		if len(message.Photo) == 0 || message.Photo[len(message.Photo)-1].FileID == "" {
-			return nil, errors.New("messageHandlerService: message dont contain image")
-		}
+	j, err := m.toJob(message)
+	if err != nil {
+		return err
+	}
+	if !m.permissionService.IsAllowed(ctx, message.From.ID, PermissionCreate) {
+		return rejected(msgForbidden)
+	}
+	stored, created, err := m.engine.Submit(ctx, j)
+	if err != nil {
+		return fmt.Errorf("submit job: %w", err)
+	}
+	m.slogger.InfoContext(ctx, "Meme job accepted", "jobId", stored.Id, "source", stored.Source, "created", created, "status", stored.Status)
+	return nil
+}
+
+// toJob builds the job of a photo, video, document or YouTube link.
+func (m *MessageHandlerServiceImpl) toJob(message *tgbotapi.Message) (*entity.Job, error) {
+	j := &entity.Job{
+		Id:        JobIdOf(message.Chat.ID, message.MessageID),
+		Source:    entity.JobSourceTelegramFile,
+		AccountId: m.staticAccountId,
+		ChatId:    message.Chat.ID,
+		MessageId: message.MessageID,
+		UserId:    message.From.ID,
+	}
+	switch {
+	case message.Video != nil:
+		j.MediaType, j.MimeType = entity.ResultTypeVideo, message.Video.MimeType
+		j.FileId, j.FileUniqueId, j.CacheFileId = message.Video.FileID, message.Video.FileUniqueID, true
+	case len(message.Photo) > 0:
 		photo := message.Photo[len(message.Photo)-1]
-
-		result, err := m.createMediaMeme(ctx, entity.ResultTypeImage, photo.FileID, "image/jpeg", m.staticAccountId)
-		if err != nil {
-			return nil, err
+		if photo.FileID == "" {
+			return nil, rejected("message dont contain image")
 		}
-		m.cacheFileId(ctx, result, entity.ResultTypeImage, photo.FileID, photo.FileUniqueID)
-
-		m.slogger.InfoContext(ctx, "meme created",
-			"imageId", result.Id,
-			"duplicate", result.DuplicateStatus)
-
-		return memeCreatedResponse(result), nil
-	})
-}
-
-func (m MessageHandlerServiceImpl) ProcessVideoMessage(ctx context.Context, message *tgbotapi.Message) (*MessageHandlerResponse, error) {
-	if message.From == nil {
-		return nil, errors.New("messageHandlerService: message has no sender")
-	}
-	return InvokeWithPermission(ctx, m.permissionService, message.From.ID, PermissionCreate, func() (*MessageHandlerResponse, error) {
-		if message.Video == nil {
-			return nil, errors.New("messageHandlerService: message does not contain a video")
-		}
-
-		result, err := m.createMediaMeme(ctx, entity.ResultTypeVideo, message.Video.FileID, message.Video.MimeType, m.staticAccountId)
-		if err != nil {
-			return nil, err
-		}
-		m.cacheFileId(ctx, result, entity.ResultTypeVideo, message.Video.FileID, message.Video.FileUniqueID)
-
-		m.slogger.InfoContext(ctx, "video meme created",
-			"memeId", result.Id,
-			"duplicate", result.DuplicateStatus)
-
-		return memeCreatedResponse(result), nil
-	})
-}
-
-func (m MessageHandlerServiceImpl) ProcessDocumentMessage(ctx context.Context, message *tgbotapi.Message) (*MessageHandlerResponse, error) {
-	if message.From == nil {
-		return nil, errors.New("messageHandlerService: message has no sender")
-	}
-	return InvokeWithPermission(ctx, m.permissionService, message.From.ID, PermissionCreate, func() (*MessageHandlerResponse, error) {
-		if message.Document == nil {
-			return nil, errors.New("messageHandlerService: message does not contain a document")
-		}
-
+		j.MediaType, j.MimeType = entity.ResultTypeImage, "image/jpeg"
+		j.FileId, j.FileUniqueId, j.CacheFileId = photo.FileID, photo.FileUniqueID, true
+	case message.Document != nil:
+		// A document's file_id is not accepted as a cached photo/video.
 		mimeType := message.Document.MimeType
-		if mimeType == "" {
-			return nil, errors.New("messageHandlerService: message has no mime type")
+		switch {
+		case mimeType == "":
+			return nil, rejected("message has no mime type")
+		case strings.HasPrefix(mimeType, "video/"):
+			j.MediaType = entity.ResultTypeVideo
+		case strings.HasPrefix(mimeType, "image/"):
+			j.MediaType = entity.ResultTypeImage
+		default:
+			return nil, rejected("invalid mime type")
 		}
-
-		var typ string
-		if strings.HasPrefix(mimeType, "video/") {
-			typ = "video"
-		} else if strings.HasPrefix(mimeType, "image/") {
-			typ = "image"
-		} else {
-			return nil, errors.New("messageHandlerService: invalid mime type")
-		}
-
-		result, err := m.createMediaMeme(ctx, typ, message.Document.FileID, mimeType, m.staticAccountId)
-		if err != nil {
-			return nil, err
-		}
-
-		m.slogger.InfoContext(ctx, "document meme created",
-			"memeId", result.Id,
-			"duplicate", result.DuplicateStatus)
-
-		return memeCreatedResponse(result), nil
-	})
-}
-
-func (m MessageHandlerServiceImpl) ProcessYouTubeMessage(ctx context.Context, message *tgbotapi.Message) (*MessageHandlerResponse, error) {
-	if message.From == nil {
-		return nil, errors.New("ProcessYouTubeMessage: message has no sender")
+		j.MimeType, j.FileId, j.FileUniqueId = mimeType, message.Document.FileID, message.Document.FileUniqueID
+	case message.Text != "" && helper.IsYouTubeURL(message.Text):
+		j.Source, j.MediaType, j.YoutubeUrl = entity.JobSourceYoutube, entity.ResultTypeVideo, message.Text
+	default:
+		return nil, rejected("message dont contain any media")
 	}
-	return InvokeWithPermission(ctx, m.permissionService, message.From.ID, PermissionCreate, func() (*MessageHandlerResponse, error) {
-		jobId, err := m.youtubeConnector.DownloadVideoAsync(ctx, message.Text)
-		if err != nil {
-			return nil, fmt.Errorf("ProcessYouTubeMessage: YouTube async job creation failed: %w", err)
-		}
-
-		var jobStatus *entity.YouTubeJobStatus
-		ticker := time.NewTicker(5 * time.Second)
-		defer ticker.Stop()
-	poll:
-		for {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-ticker.C:
-				jobStatus, err = m.youtubeConnector.GetDownloadJobStatus(ctx, jobId)
-				if err != nil {
-					return nil, fmt.Errorf("messageHandlerService: youtube GetDownloadJobStatus failed: %w", err)
-				}
-				switch jobStatus.State {
-				case "done":
-					break poll
-				case "failed":
-					return nil, fmt.Errorf("messageHandlerService: YouTube download failed: %s", jobStatus.Error)
-				case "cleaned":
-					return nil, errors.New("messageHandlerService: YouTube download expired before it was used")
-				}
-			}
-		}
-		if jobStatus.MimeType != "video/mp4" {
-			return nil, fmt.Errorf("messageHandlerService: YouTube download failed: unexpected mime type: %s", jobStatus.MimeType)
-		}
-
-		// youtube-service owns the downloaded object and deletes it after the job TTL.
-		s3Media, err := m.tmpDataService.WrapExternalS3Path(ctx, jobStatus.S3Path)
-		if err != nil {
-			return nil, fmt.Errorf("messageHandlerService: youtube WrapExternalS3Path failed: %w", err)
-		}
-		defer helper.QuietClose(s3Media, m.slogger)
-
-		result, err := m.storage.CreateMeme(ctx, s3Media, "video", m.staticAccountId)
-		if err != nil {
-			return nil, fmt.Errorf("messageHandlerService: youtube CreateMeme failed: %w", err)
-		}
-
-		m.slogger.InfoContext(ctx, "youtube meme created",
-			"memeId", result.Id,
-			"duplicate", result.DuplicateStatus)
-
-		return memeCreatedResponse(result), nil
-	})
-}
-
-func (m MessageHandlerServiceImpl) createMediaMeme(ctx context.Context, reqType string, fileId string, mimeType string, accountId uuid.UUID) (*entity.MemeCreateResult, error) {
-	s3data, err := m.downloadToS3(ctx, fileId, mimeType)
-	if err != nil {
-		return nil, fmt.Errorf("messageHandlerService: downloadToS3 failed, fileId: %s : %w", fileId, err)
-	}
-	defer helper.QuietClose(s3data, m.slogger)
-
-	result, err := m.storage.CreateMeme(ctx, s3data, reqType, accountId)
-	if err != nil {
-		return nil, fmt.Errorf("messageHandlerService: CreateMeme failed : %w", err)
-	}
-
-	return result, nil
-}
-
-// downloadToS3 streams a Telegram file over MTProto straight into temp S3 storage.
-func (m MessageHandlerServiceImpl) downloadToS3(ctx context.Context, fileId string, mimeType string) (temp.S3BackedData, error) {
-	if mimeType == "" {
-		mimeType = "application/octet-stream"
-	}
-
-	pr, pw := io.Pipe()
-	go func() {
-		err := m.fileDownloader.Download(ctx, fileId, pw)
-		if err != nil {
-			m.slogger.ErrorContext(ctx, "downloadToS3: telegram download failed",
-				"fileId", fileId,
-				"error", err)
-		}
-		pw.CloseWithError(err)
-	}()
-
-	s3data, err := m.tmpDataService.ByReader(ctx, mimeType, pr)
-	// Unblocks the downloader if the upload stopped reading early.
-	pr.CloseWithError(err)
-	if err != nil {
-		m.slogger.ErrorContext(ctx, "downloadToS3: upload to s3 failed",
-			"fileId", fileId,
-			"mimeType", mimeType,
-			"error", err)
-		return nil, fmt.Errorf("downloadToS3: upload to s3: %w", err)
-	}
-
-	return s3data, nil
-}
-
-// cacheFileId stores the file_id of media the user sent, so inline results
-// can send it as cached media without a service chat upload.
-// Duplicates are skipped: the returned id belongs to another stored meme.
-// Documents are not cached: their file_id is not accepted as a cached photo/video.
-// The size stored is that of the media in S3, which storage-service may have
-// converted, not the size of the file the user sent.
-func (m MessageHandlerServiceImpl) cacheFileId(ctx context.Context, result *entity.MemeCreateResult, mediaType string, fileId string, fileUniqueId string) {
-	if result.DuplicateStatus == duplicateStatus {
-		return
-	}
-
-	var size int64
-	if result.MediaUrl == "" {
-		m.slogger.WarnContext(ctx, "Created meme has no media url, caching file id without size", "memeId", result.Id)
-	} else if s3Size, err := m.sizeProber.Size(ctx, result.MediaUrl); err != nil {
-		m.slogger.WarnContext(ctx, "Failed to get S3 media size, caching file id without size", "memeId", result.Id, "error", err)
-	} else {
-		size = s3Size
-	}
-
-	err := m.mediaCache.Save(ctx, &entity.MediaFileCache{
-		MemeId:       result.Id,
-		Type:         mediaType,
-		FileId:       fileId,
-		FileUniqueId: fileUniqueId,
-		Size:         size,
-	})
-	if err != nil {
-		m.slogger.ErrorContext(ctx, "Failed to cache media file id", "memeId", result.Id, "error", err)
-	}
+	return j, nil
 }
 
 // memeCreatedResponse formats the reply to a created meme. If it exceeds the
@@ -320,26 +174,11 @@ func truncateUtf16(s string, limit int) string {
 	return s
 }
 
-func NewMessageHandlerService(
-	storage StorageConnector,
-	fileDownloader TelegramFileDownloader,
-	mediaCache tgstorage.MediaFileCacheStorage,
-	sizeProber MediaSizeProber,
-	permissionService PermissionService,
-	tmpDataService commonservice.TmpDataService,
-	youtubeConnector YouTubeConnector,
-	cfg *conf.Config,
-) MessageHandlerService {
-	staticAccountId := uuid.MustParse(cfg.UserAccount.StaticUuid)
+func NewMessageHandlerService(engine job.Engine, permissionService PermissionService, cfg *conf.Config) MessageHandlerService {
 	return &MessageHandlerServiceImpl{
-		storage:           storage,
-		fileDownloader:    fileDownloader,
-		mediaCache:        mediaCache,
-		sizeProber:        sizeProber,
+		engine:            engine,
 		permissionService: permissionService,
-		tmpDataService:    tmpDataService,
-		youtubeConnector:  youtubeConnector,
 		slogger:           slog.With("service", "MessageHandlerService"),
-		staticAccountId:   staticAccountId,
+		staticAccountId:   uuid.MustParse(cfg.UserAccount.StaticUuid),
 	}
 }

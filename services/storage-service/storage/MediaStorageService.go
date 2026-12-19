@@ -34,6 +34,11 @@ func objectName(id uuid.UUID, t MediaType) string {
 	}
 }
 
+// MediaObjectPath is the media-bucket path of a meme's object.
+func MediaObjectPath(id uuid.UUID, t MediaType) string {
+	return objectName(id, t)
+}
+
 func contentType(t MediaType) string {
 	switch t {
 	case ImageJpegOriginal, ImageJpegThumbV1:

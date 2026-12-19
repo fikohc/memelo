@@ -13,7 +13,7 @@
 
 The service uses [Connect RPC](https://connectrpc.com/) (not raw gRPC). Handler interfaces are in `services/gen/proto/v1/v1connect/` and have plain signatures — no `connect.Request`/`connect.Response` wrappers on the handler side.
 
-Dependency injection is done with `go.uber.org/fx`. New providers go in `services/storage-service/main.go`. Do not use one Provide call when create more than one object - try to use Result/Param Tags.
+Dependency injection is done with `go.uber.org/fx`. New providers go in `services/storage-service/app/module.go`. Do not use one Provide call when create more than one object - try to use Result/Param Tags.
 
 ## Layering rule
 
@@ -21,24 +21,44 @@ Dependency injection is done with `go.uber.org/fx`. New providers go in `service
 
 **Service/database types must not be returned by the API layer.** The `api/` package defines its own response DTOs (e.g. `MemeResponse`, `SearchResponse`) and maps from service types before serializing. Handlers must never pass service structs directly to `c.JSON`.
 
-## Media extraction pipeline
+## Media jobs (state machine)
 
-Pipeline steps live in `services/storage-service/service/EP*.go`, named by position (e.g. `EP00`, `EP10`, …). Steps are registered in `main.go` with `fx` group tag `pipeline_steps` and sorted by `GetPos()` inside `NewImageMetadataExtractService`.
+Creating a meme, replacing a meme's media and recomputing memes run as persistent jobs in Postgres (`job`, `job_request`, `job_object` tables; migrations in `storage/pgmigrations/`), driven by the engine in `service/job/`.
 
-`MetadataExtractService.Extract` takes a `MetadataInputContext` which carries:
-- `ComputeHash / ComputeExtractor / ComputeEmbedding` — each step checks its own flag and skips if false and a seeded value already exists
-- `CheckDuplicates` — gates EP10 and EP40 duplicate checks
-- `SeedData *MetadataPipelineContext` — pre-populate the context from existing metadata so skipped steps leave valid values for downstream steps
+- A job's inputs live in a params table of its type, one row per job keyed by `job_id` (`create_meme_params`, `update_media_params`, `recompute_params`; `entity.JobParams`). They are written with the job (children too) and never change; `JobStorage` loads them on every read and rejects a job whose params don't match its type. A `recompute_item` copies its batch's options into its own row. `job` keeps only what the engine uses (type, media type, status, parent, account, lease/wake/version, data, result).
 
-For new meme creation (`MemeCrudService`) all compute flags are `true`. For recompute jobs the flags come from the API request.
+- A job's `status` is its current state. Each (job type, media type, status) has one `job.State` registered with fx group tag `job_states`; `job.NewRegistry` fails at startup if a status of a flow has no state. Flows (`service/job/Registry.go`):
+  - `create_meme` / `recompute_item`: NEW → HASHING → ENCODING → PROCESSING → FRAMING → EMBEDDING → DEDUPLICATING → EXTRACTING → SAVING → DONE (or DUPLICATE / FAILED)
+  - `update_media`: NEW → ENCODING → FRAMING → PROCESSING → SAVING → DONE (replaces the original or the thumbnail in place)
+  - `recompute_batch`: NEW → LISTING → WAITING_CHILDREN → DONE
+  - FRAMING asks ffmpeg for video frames: one per slice when the embedder has no video input (`LlmEmbeddingExtractor.EmbedsVideoAsFrames`, OpenRouter), or one to size a replaced video. Image FRAMING is a skip state.
+- `job.LocalState` runs in-process under the job's lease; `job.RemoteState` sends requests to ffmpeg-service over Kafka and the job waits **without a lease** until a response wakes it; nothing ever polls another service. `Applies` skips a status for a job (e.g. recompute options).
+- States live in `service/MemeJobStates.go` / `service/UpdateMediaJobStates.go` / `service/RecomputeJobStates.go` and reuse the `EP*` pipeline steps through `jobPipeline`, which rebuilds a `MetadataPipelineContext` from the job's persisted `JobData` and stores the outputs back. States hold no DB/Kafka logic.
+- Locks: lease (`locked_by`/`locked_until`, heartbeat at lease/3); every state write is fenced by `version` (taking a lease increments it); a waiting job is released only if `wake_seq` didn't change, so a response arriving meanwhile is never missed.
+- Requests are an outbox + inbox (`job_request`); their id is `uuidv5(job, status, kind, attempt)` and is ffmpeg-service's job id, so a re-send runs once.
+- **Kafka in, Kafka out only.** Jobs are submitted as `StorageJobRequestEvent` (oneof `create_meme` / `update_media`) on `storage.job.request` and answered with `StorageJobResultEvent` on `storage.job.response` (`proto/v1/storage_events.proto`). gRPC `CreateMeme` returns Unimplemented and `UpdateMeme` takes text fields only. ffmpeg-service and youtube-service serve no job RPCs either; their HTTP servers keep only `/health`.
+- Kafka is required (no `Enabled` flag; `conf.Validate` fails without brokers). The client setup (TLS, SASL, auto topic creation) is the shared module `services/common/kafka` — a module of its own so services without Kafka don't depend on franz-go / Go 1.26.
+- `app.Module()` has no transport; `app.KafkaTransport()` adds the producer, the ffmpeg sender, the result publisher and the consumer. Functional tests provide a local ffmpeg `job.RequestSender` and a recording `job.ResultPublisher` instead, and submit jobs via `testEngine`.
 
-## Async recompute job system
+### Pipeline steps
 
-- `service.RecomputeService.StartRecompute` launches a background goroutine and returns a job ID immediately.
-- Job state is stored in `RecomputeJobStorage` (interface), default impl is a 1-hour TTL in-memory `gcache` (LFU, 256 entries).
-- Worker concurrency is controlled by `maxRecomputeWorkers = 4` (buffered channel semaphore).
-- Per-object errors are collected in `RecomputeJobState.Errors` and logged; they never abort the job. Only a pagination failure sets state to `FAILED`.
-- `RecomputeJobState.Mu` is an exported `sync.RWMutex`; always hold it when reading or writing state fields.
+Steps live in `services/storage-service/service/EP*.go` (`EP00` hash, `EP10` dup by hash, `EP20` encode, `EP30` embedding, `EP40` dup by embedding, `EP52` LLM extract, `EP60` thumbnail). The job flow decides their order; there is no step sequencer. Video encoding, slicing and frame extraction are remote states, not steps; `MediaEncoderService` encodes images only. `MetadataInputContext.SeedImageId` makes duplicate checks skip the meme being recomputed.
+
+## telegram-service meme jobs
+
+A meme sent to the bot (photo, video, document, YouTube link) is a job in telegram-service's Postgres (`telegram_job`), driven by a small engine in `services/telegram-service/service/job/` — simpler than storage's: one flow for both sources, at most one outstanding request per job (stored on the row: `request_id`, `request_kind`, `response`), no children, no ledger.
+
+- Flow: NEW → DOWNLOADING → STORING → REPLYING → DONE (or FAILED). `source` (`telegram_file` | `youtube`) picks the DOWNLOADING state: a local Telegram → temp S3 upload at `telegram/<jobId>.<ext>`, or a request to youtube-service. STORING asks storage-service for create_meme; REPLYING reads the meme with gRPC `GetMeme`, caches the file id and deletes the job's own upload. States are in `service/JobStates.go`, registered with fx group `telegram_job_states`.
+- The webhook stores the job before answering 200 (id `uuidv5(chat:message)`, so a redelivered update finds it); nothing runs in the request.
+- Remote states: the engine writes the request and `waiting = true` and releases the lease in one fenced write, then sends; the consumer stores the response by `request_id` and wakes the job, so no `wake_seq` is needed. Request id is `uuidv5(job, status:attempt)` — the job id at the other service. The scheduler re-sends unsent/unanswered requests and fails jobs past their deadline.
+- The progress message (bot's reply to the user's message) shows each state: the engine computes `job.Progress.Text` before every write and edits the message after it commits when the text changed (`progress_text`). Edits are best-effort; a finished job without a progress message gets its result as a new reply.
+- `app.JobModule()` is the engine and states; `app.Module()` the service; `app.KafkaTransport()` the producer and the consumer of `storage.job.response` / `youtube.download.response`. Functional tests (`tests/functional_test`) run `JobModule` on real Postgres and MinIO with fake Telegram, storage, and services.
+
+## Owned S3 objects (job ledger)
+
+- Inside a job, the context carries a job scope (`storage.WithJobScope`); the provided `TmpDataService` (`storage.NewScopedTmpDataService`, wrapping the common one) writes data under `jobs/<jobId>/`, records it in `job_object` **before** uploading, and never deletes it on `Close` — nor objects wrapped with `WrapInternalS3Path`. Outside a scope it is the common service. The scheduler deletes the `reserved` objects of finished jobs.
+- Caller inputs and ffmpeg outputs are never in the ledger and never deleted by a job. A create job reserves the meme's media objects before saving; DONE releases them to the meme. `update_media` and recompute overwrite media in place and reserve nothing.
+- Recompute: `recompute_batch` creates one `recompute_item` per meme (id `uuidv5(batch, imageId)`); `GetRecomputeJobStatus` sums up the children.
 
 ## Elasticsearch / MetadataStorage
 
@@ -48,7 +68,7 @@ For new meme creation (`MemeCrudService`) all compute flags are `true`. For reco
 
 ## Resource closing
 
-Temporary data (`temp.Data`, `temp.S3BackedData`) is backed by S3 objects and **must be closed** after use to avoid leaking storage. Use `helper.QuietClose(x, logger)` instead of `x.Close()` directly — it logs errors without panicking and is safe on nil values.
+Temporary data (`temp.Data`, `temp.S3BackedData`) is backed by S3 objects and **must be closed** after use to avoid leaking storage (inside a job scope, closing only frees local copies; the job's cleanup deletes the objects, see above). Use `helper.QuietClose(x, logger)` instead of `x.Close()` directly — it logs errors without panicking and is safe on nil values.
 
 ```go
 raw, err := imageStorageService.Read(...)

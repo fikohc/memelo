@@ -84,7 +84,10 @@ message GetRandomMemeResponse {
 
 service SearchService {
   rpc SearchMeme(SearchMemeRequest) returns (SearchMemeResponse);
-  rpc CreateMeme(CreateMemeRequest) returns (CreateMemeResponse);
+  // Deprecated: not served; submit a CreateMeme to storage.job.request.
+  rpc CreateMeme(CreateMemeRequest) returns (CreateMemeResponse) {
+    option deprecated = true;
+  }
   rpc GetMeme(GetMemeRequest) returns (GetMemeResponse);
   rpc DeleteMeme(DeleteMemeRequest) returns (DeleteMemeResponse);
   rpc UpdateMeme(UpdateMemeRequest) returns (UpdateMemeResponse);

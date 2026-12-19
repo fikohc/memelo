@@ -25,5 +25,6 @@ func main() {
 		}),
 		fx.Supply(cfg),
 		app.Module(),
+		app.KafkaTransport(),
 	).Run()
 }

@@ -156,6 +156,9 @@ func (i *GcloudImageEmbeddingExtractorGenaiImpl) embedContent(ctx context.Contex
 	return resp, nil
 }
 
+// EmbedsVideoAsFrames is false: Gemini embeds video input.
+func (i *GcloudImageEmbeddingExtractorGenaiImpl) EmbedsVideoAsFrames() bool { return false }
+
 func NewImageEmbeddingExtractorGenai(cfg *conf.Config) (ocr.LlmEmbeddingExtractor, error) {
 	geminiConfig := cfg.GeminiEmbedding
 	embeddingConfig := cfg.Extracting

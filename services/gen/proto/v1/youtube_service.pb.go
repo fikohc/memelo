@@ -328,10 +328,10 @@ const file_proto_v1_youtube_service_proto_rawDesc = "" +
 	"\x11JOB_STATE_RUNNING\x10\x02\x12\x12\n" +
 	"\x0eJOB_STATE_DONE\x10\x03\x12\x14\n" +
 	"\x10JOB_STATE_FAILED\x10\x04\x12\x15\n" +
-	"\x11JOB_STATE_CLEANED\x10\x052\xef\x01\n" +
-	"\x0eYouTubeService\x12h\n" +
-	"\x12DownloadVideoAsync\x12%.proto.memelo.v1.DownloadVideoRequest\x1a+.proto.memelo.v1.DownloadVideoAsyncResponse\x12s\n" +
-	"\x14GetDownloadJobStatus\x12,.proto.memelo.v1.GetDownloadJobStatusRequest\x1a-.proto.memelo.v1.GetDownloadJobStatusResponseB\xaf\x01\n" +
+	"\x11JOB_STATE_CLEANED\x10\x052\xf9\x01\n" +
+	"\x0eYouTubeService\x12m\n" +
+	"\x12DownloadVideoAsync\x12%.proto.memelo.v1.DownloadVideoRequest\x1a+.proto.memelo.v1.DownloadVideoAsyncResponse\"\x03\x88\x02\x01\x12x\n" +
+	"\x14GetDownloadJobStatus\x12,.proto.memelo.v1.GetDownloadJobStatusRequest\x1a-.proto.memelo.v1.GetDownloadJobStatusResponse\"\x03\x88\x02\x01B\xaf\x01\n" +
 	"\x13com.proto.memelo.v1B\x13YoutubeServiceProtoP\x01Z%github.com/fikohc/memelo/gen/proto/v1\xa2\x02\x03PMX\xaa\x02\x0fProto.Memelo.V1\xca\x02\x0fProto\\Memelo\\V1\xe2\x02\x1bProto\\Memelo\\V1\\GPBMetadata\xea\x02\x11Proto::Memelo::V1b\x06proto3"
 
 var (

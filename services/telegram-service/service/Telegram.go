@@ -8,13 +8,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/fikohc/memelo/common/helper"
 	"github.com/fikohc/memelo/telegram-service/conf"
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
 
 const (
-	msgProcessing = "⏳ Processing..."
 	msgStartIntro = "Welcome to Memelo Bot!\n\n" +
 		"Send me an image or video to save it as a meme.\n\n" +
 		"Use inline mode to search your collection:"
@@ -49,8 +47,39 @@ func (s *TelegramBotServiceImpl) Handler() http.Handler {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
+		if m := update.Message; m != nil && !m.IsCommand() {
+			// The job is stored before Telegram gets its 200: a message is
+			// never lost, and a redelivered one finds its job.
+			if err := s.submitMessage(r.Context(), m); err != nil {
+				http.Error(w, "try again", http.StatusInternalServerError)
+			}
+			return
+		}
 		updates <- update
 	})
+}
+
+// submitMessage makes a meme job of a message; a rejected message gets its
+// reason as the reply. An error means the job was not stored.
+func (s *TelegramBotServiceImpl) submitMessage(ctx context.Context, m *tgbotapi.Message) error {
+	s.log.InfoContext(ctx, "Bot message request")
+	s.log.DebugContext(ctx, "Bot message request details", "request", m)
+
+	err := s.message.Submit(ctx, m)
+	var rej *RejectedError
+	if errors.As(err, &rej) {
+		s.log.InfoContext(ctx, "Message rejected", "reason", rej.Reason)
+		reply := tgbotapi.NewMessage(m.Chat.ID, rej.Reason)
+		reply.ReplyToMessageID = m.MessageID
+		if _, sendErr := s.bot.Send(reply); sendErr != nil {
+			s.log.ErrorContext(ctx, "Failed to send rejection", "error", sendErr)
+		}
+		return nil
+	}
+	if err != nil {
+		s.log.ErrorContext(ctx, "Failed to submit message", "error", err)
+	}
+	return err
 }
 
 func (s *TelegramBotServiceImpl) RegisterWebhook() error {
@@ -81,11 +110,7 @@ func (s *TelegramBotServiceImpl) dispatchUpdates(ctx context.Context, updates <-
 			if update.InlineQuery != nil {
 				go s.handleInlineRequest(ctx, &update)
 			} else if update.Message != nil {
-				if update.Message.IsCommand() {
-					go s.handleCommand(ctx, update.Message)
-				} else {
-					go s.handleMessage(ctx, update.Message)
-				}
+				go s.handleCommand(ctx, update.Message)
 			} else if update.ChosenInlineResult != nil {
 				go s.handleChosenResult(ctx, &update)
 			}
@@ -116,86 +141,6 @@ func (s *TelegramBotServiceImpl) handleCommand(ctx context.Context, requestMessa
 	default:
 		s.log.InfoContext(ctx, "Unknown command", "command", requestMessage.Command())
 	}
-}
-
-func (s *TelegramBotServiceImpl) handleMessage(ctx context.Context, requestMessage *tgbotapi.Message) {
-	s.log.InfoContext(ctx, "Bot message request")
-	s.log.DebugContext(ctx, "Bot message request details",
-		"request", requestMessage)
-
-	var processingMsgID int
-	processingNotif := tgbotapi.NewMessage(requestMessage.Chat.ID, msgProcessing)
-	processingNotif.ReplyToMessageID = requestMessage.MessageID
-	if sent, err := s.bot.Send(processingNotif); err == nil {
-		processingMsgID = sent.MessageID
-	} else {
-		s.log.ErrorContext(ctx, "Failed to send processing message", "error", err)
-	}
-
-	var answer *MessageHandlerResponse
-	var err error
-	if requestMessage.Video != nil {
-		answer, err = s.message.ProcessVideoMessage(ctx, requestMessage)
-	} else if requestMessage.Photo != nil {
-		answer, err = s.message.ProcessImageMessage(ctx, requestMessage)
-	} else if requestMessage.Document != nil {
-		answer, err = s.message.ProcessDocumentMessage(ctx, requestMessage)
-	} else if requestMessage.Text != "" && helper.IsYouTubeURL(requestMessage.Text) {
-		answer, err = s.message.ProcessYouTubeMessage(ctx, requestMessage)
-	} else {
-		err = errors.New("message dont contain any media temp")
-	}
-
-	if err != nil {
-		s.log.ErrorContext(ctx, "Failed to process message", "error", err)
-		errText := err.Error()
-		if errors.Is(err, ErrForbidden) {
-			errText = msgForbidden
-		}
-		if editErr := s.editMessage(requestMessage.Chat.ID, processingMsgID, errText, ""); editErr != nil {
-			errorResponseMessage := tgbotapi.NewMessage(requestMessage.Chat.ID, errText)
-			errorResponseMessage.ReplyToMessageID = requestMessage.MessageID
-			if _, sendErr := s.bot.Send(errorResponseMessage); sendErr != nil {
-				s.log.ErrorContext(ctx, "Failed to send error message", "error", sendErr)
-			}
-		}
-		return
-	}
-
-	if err = s.editMessage(requestMessage.Chat.ID, processingMsgID, answer.Message, answer.ParseMode); err != nil {
-		s.log.ErrorContext(ctx, "Failed to edit processing message", "error", err)
-		if sendErr := s.sendCommonResponseMessage(ctx, requestMessage, answer); sendErr != nil {
-			s.log.ErrorContext(ctx, "Failed to send message to bot", "error", sendErr)
-			s.sendCommonErrorMessage(ctx, requestMessage, sendErr)
-		}
-	}
-}
-
-func (s *TelegramBotServiceImpl) sendCommonResponseMessage(ctx context.Context, requestMessage *tgbotapi.Message, answer *MessageHandlerResponse) error {
-	responseMessage := tgbotapi.NewMessage(requestMessage.Chat.ID, answer.Message)
-	responseMessage.ReplyToMessageID = requestMessage.MessageID
-	responseMessage.ParseMode = answer.ParseMode
-	_, err := s.bot.Send(responseMessage)
-	return err
-}
-
-func (s *TelegramBotServiceImpl) sendCommonErrorMessage(ctx context.Context, requestMessage *tgbotapi.Message, err error) {
-	errorResponseMessage := tgbotapi.NewMessage(requestMessage.Chat.ID, err.Error())
-	errorResponseMessage.ReplyToMessageID = requestMessage.MessageID
-	_, err = s.bot.Send(errorResponseMessage)
-	if err != nil {
-		s.log.ErrorContext(ctx, "Failed to send message to bot", "error", err)
-	}
-}
-
-func (s *TelegramBotServiceImpl) editMessage(chatID int64, msgID int, text, parseMode string) error {
-	if msgID == 0 {
-		return errors.New("no message to edit")
-	}
-	edit := tgbotapi.NewEditMessageText(chatID, msgID, text)
-	edit.ParseMode = parseMode
-	_, err := s.bot.Send(edit)
-	return err
 }
 
 func (s *TelegramBotServiceImpl) handleInlineRequest(ctx context.Context, update *tgbotapi.Update) {

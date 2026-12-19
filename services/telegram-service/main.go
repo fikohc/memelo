@@ -8,9 +8,9 @@ import (
 	"net/http"
 
 	"github.com/fikohc/memelo/common/config"
+	"github.com/fikohc/memelo/telegram-service/app"
 	"github.com/fikohc/memelo/telegram-service/conf"
 	"github.com/fikohc/memelo/telegram-service/service"
-	tgstorage "github.com/fikohc/memelo/telegram-service/storage"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxevent"
 )
@@ -59,29 +59,8 @@ func main() {
 			return &fxevent.SlogLogger{Logger: slog.With()}
 		}),
 		fx.Supply(cfg),
-		fx.Provide(service.NewTelegramBot),
-		fx.Provide(tgstorage.NewTmpDataServiceS3Adapter),
-		fx.Provide(tgstorage.NewTmpDataService),
-		fx.Provide(tgstorage.NewGormDb),
-		fx.Provide(tgstorage.NewMtprotoSessionStorage),
-		fx.Provide(tgstorage.NewMediaFileCacheStorage),
-		fx.Provide(service.NewMtprotoClient),
-		fx.Provide(service.NewTelegramFileDownloader),
-		fx.Provide(service.NewServiceChatMediaUploader),
-		fx.Provide(service.NewBackgroundServiceChatUploader),
-		fx.Provide(service.NewMediaSizeProber),
-		fx.Provide(service.NewInlineResultBuilder),
-		fx.Provide(service.NewStorageConnector),
-		fx.Provide(service.NewYouTubeConnector),
-		fx.Provide(service.NewAuthConnector),
-		fx.Provide(service.NewPermissionService),
-		fx.Provide(service.NewMessageHandlerService),
-		fx.Provide(service.NewQueryProcessorFactory),
-		fx.Provide(service.NewInlineService),
-		fx.Provide(service.NewTelegramBotService),
-		fx.Invoke(func(cfg *conf.Config) error {
-			return tgstorage.RunMigrations(cfg, slog.With("service", "Migrator"))
-		}),
+		app.Module(),
+		app.KafkaTransport(),
 		fx.Invoke(Startup),
 	).Run()
 }

@@ -11,23 +11,25 @@ import (
 	"github.com/fikohc/memelo/gen/proto/v1/v1connect"
 	"github.com/fikohc/memelo/storage-service/api"
 	"github.com/fikohc/memelo/storage-service/conf"
+	"github.com/fikohc/memelo/storage-service/kafka"
 	"github.com/fikohc/memelo/storage-service/middleware"
 	"github.com/fikohc/memelo/storage-service/ocr"
 	"github.com/fikohc/memelo/storage-service/ocr/gapi"
 	openrouterpkg "github.com/fikohc/memelo/storage-service/ocr/openrouter"
 	"github.com/fikohc/memelo/storage-service/service"
-	ffmpegclient "github.com/fikohc/memelo/storage-service/service/ffmpeg"
+	"github.com/fikohc/memelo/storage-service/service/job"
 	storage2 "github.com/fikohc/memelo/storage-service/storage"
 	"github.com/go-playground/validator/v10"
 	"go.uber.org/fx"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 )
 
-// Module returns the complete fx options for the storage service.
+// Module returns the fx options of the storage service without its job
+// transport.
 //
 // Callers must additionally provide:
 //   - net.Listener (the pre-bound TCP listener)
+//   - the job transport: KafkaTransport, or a job.RequestSender and a
+//     job.ResultPublisher (tests)
 //
 // LLM providers (ocr.LlmMediaExtractor and the raw_embedder ocr.LlmEmbeddingExtractor)
 // default to the real Gemini implementations and can be replaced in tests via fx.Decorate.
@@ -48,9 +50,9 @@ func Module() fx.Option {
 		}),
 		fx.Provide(
 			fx.Annotate(
-				func(cfg *conf.Config, fe ocr.Video2FrameExtractor) (ocr.LlmEmbeddingExtractor, error) {
+				func(cfg *conf.Config) (ocr.LlmEmbeddingExtractor, error) {
 					if cfg.EmbedderProvider == "openrouter" {
-						return openrouterpkg.NewOpenRouterEmbedder(cfg, fe)
+						return openrouterpkg.NewOpenRouterEmbedder(cfg)
 					}
 					return gapi.NewImageEmbeddingExtractorGenai(cfg)
 				},
@@ -63,9 +65,6 @@ func Module() fx.Option {
 				fx.ParamTags(`name:"raw_embedder"`),
 			),
 		),
-		fx.Provide(ffmpegclient.NewVideo2Mp4ConverterAdapter),
-		fx.Provide(ffmpegclient.NewVideo2FrameExtractorAdapter),
-		fx.Provide(ffmpegclient.NewVideoSlicerAdapter),
 
 		fx.Provide(storage2.NewMetadataStorageService),
 		fx.Provide(
@@ -80,28 +79,42 @@ func Module() fx.Option {
 		fx.Provide(storage2.NewMediaStorageServiceS3Adapter),
 		fx.Provide(storage2.NewMediaStorageService),
 		fx.Provide(storage2.NewTmpDataServiceS3Adapter),
-		fx.Provide(storage2.NewTmpDataService),
+		// Temp data created inside a job scope is owned by the job (ledger);
+		// every TmpDataService user gets that behavior.
+		fx.Provide(storage2.NewScopedTmpDataService),
 		fx.Provide(service.NewExportService),
 		fx.Provide(service.NewMediaEncoderService),
 		fx.Provide(service.NewPipelineSaveService),
 		fx.Provide(service.NewMemeCrudService),
 
-		fx.Provide(service.NewInMemoryRecomputeJobStorage),
 		fx.Provide(service.NewRecomputeService),
 		fx.Provide(api.NewRecomputeGrpcApi),
 
-		fx.Provide(fx.Annotate(service.NewCalcHashPipelineStep, fx.ResultTags(`group:"pipeline_steps"`))),
-		fx.Provide(fx.Annotate(service.NewImageCheckDuplicateByHashPipelineStep, fx.ResultTags(`group:"pipeline_steps"`))),
-		fx.Provide(fx.Annotate(service.NewEncodeOriginalPipelineStep, fx.ResultTags(`group:"pipeline_steps"`))),
-		fx.Provide(fx.Annotate(service.NewImageCalcEmbeddingPipelineStep, fx.ResultTags(`group:"pipeline_steps"`))),
-		fx.Provide(fx.Annotate(service.NewCheckDuplicateByEmbeddingImgPipelineStep, fx.ResultTags(`group:"pipeline_steps"`))),
-		fx.Provide(fx.Annotate(service.NewCheckDuplicateByEmbeddingVidPipelineStep, fx.ResultTags(`group:"pipeline_steps"`))),
-		fx.Provide(fx.Annotate(service.NewImgLlmExtractPipelineStep, fx.ResultTags(`group:"pipeline_steps"`))),
-		fx.Provide(fx.Annotate(service.NewCreateThumbnailPipelineStep, fx.ResultTags(`group:"pipeline_steps"`))),
-		fx.Provide(fx.Annotate(service.NewVidSlicePipelineStep, fx.ResultTags(`group:"pipeline_steps"`))),
-		fx.Provide(fx.Annotate(service.NewVidCalcEmbeddingsPipelineStep, fx.ResultTags(`group:"pipeline_steps"`))),
-		fx.Provide(fx.Annotate(service.NewVidLlmExtractPipelineStep, fx.ResultTags(`group:"pipeline_steps"`))),
-		fx.Provide(fx.Annotate(service.NewImageMetadataExtractService, fx.ParamTags(`group:"pipeline_steps"`))),
+		// Jobs: Postgres tables, the state machine and its Kafka transport.
+		fx.Provide(storage2.NewGormDb),
+		fx.Provide(storage2.NewJobStorage),
+		fx.Provide(storage2.NewObjectDeleter),
+		jobState(service.NewNewMediaJobState),
+		jobState(service.NewHashingJobState),
+		jobState(service.NewImageEncodingJobState),
+		jobState(service.NewVideoEncodingJobState),
+		jobState(service.NewImageProcessingJobState),
+		jobState(service.NewVideoProcessingJobState),
+		jobState(service.NewFramingJobState),
+		jobState(service.NewImageFramingJobState),
+		jobState(service.NewEmbeddingJobState),
+		jobState(service.NewDeduplicatingJobState),
+		jobState(service.NewExtractingJobState),
+		jobState(service.NewSavingJobState),
+		jobState(service.NewBatchNewJobState),
+		jobState(service.NewListingJobState),
+		jobState(service.NewWaitingChildrenJobState),
+		jobState(service.NewUpdateNewJobState),
+		jobState(service.NewUpdateFramingJobState),
+		jobState(service.NewUpdateThumbnailJobState),
+		jobState(service.NewUpdateSavingJobState),
+		fx.Provide(fx.Annotate(job.NewRegistry, fx.ParamTags(`group:"job_states"`))),
+		fx.Provide(job.NewEngine),
 
 		fx.Provide(fx.Annotate(service.NewIdSearcher, fx.ResultTags(`group:"searchers"`))),
 		fx.Provide(fx.Annotate(service.NewHybridSearcher, fx.ResultTags(`group:"searchers"`))),
@@ -116,8 +129,28 @@ func Module() fx.Option {
 		}),
 
 		fx.Invoke(fx.Annotate(storage2.RunMigrations, fx.ParamTags(`group:"migrators"`))),
+		fx.Invoke(storage2.RunPostgresMigrations),
 		fx.Invoke(startup),
+		fx.Invoke(job.StartJobScheduler),
 	)
+}
+
+// KafkaTransport connects the job engine to Kafka: requests and results of
+// jobs, and the requests to ffmpeg-service and their responses. Placed after
+// Module, the consumer starts after the job scheduler and stops before it,
+// so no job is submitted after the engine released its leases.
+func KafkaTransport() fx.Option {
+	return fx.Options(
+		fx.Provide(kafka.NewProducer),
+		fx.Provide(kafka.NewFfmpegRequestSender),
+		fx.Provide(kafka.NewResultPublisher),
+		fx.Invoke(kafka.StartConsumer),
+	)
+}
+
+// jobState registers a state of the job state machine.
+func jobState(constructor any) fx.Option {
+	return fx.Provide(fx.Annotate(constructor, fx.ResultTags(`group:"job_states"`)))
 }
 
 // startup wires the Connect-RPC handlers onto the pre-bound net.Listener and
@@ -139,8 +172,13 @@ func startup(
 		w.WriteHeader(http.StatusOK)
 	})
 
+	// Connect clients speak HTTP/2 without TLS (h2c) inside the cluster.
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
 	srv := &http.Server{
-		Handler:      h2c.NewHandler(mux, &http2.Server{}),
+		Handler:      mux,
+		Protocols:    protocols,
 		WriteTimeout: time.Second * 300,
 	}
 

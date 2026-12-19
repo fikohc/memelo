@@ -12,6 +12,7 @@ import (
 // StartJobScheduler resumes unfinished jobs at startup, then periodically
 // cleans expired jobs and takes over jobs whose lease expired (e.g. of a
 // crashed or scaled-down pod). Each claim takes at most StartupJobLimit jobs.
+// It also publishes job results that are still pending.
 func StartJobScheduler(lc fx.Lifecycle, cfg *conf.Config, jobService FfmpegJobService) {
 	interval := time.Duration(cfg.Job.CleanupIntervalSeconds) * time.Second
 	limit := cfg.Job.StartupJobLimit
@@ -47,6 +48,9 @@ func StartJobScheduler(lc fx.Lifecycle, cfg *conf.Config, jobService FfmpegJobSe
 							log.Error("Clean expired jobs failed", "error", err)
 						}
 						resume()
+						if _, err := jobService.PublishPendingReplies(ctx); err != nil && ctx.Err() == nil {
+							log.Error("Publish pending replies failed", "error", err)
+						}
 					}
 				}
 			}()

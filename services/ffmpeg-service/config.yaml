@@ -28,3 +28,13 @@ job:
   JobTimeoutSeconds: 300
   MaxAttempts: 3
   CleanupIntervalSeconds: 60
+
+kafka:
+  Brokers: localhost:9092
+  Tls: false
+  SaslMechanism: ""
+  SaslUsername: ""
+  SaslPassword: ""
+  GroupId: ffmpeg-service
+  RequestTopic: ffmpeg.job.request
+  ResponseTopic: ffmpeg.job.response

@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/fikohc/memelo/common/temp"
 	"github.com/fikohc/memelo/storage-service/entity"
 )
 
 const CreateThumbnailKey = "CreateThumbnailPipelineStep"
 
+// CreateThumbnailPipelineStep makes the thumbnail of an image from its
+// encoded original. Video thumbnails are made from a frame ffmpeg-service
+// extracted.
 type CreateThumbnailPipelineStep struct {
 	BasePipelineStep
 
@@ -17,18 +19,14 @@ type CreateThumbnailPipelineStep struct {
 }
 
 func (s *CreateThumbnailPipelineStep) Do(ctx context.Context, inputContext MetadataInputContext, pCtx *MetadataPipelineContext) error {
-	var source temp.S3BackedData
-	if inputContext.Type == entity.ImageMetadataType {
-		source = pCtx.ImageOriginalJpeg
-	} else {
-		source = pCtx.VideoMp4
+	if inputContext.Type != entity.ImageMetadataType {
+		return fmt.Errorf("CreateThumbnailPipelineStep: %s thumbnails are not made in-process", inputContext.Type)
 	}
-	if source == nil {
+	if pCtx.ImageOriginalJpeg == nil {
 		return nil
 	}
 
-	encoder := s.encoderService.GetEncoderByType(inputContext.Type)
-	thumb, size, err := encoder.EncodeThumbnail(ctx, source)
+	thumb, size, err := s.encoderService.Image().EncodeThumbnail(ctx, pCtx.ImageOriginalJpeg)
 	if err != nil {
 		return fmt.Errorf("CreateThumbnailPipelineStep: %w", err)
 	}
@@ -42,8 +40,7 @@ func (s *CreateThumbnailPipelineStep) Do(ctx context.Context, inputContext Metad
 func NewCreateThumbnailPipelineStep(encoderService MediaEncoderService) ExtractPipelineStep {
 	return &CreateThumbnailPipelineStep{
 		BasePipelineStep: BasePipelineStep{
-			pos: 60,
-			typ: []entity.MetadataType{entity.ImageMetadataType, entity.VideoMetadataType},
+			typ: []entity.MetadataType{entity.ImageMetadataType},
 			key: CreateThumbnailKey,
 		},
 		encoderService: encoderService,
