@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	v1 "github.com/fikohc/memelo/gen/proto/v1"
@@ -36,8 +35,6 @@ type UpdateParams struct {
 	OnScreenText    *string
 	AudioTranscript *string
 	AudioTrack      *string
-	OriginalS3Path  *string
-	ThumbnailS3Path *string
 }
 
 type Pagination struct {
@@ -52,7 +49,6 @@ type SearchResult struct {
 
 type StorageProxy interface {
 	Search(ctx context.Context, accountId, query string, metadataType *string, afterId *Pagination, limit int32) (*SearchResult, error)
-	UploadByS3Path(ctx context.Context, accountId, s3path, mime string) (*MemeResult, error)
 	GetMeme(ctx context.Context, accountId, id string) (*MemeResult, error)
 	UpdateMeme(ctx context.Context, accountId, id string, params UpdateParams) (*MemeResult, error)
 	DeleteMeme(ctx context.Context, accountId, id string) error
@@ -107,28 +103,6 @@ func (s *storageProxy) Search(ctx context.Context, accountId, query string, meta
 	return result, nil
 }
 
-func (s *storageProxy) UploadByS3Path(ctx context.Context, accountId, s3path, mime string) (*MemeResult, error) {
-	req := &v1.CreateMemeRequest{AccountId: accountId}
-	if strings.HasPrefix(mime, "video/") {
-		req.Video = &v1.MediaDataDto{S3Path: &s3path}
-	} else {
-		req.Image = &v1.MediaDataDto{S3Path: &s3path}
-	}
-
-	resp, err := s.searchCl.CreateMeme(ctx, req)
-	if err != nil {
-		return nil, fmt.Errorf("create meme by s3path failed: %w", err)
-	}
-	result := dtoToResult(resp.GetResult())
-	switch resp.GetStatus() {
-	case v1.CreateMemeStatus_STATUS_DUPLICATE:
-		result.Status = "duplicate"
-	default:
-		result.Status = "new"
-	}
-	return &result, nil
-}
-
 func (s *storageProxy) GetMeme(ctx context.Context, accountId, id string) (*MemeResult, error) {
 	resp, err := s.searchCl.GetMeme(ctx, &v1.GetMemeRequest{AccountId: accountId, Id: id})
 	if err != nil {
@@ -147,12 +121,6 @@ func (s *storageProxy) UpdateMeme(ctx context.Context, accountId, id string, par
 	req.OnScreenText = params.OnScreenText
 	req.AudioTranscription = params.AudioTranscript
 	req.AudioTrack = params.AudioTrack
-	if params.OriginalS3Path != nil {
-		req.Original = &v1.MediaDataDto{S3Path: params.OriginalS3Path}
-	}
-	if params.ThumbnailS3Path != nil {
-		req.Thumbnail = &v1.MediaDataDto{S3Path: params.ThumbnailS3Path}
-	}
 
 	resp, err := s.searchCl.UpdateMeme(ctx, req)
 	if err != nil {

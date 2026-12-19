@@ -1,5 +1,5 @@
 import { useRef, useState, DragEvent } from 'react'
-import { getUploadUrl, uploadToS3Post, parseByToken, Meme } from '../api/client'
+import { getUploadUrl, uploadToS3Post, parseByToken, waitForJob, JobStatus, Meme } from '../api/client'
 import Modal from './Modal'
 import Dialog from './Dialog'
 
@@ -14,6 +14,7 @@ export default function UploadModal({ onClose, onUploaded }: Props) {
   const [phase, setPhase] = useState<Phase>('idle')
   const [progress, setProgress] = useState(0)
   const [errorMsg, setErrorMsg] = useState('')
+  const [jobStatus, setJobStatus] = useState<JobStatus>('new')
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -25,13 +26,18 @@ export default function UploadModal({ onClose, onUploaded }: Props) {
     try {
       const { upload_url, form_fields, token } = await getUploadUrl(file.type, file.size)
       await uploadToS3Post(upload_url, form_fields, file, setProgress)
+      setJobStatus('new')
       setPhase('processing')
-      const meme = await parseByToken(token)
-      if (meme.status === 'duplicate') {
+      const { job_id } = await parseByToken(token)
+      const job = await waitForJob(job_id, setJobStatus)
+      if (job.failed) {
+        throw new Error(job.error || 'processing failed')
+      }
+      if (job.duplicate) {
         setPhase('duplicate')
       } else {
         setPhase('success')
-        onUploaded(meme)
+        if (job.meme) onUploaded(job.meme)
         setTimeout(onClose, 1500)
       }
     } catch (e) {
@@ -100,7 +106,9 @@ export default function UploadModal({ onClose, onUploaded }: Props) {
           {phase === 'processing' && (
             <div className="flex items-center gap-3 py-6">
               <div className="w-5 h-5 rounded-full border-2 border-purple-400 border-t-transparent animate-spin shrink-0" />
-              <p className="text-sm text-gray-300">Processing… This may take a moment.</p>
+              <p className="text-sm text-gray-300">
+                {jobStatus === 'new' ? 'Queued…' : 'Processing… This may take a moment.'}
+              </p>
             </div>
           )}
 

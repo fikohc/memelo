@@ -95,14 +95,71 @@ export function uploadToS3Post(
   })
 }
 
-export async function parseByToken(token: string): Promise<Meme> {
-  const res = await fetch(`${BASE}api/memes/parse-by-token`, {
+export interface JobSubmitted {
+  job_id: string
+}
+
+export type JobStatus = 'new' | 'storing' | 'done' | 'failed'
+
+/** A meme job: creating a meme, or replacing a meme's media, from an upload. */
+export interface Job {
+  id: string
+  type: 'create_meme' | 'update_media'
+  status: JobStatus
+  done: boolean
+  failed: boolean
+  duplicate: boolean
+  error?: string
+  meme_id?: string
+  /** The meme once the job is done. */
+  meme?: Meme
+}
+
+async function submitJob(url: string, token: string, what: string): Promise<JobSubmitted> {
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token }),
   })
-  if (!res.ok) throw new Error(`parse by token failed: ${res.status}`)
+  if (!res.ok) throw new Error(`${what} failed: ${res.status}`)
   return res.json()
+}
+
+/** Starts a job that creates a meme from an upload; follow it with waitForJob. */
+export function parseByToken(token: string): Promise<JobSubmitted> {
+  return submitJob(`${BASE}api/memes/parse-by-token`, token, 'parse by token')
+}
+
+export async function getJob(id: string): Promise<Job> {
+  const res = await fetch(`${BASE}api/jobs/${id}`)
+  if (!res.ok) throw new Error(`get job failed: ${res.status}`)
+  return res.json()
+}
+
+const JOB_POLL_MS = 1000
+const JOB_TIMEOUT_MS = 10 * 60 * 1000
+
+/**
+ * Polls a job until it is done or failed and returns it; onStatus sees each
+ * status it passes. Throws if it takes longer than the timeout.
+ */
+export async function waitForJob(id: string, onStatus?: (status: JobStatus) => void): Promise<Job> {
+  const deadline = Date.now() + JOB_TIMEOUT_MS
+  for (;;) {
+    let job: Job | null = null
+    try {
+      job = await getJob(id)
+    } catch (e) {
+      // A dropped poll is retried until the timeout.
+      if (Date.now() > deadline) throw e
+    }
+    if (job) {
+      onStatus?.(job.status)
+      if (job.done || job.failed) return job
+    }
+    if (Date.now() > deadline) throw new Error('timed out waiting for the meme')
+    await new Promise(r => setTimeout(r, JOB_POLL_MS))
+  }
 }
 
 export async function getMeme(id: string): Promise<Meme | null> {
@@ -136,16 +193,11 @@ export async function recomputeMeme(id: string): Promise<Meme> {
   return res.json()
 }
 
-export async function updateMemeMedia(
+/** Starts a job that replaces a meme's original or thumbnail; follow it with waitForJob. */
+export function updateMemeMedia(
   id: string,
   token: string,
   field: 'original' | 'thumbnail',
-): Promise<Meme> {
-  const res = await fetch(`${BASE}api/memes/${id}/update-media/${field}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }),
-  })
-  if (!res.ok) throw new Error(`update meme media failed: ${res.status}`)
-  return res.json()
+): Promise<JobSubmitted> {
+  return submitJob(`${BASE}api/memes/${id}/update-media/${field}`, token, 'update meme media')
 }

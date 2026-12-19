@@ -78,3 +78,39 @@ func uploadUrlToResponse(u *service.GetUploadUrlResult) UploadUrlResponse {
 		Token:      u.Token,
 	}
 }
+
+type JobSubmittedResponse struct {
+	JobId string `json:"job_id"`
+}
+
+// JobResponse is a meme job as the browser polls it: status is new, storing,
+// done or failed; meme is set once it is done.
+type JobResponse struct {
+	Id        string        `json:"id"`
+	Type      string        `json:"type"`
+	Status    string        `json:"status"`
+	Done      bool          `json:"done"`
+	Failed    bool          `json:"failed"`
+	Duplicate bool          `json:"duplicate"`
+	Error     string        `json:"error,omitempty"`
+	MemeId    string        `json:"meme_id,omitempty"`
+	Meme      *MemeResponse `json:"meme,omitempty"`
+}
+
+func jobToResponse(j *service.JobResult) JobResponse {
+	resp := JobResponse{
+		Id:        j.Id,
+		Type:      j.Type,
+		Status:    j.Status,
+		Done:      j.Done,
+		Failed:    j.Failed,
+		Duplicate: j.Duplicate,
+		Error:     j.Error,
+		MemeId:    j.MemeId,
+	}
+	if j.Meme != nil {
+		m := memeToResponse(*j.Meme)
+		resp.Meme = &m
+	}
+	return resp
+}

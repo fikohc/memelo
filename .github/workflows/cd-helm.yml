@@ -69,8 +69,11 @@ jobs:
             --set image.tag=${{ github.event.inputs.TAG }} \
             --wait --timeout 5m
 
+      # e2e tests are disabled: they create memes with gRPC CreateMeme, which
+      # storage-service no longer serves (memes are created over Kafka jobs).
+      # Re-enable both steps once tests/e2e is rewritten.
       - name: Port-forward storage-service
-        if: ${{ matrix.target_env == 'production' }}
+        if: ${{ false && matrix.target_env == 'production' }}
         run: |
           kubectl port-forward -n memelo-${{ matrix.target_env }} svc/storage-service 7001:7001 \
             > "$RUNNER_TEMP/port-forward.log" 2>&1 &
@@ -87,4 +90,4 @@ jobs:
           moduleDirectory: tests/e2e
         env:
           STORAGE_SERVICE_URI: http://localhost:7001
-        if: ${{ matrix.target_env == 'production' }}
+        if: ${{ false && matrix.target_env == 'production' }}

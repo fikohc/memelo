@@ -22,3 +22,27 @@ jwt:
 
 frontend:
   BaseUrl:
+
+postgres:
+  Dsn: "postgres://postgres:postgres@localhost:5432/webapp?sslmode=disable"
+
+kafka:
+  Brokers: localhost:9094
+  Tls: false
+  SaslMechanism:
+  SaslUsername:
+  SaslPassword:
+  GroupId: webapp-service
+  StorageRequestTopic: storage.job.request
+  StorageResponseTopic: storage.job.response
+
+job:
+  MaxAttempts: 5
+  LeaseSeconds: 60
+  BackoffMs: 2000
+  DeadlineSeconds: 1800
+  UnsentSeconds: 30
+  ResendSeconds: 600
+  RetentionHours: 24
+  TickMs: 1000
+  Workers: 16

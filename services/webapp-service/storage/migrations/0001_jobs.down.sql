@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS job_object;
+DROP TABLE IF EXISTS webapp_job;

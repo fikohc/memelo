@@ -12,6 +12,7 @@ postgres:
   youtubeDb: "melo-prod-youtube"
   ffmpegDb: "melo-prod-ffmpeg"
   storageDb: "melo-prod-storage"
+  webappDb: "melo-prod-webapp"
 
 ingress:
   webappDomain: "webapp.prod.cluster.memelo.cloud"   # e.g. app.example.com

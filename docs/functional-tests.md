@@ -13,6 +13,7 @@ cd services/<service> && go test ./tests/functional_test/
 | [telegram-service](#telegram-service) | Postgres, MinIO | 16 |
 | [ffmpeg-service](#ffmpeg-service) | Postgres | 18 |
 | [youtube-service](#youtube-service) | Postgres | 17 |
+| [webapp-service](#webapp-service) | Postgres, MinIO | 14 |
 
 ## auth-service
 
@@ -185,3 +186,24 @@ The same job-storage contract as ffmpeg-service, for download jobs.
 | `TestJobObjects_ReserveListMarkDeleted` | The `job_object` ledger reserves a path once per job (again on retry), refuses another job's path, and lists only undeleted paths. |
 | `TestJobObjects_DeletedWithJob` | Deleting a job deletes its ledger rows. |
 | `TestMigration_S3IdsMovedToJobObject` | The migration moves the old `s3_ids` column into `job_object` as export objects (reserved, or deleted for cleaned jobs) and the download path into `s3_path`, and turns the `cleaned` status into the flag; down moves them back. |
+
+## webapp-service
+
+The meme jobs the browser starts (create a meme, replace a meme's media) run on the real job engine, Postgres and MinIO; storage-service (Kafka and gRPC) is a fake that answers each request as the test says.
+
+| test | summary |
+|---|---|
+| `TestCreateImage_DoneWithMeme_UploadDeleted` | An uploaded image becomes one create_meme request, sent while the upload exists; the job ends done with the meme, and its cleanup deletes the upload and marks it cleaned. |
+| `TestCreateVideo_SentAsVideo` | A video upload is sent to storage as a video. |
+| `TestCreate_Duplicate` | A duplicate answer ends the job done, flagged duplicate, with the existing meme. |
+| `TestStorageFailed_JobFailedWithError_UploadDeleted` | Storage's failure fails the job with its error, and the upload is still deleted. |
+| `TestUpdateMedia_Thumbnail_Done` | Replacing a thumbnail sends update_media with the field, the meme and the meme's media type. |
+| `TestUpdateMedia_Rejected` | A bad field, a bad meme id, a missing meme or a bad token creates no job. |
+| `TestSameTokenTwice_OneJob` | Submitting the same upload twice finds the first job; storage gets one request. |
+| `TestGetJob_OtherAccountOrUnknown_NotFound` | A job of another account, an unknown id or a malformed one is not found. |
+| `TestUnansweredRequest_ResentWithSameId` | A request that got no answer is sent again with the same request id. |
+| `TestDuplicateResponse_Ignored` | A late answer to a finished job's request changes nothing. |
+| `TestOverdueJob_Failed` | A job past its deadline fails with "timed out", drops its request and deletes its upload. |
+| `TestUploadOwnedByOtherJob_Failed` | An upload another job owns can't be used by a second job: it fails at once. |
+| `TestStaleLeaseHolder_WriteRejected` | A pod whose lease expired can't write the job any more; the new holder can. |
+| `TestMigrations_UpDownUp` | The migrations run up, down and up again on a fresh database. |
