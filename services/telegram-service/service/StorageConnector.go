@@ -7,7 +7,6 @@ import (
 	"net/http"
 
 	"github.com/fikohc/memelo/common/helper"
-	"github.com/fikohc/memelo/common/temp"
 	v1 "github.com/fikohc/memelo/gen/proto/v1"
 	"github.com/fikohc/memelo/gen/proto/v1/v1connect"
 	"github.com/fikohc/memelo/telegram-service/conf"
@@ -23,7 +22,8 @@ type StorageConnector interface {
 		pageSize int,
 	) (*entity.SearchQueryResult, error)
 
-	CreateMeme(ctx context.Context, data temp.S3BackedData, reqType string, accountId uuid.UUID) (*entity.MemeCreateResult, error)
+	// GetMeme reads a stored meme for the reply to its creation.
+	GetMeme(ctx context.Context, accountId uuid.UUID, memeId uuid.UUID) (*entity.MemeCreateResult, error)
 
 	DeleteMeme(ctx context.Context, accountId uuid.UUID, memeId uuid.UUID) error
 
@@ -105,37 +105,20 @@ func (s *StorageConnectorImpl) ProcessSearchQuery(
 	return qr, nil
 }
 
-func (s *StorageConnectorImpl) CreateMeme(ctx context.Context, data temp.S3BackedData, reqType string, accountId uuid.UUID) (*entity.MemeCreateResult, error) {
-	s3path, err := data.GetS3Path(ctx)
+func (s *StorageConnectorImpl) GetMeme(ctx context.Context, accountId uuid.UUID, memeId uuid.UUID) (*entity.MemeCreateResult, error) {
+	response, err := s.cl.GetMeme(ctx, &v1.GetMemeRequest{AccountId: accountId.String(), Id: memeId.String()})
 	if err != nil {
-		return nil, fmt.Errorf("storageService: get s3 path failed: %w", err)
+		return nil, fmt.Errorf("storageService: get meme failed: memeId=%s: %w", memeId, err)
 	}
-
-	req := &v1.CreateMemeRequest{AccountId: accountId.String()}
-	switch reqType {
-	case "video":
-		req.Video = &v1.MediaDataDto{S3Path: &s3path}
-	case "image":
-		req.Image = &v1.MediaDataDto{S3Path: &s3path}
-	default:
-		return nil, fmt.Errorf("storageService: unknown type: %s", reqType)
-	}
-
-	response, err := s.cl.CreateMeme(ctx, req)
-	if err != nil {
-		return nil, fmt.Errorf("storageService: create meme failed: %w", err)
-	}
-
-	memeId, err := uuid.Parse(response.Result.GetId())
-	if err != nil {
-		return nil, fmt.Errorf("storageService: failed to parse created meme id: %s: %w", response.Result.GetId(), err)
+	dto := response.GetResult()
+	if dto == nil {
+		return nil, fmt.Errorf("storageService: meme %s not found", memeId)
 	}
 	return &entity.MemeCreateResult{
-		Id:              memeId,
-		Text:            response.Result.GetOcrResult(),
-		DuplicateStatus: response.Status.String(),
-		Caption:         response.Result.GetCaption(),
-		MediaUrl:        response.Result.GetMediaOriginal().GetUrl(),
+		Id:       memeId,
+		Text:     dto.GetOcrResult(),
+		Caption:  dto.GetCaption(),
+		MediaUrl: dto.GetMediaOriginal().GetUrl(),
 	}, nil
 }
 
