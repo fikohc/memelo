@@ -23,7 +23,7 @@ func toNewJob(ev *v1.StorageJobRequestEvent) (uuid.UUID, job.NewJob, error) {
 	}
 	accountId, err := uuid.Parse(ev.GetAccountId())
 	if err != nil {
-		return id, job.NewJob{}, fmt.Errorf("invalid account id %q: %v", ev.GetAccountId(), err)
+		return id, job.NewJob{}, fmt.Errorf("invalid account id %q: %w", ev.GetAccountId(), err)
 	}
 	j := entity.Job{Id: id, AccountId: accountId, Reply: true}
 	var input string
@@ -44,7 +44,7 @@ func toNewJob(ev *v1.StorageJobRequestEvent) (uuid.UUID, job.NewJob, error) {
 		}
 		memeId, err := uuid.Parse(u.GetMemeId())
 		if err != nil {
-			return id, job.NewJob{}, fmt.Errorf("invalid meme id %q: %v", u.GetMemeId(), err)
+			return id, job.NewJob{}, fmt.Errorf("invalid meme id %q: %w", u.GetMemeId(), err)
 		}
 		var field entity.MediaField
 		switch u.GetField() {
@@ -125,7 +125,7 @@ func toFfmpegRequestEvent(req *entity.JobRequest, retention int32) (*v1.FfmpegJo
 func fromFfmpegResultEvent(ev *v1.FfmpegJobResultEvent) (id uuid.UUID, resp *entity.FfmpegResponse, ok bool, err error) {
 	id, err = uuid.Parse(ev.GetJobId())
 	if err != nil {
-		return uuid.Nil, nil, false, fmt.Errorf("%w %q: %v", errInvalidJobId, ev.GetJobId(), err)
+		return uuid.Nil, nil, false, fmt.Errorf("%w %q: %w", errInvalidJobId, ev.GetJobId(), err)
 	}
 	resp = &entity.FfmpegResponse{OutputS3Path: ev.GetOutputS3Path(), Error: ev.GetError()}
 	switch ev.GetState() {

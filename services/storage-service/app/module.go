@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	commonservice "github.com/fikohc/memelo/common/service"
 	"github.com/fikohc/memelo/gen/proto/v1/v1connect"
 	"github.com/fikohc/memelo/storage-service/api"
 	"github.com/fikohc/memelo/storage-service/conf"
@@ -22,8 +21,6 @@ import (
 	storage2 "github.com/fikohc/memelo/storage-service/storage"
 	"github.com/go-playground/validator/v10"
 	"go.uber.org/fx"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 )
 
 // Module returns the fx options of the storage service without its job
@@ -85,7 +82,6 @@ func Module() fx.Option {
 		// Temp data created inside a job scope is owned by the job (ledger);
 		// every TmpDataService user gets that behavior.
 		fx.Provide(storage2.NewScopedTmpDataService),
-		fx.Provide(func(s storage2.ScopedTmpDataService) commonservice.TmpDataService { return s }),
 		fx.Provide(service.NewExportService),
 		fx.Provide(service.NewMediaEncoderService),
 		fx.Provide(service.NewPipelineSaveService),
@@ -176,8 +172,13 @@ func startup(
 		w.WriteHeader(http.StatusOK)
 	})
 
+	// Connect clients speak HTTP/2 without TLS (h2c) inside the cluster.
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
 	srv := &http.Server{
-		Handler:      h2c.NewHandler(mux, &http2.Server{}),
+		Handler:      mux,
+		Protocols:    protocols,
 		WriteTimeout: time.Second * 300,
 	}
 

@@ -52,6 +52,7 @@ type WebhookConfig struct {
 // KafkaConfig is required: memes are created only over Kafka.
 type KafkaConfig struct {
 	commonkafka.Config `mapstructure:",squash"`
+
 	// GroupId is the consumer group of the response topics.
 	GroupId string
 	// storage-service's and youtube-service's request and response topics.
@@ -113,7 +114,7 @@ func (c *Config) Validate() error {
 	if c.Kafka == nil {
 		return fmt.Errorf("the kafka section is required")
 	}
-	if err := c.Kafka.Config.Validate(); err != nil {
+	if err := c.Kafka.Validate(); err != nil {
 		return err
 	}
 	k := c.Kafka

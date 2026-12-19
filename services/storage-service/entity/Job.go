@@ -108,8 +108,9 @@ type RecomputeJobOptions struct {
 // RecomputeParams are the inputs of a recompute batch or item. An item
 // copies the options of its batch.
 type RecomputeParams struct {
-	JobId               uuid.UUID `gorm:"type:uuid;primaryKey"`
 	RecomputeJobOptions `gorm:"embedded"`
+
+	JobId uuid.UUID `gorm:"type:uuid;primaryKey"`
 	// Query is the Elasticsearch query of a batch; nil recomputes all memes.
 	Query map[string]any `gorm:"serializer:json"`
 	// TargetImageId is the meme of an item.

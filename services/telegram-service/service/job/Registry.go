@@ -32,6 +32,7 @@ type Registry struct {
 
 type RegistryParams struct {
 	fx.In
+
 	States []State `group:"telegram_job_states"`
 }
 
