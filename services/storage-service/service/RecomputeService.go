@@ -20,6 +20,7 @@ type RecomputeOptions struct {
 	CheckDuplicates    bool
 
 	IncludeManualEdited bool
+	ComputeTags         bool
 }
 
 type RecomputeState int32

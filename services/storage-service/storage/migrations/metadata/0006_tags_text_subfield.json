@@ -1,0 +1,15 @@
+{
+  "method": "PUT",
+  "url": "/{index}/_mapping",
+  "body": {
+    "properties": {
+      "Tags": {
+        "type": "keyword",
+        "fields": {
+          "text": { "type": "text" }
+        }
+      }
+    }
+  },
+  "timeout": "60s"
+}

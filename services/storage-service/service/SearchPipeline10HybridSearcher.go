@@ -20,7 +20,7 @@ type HybridSearcher struct {
 	searchConfig *conf.SearchConfig
 }
 
-func (s HybridSearcher) Search(ctx context.Context, accountIds []uuid.UUID, query string, metadataType *entity.MetadataType, sortKey entity.ElasticSortKey, size int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
+func (s HybridSearcher) Search(ctx context.Context, accountIds []uuid.UUID, query string, filter entity.SearchFilter, sortKey entity.ElasticSortKey, size int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
 	if query == "" {
 		return []*entity.ElasticImageMetaData{}, nil, nil
 	}
@@ -32,7 +32,7 @@ func (s HybridSearcher) Search(ctx context.Context, accountIds []uuid.UUID, quer
 	}
 
 	results, nextKey, err := s.metadata.SearchHybridOrderByScore(
-		ctx, accountIds, query, *embedding, s.searchConfig.Fuzziness, metadataType, sortKey, size,
+		ctx, accountIds, query, *embedding, s.searchConfig.Fuzziness, s.searchConfig.TagBoostOrDefault(), filter, sortKey, size,
 	)
 	if err != nil {
 		return nil, nil, fmt.Errorf("searcher %s failed: %w", s.GetName(), err)

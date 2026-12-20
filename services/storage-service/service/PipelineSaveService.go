@@ -14,6 +14,8 @@ type PipelineSaveConfig struct {
 	SaveExtractor bool
 	SaveArtifacts bool
 	SaveEmbedding bool
+	// SaveTags replaces the tags when tagging ran.
+	SaveTags bool
 }
 
 type PipelineSaveService interface {
@@ -69,6 +71,10 @@ func (p *PipelineSaveServiceImpl) Save(ctx context.Context, target *entity.Elast
 				target.EmbeddingList = append(target.EmbeddingList, v)
 			}
 		}
+	}
+
+	if config.SaveTags && pipelineResult.Tags != nil {
+		target.Tags = pipelineResult.Tags
 	}
 
 	if err := p.metadataStorageService.Save(ctx, target); err != nil {

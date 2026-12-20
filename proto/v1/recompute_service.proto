@@ -12,6 +12,8 @@ message RecomputeOptions {
   bool check_duplicates = 5;
   bool update_storage_items = 6;
   bool include_manual_edited = 7;
+  // compute_tags re-tags the memes with the tag decision model (images only).
+  bool compute_tags = 8;
 }
 
 message RecomputeRequest {

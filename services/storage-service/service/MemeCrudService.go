@@ -37,7 +37,7 @@ type UpdateMemeInput struct {
 }
 
 type MemeCrudService interface {
-	SearchMeme(ctx context.Context, accountIds []uuid.UUID, query string, metadataType *entity.MetadataType, afterId *PipelineAfterID, size int) (*SearchResult, error)
+	SearchMeme(ctx context.Context, accountIds []uuid.UUID, query string, filter entity.SearchFilter, afterId *PipelineAfterID, size int) (*SearchResult, error)
 	GetMeme(ctx context.Context, accountId uuid.UUID, id uuid.UUID) (*MetadataWithUrls, error)
 	UpdateMeme(ctx context.Context, input UpdateMemeInput) (*MetadataWithUrls, error)
 	DeleteMeme(ctx context.Context, accountId uuid.UUID, id uuid.UUID) error
@@ -52,8 +52,8 @@ type MemeCrudServiceImpl struct {
 	slogger                *slog.Logger
 }
 
-func (m *MemeCrudServiceImpl) SearchMeme(ctx context.Context, accountIds []uuid.UUID, query string, metadataType *entity.MetadataType, afterId *PipelineAfterID, size int) (*SearchResult, error) {
-	elasticData, err := m.searchService.Search(ctx, accountIds, query, metadataType, afterId, size)
+func (m *MemeCrudServiceImpl) SearchMeme(ctx context.Context, accountIds []uuid.UUID, query string, filter entity.SearchFilter, afterId *PipelineAfterID, size int) (*SearchResult, error) {
+	elasticData, err := m.searchService.Search(ctx, accountIds, query, filter, afterId, size)
 	if err != nil {
 		return nil, fmt.Errorf("search_pipeline service failed: %w", err)
 	}
@@ -181,7 +181,7 @@ func (m *MemeCrudServiceImpl) DeleteAll(ctx context.Context, accountId uuid.UUID
 	accountIds := []uuid.UUID{accountId}
 
 	for {
-		results, nextKey, err := m.metadataStorageService.GetByAccountIdOrderByCreated(ctx, accountIds, nil, sortKey, pageSize)
+		results, nextKey, err := m.metadataStorageService.GetByAccountIdOrderByCreated(ctx, accountIds, entity.SearchFilter{}, sortKey, pageSize)
 		if err != nil {
 			return fmt.Errorf("list memes failed: %w", err)
 		}

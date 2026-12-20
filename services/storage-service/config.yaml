@@ -13,6 +13,7 @@ search:
   PercentageDuplicatePartsThreshold: 0.7
   SemanticTextSearchThreshold: 0.5
   Fuzziness: "AUTO:4,8"
+  TagBoost: 2
 
 
 media-storage:
@@ -117,6 +118,23 @@ openrouter-extractor:
 openrouter-embedding:
   apikey:
   model: nvidia/llama-nemotron-embed-vl-1b-v2
+
+# Image tagging by the Gemini Decision model: one yes/no question per tag of
+# the vocabulary (TagService). Off without an API key; with no tags no call.
+tagging:
+  provider: ""          # openrouter | gemini; empty follows extractor-provider
+  apikey:               # empty turns tagging off
+  model: ""             # empty: google/gemini-decision-2 | gemini-decision-2
+  base-url: ""          # empty: the provider's endpoint
+  providers: []         # OpenRouter routing, e.g. [google-ai-studio]
+  resolution: medium    # gemini only: low | medium | high
+  threshold: 0.6        # probability from which a tag is applied (per tag: tag.threshold)
+  max-tags: 10
+  max-questions: 500    # tags per request; at most 1000
+  timeout-seconds: 30
+  question-template: 'Does the tag "{name}" apply to this meme? The tag means: {description}'
+  true-description: 'The meme clearly shows or is about "{name}".'
+  false-description: '"{name}" is not in the meme or only loosely related to it.'
 
 # Music recognition by AudD; without api-token it is off.
 audd:

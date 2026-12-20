@@ -32,6 +32,7 @@ var (
 	testFfmpeg      = &localFfmpegSender{}
 	testReplies     = &recordingPublisher{}
 	testMusic       = &MockMusicRecognizer{}
+	testTagger      = &MockLlmTagger{}
 	testJobs        storage.JobStorage
 	testObjects     storage.JobObjectStorage
 	testEngine      job.Engine
@@ -195,6 +196,10 @@ func resetState(t *testing.T) {
 	testFfmpeg.Reset()
 	testReplies.Reset()
 	testMusic.Reset()
+	testTagger.Reset()
+	if _, err := testDb.ExecContext(ctx, "DELETE FROM tag"); err != nil {
+		t.Logf("clear tags: %v", err)
+	}
 }
 
 // testClient returns a ready-to-use TestClient pointed at the running test server.

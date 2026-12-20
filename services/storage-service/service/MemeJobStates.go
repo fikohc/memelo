@@ -434,6 +434,23 @@ func (s *extractingState) Run(ctx context.Context, jc *job.JobContext) (job.Outc
 	return job.Next(), err
 }
 
+// --- TAGGING: EP53 -----------------------------------------------------------
+
+type taggingState struct {
+	p      *jobPipeline
+	tagger ocr.LlmTagger
+	step   ExtractPipelineStep
+}
+
+func (s *taggingState) Spec() job.StateSpec { return mediaSpec(entity.JobStatusTagging, imageOnly) }
+func (s *taggingState) Applies(j *entity.Job) bool {
+	return s.tagger.Enabled() && (isCreate(j) || recomputeOptions(j).ComputeTags)
+}
+func (s *taggingState) Run(ctx context.Context, jc *job.JobContext) (job.Outcome, error) {
+	_, err := s.p.runStep(ctx, jc, s.step)
+	return job.Next(), err
+}
+
 // --- AUDIO_EXTRACTING: audio of slices with music, by ffmpeg -----------------
 
 const kindAudioPrefix = "audio-"
@@ -601,7 +618,7 @@ func (s *savingState) saveNew(ctx context.Context, j *entity.Job, pc *MetadataPi
 		Created:   j.CreatedAt.UnixMicro(),
 		Updated:   now,
 	}
-	err := s.save.Save(ctx, meme, pc, PipelineSaveConfig{SaveHash: true, SaveExtractor: true, SaveArtifacts: true, SaveEmbedding: true})
+	err := s.save.Save(ctx, meme, pc, PipelineSaveConfig{SaveHash: true, SaveExtractor: true, SaveArtifacts: true, SaveEmbedding: true, SaveTags: true})
 	if err != nil {
 		return job.Outcome{}, fmt.Errorf("pipeline save failed: %w", err)
 	}
@@ -634,6 +651,7 @@ func (s *savingState) saveRecomputed(ctx context.Context, j *entity.Job, pc *Met
 		SaveExtractor: opts.ComputeExtractor,
 		SaveArtifacts: opts.UpdateStorageItems,
 		SaveEmbedding: opts.ComputeEmbedding,
+		SaveTags:      opts.ComputeTags,
 	})
 	if err != nil {
 		return job.Outcome{}, fmt.Errorf("pipeline save failed: %w", err)
@@ -732,6 +750,15 @@ func NewAudioExtractingJobState(recognizer ocr.MusicRecognizer, cfg *conf.Config
 
 func NewRecognizingMusicJobState(tmp commonservice.TmpDataService, recognizer ocr.MusicRecognizer) job.State {
 	return &recognizingMusicState{p: newJobPipeline(tmp), recognizer: recognizer, step: NewVidRecognizeMusicPipelineStep(recognizer)}
+}
+
+func NewTaggingJobState(tmp commonservice.TmpDataService, tags storage.TagStorage, tagger ocr.LlmTagger, cfg *conf.Config) job.State {
+	return &taggingState{p: newJobPipeline(tmp), tagger: tagger, step: NewImgTagPipelineStep(tags, tagger, cfg.Tagging)}
+}
+
+// NewVideoTaggingJobState fills TAGGING of video jobs: videos are not tagged yet.
+func NewVideoTaggingJobState() job.State {
+	return &skipState{spec: mediaSpec(entity.JobStatusTagging, videoOnly)}
 }
 
 // NewImageAudioExtractingJobState fills AUDIO_EXTRACTING of image jobs:

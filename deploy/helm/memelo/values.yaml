@@ -136,6 +136,23 @@ audd:
   # Video slices with music sent to AudD per video, evenly spaced.
   maxSlices: 2
 
+# Image tagging by the Gemini Decision model. The API key is
+# secrets.taggingApiKey; without it tagging is off.
+tagging:
+  # openrouter | gemini; empty follows providers.extractor.
+  provider: ""
+  # Empty: google/gemini-decision-2 (openrouter) or gemini-decision-2 (gemini).
+  model: ""
+  # OpenRouter routing, e.g. [google-ai-studio].
+  providers: []
+  # Gemini only: low | medium | high.
+  resolution: medium
+  # Probability from which a tag is applied; a tag can override it.
+  threshold: 0.6
+  maxTags: 10
+  maxQuestions: 500
+  timeoutSeconds: 30
+
 telegram:
   # Uncached inline media above this size (MB) is uploaded to the service chat
   # with priority instead of being sent by URL (Telegram URL limit is 20 MB).

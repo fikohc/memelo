@@ -124,12 +124,14 @@ func (x *MediaDataDto) GetData() []byte {
 }
 
 type SearchMemeRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AccountIds    []string               `protobuf:"bytes,1,rep,name=account_ids,json=accountIds,proto3" json:"account_ids,omitempty"`
-	Query         string                 `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
-	AfterId       *PipelinePagination    `protobuf:"bytes,5,opt,name=after_id,json=afterId,proto3" json:"after_id,omitempty"`
-	PageSize      int32                  `protobuf:"varint,6,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	Type          *string                `protobuf:"bytes,7,opt,name=type,proto3,oneof" json:"type,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	AccountIds []string               `protobuf:"bytes,1,rep,name=account_ids,json=accountIds,proto3" json:"account_ids,omitempty"`
+	Query      string                 `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	AfterId    *PipelinePagination    `protobuf:"bytes,5,opt,name=after_id,json=afterId,proto3" json:"after_id,omitempty"`
+	PageSize   int32                  `protobuf:"varint,6,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	Type       *string                `protobuf:"bytes,7,opt,name=type,proto3,oneof" json:"type,omitempty"`
+	// tags restricts the results to memes that have all of these tags.
+	Tags          []string `protobuf:"bytes,8,rep,name=tags,proto3" json:"tags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -197,6 +199,13 @@ func (x *SearchMemeRequest) GetType() string {
 		return *x.Type
 	}
 	return ""
+}
+
+func (x *SearchMemeRequest) GetTags() []string {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
 }
 
 type SearchMemeResponse struct {
@@ -805,14 +814,15 @@ const file_proto_v1_search_service_proto_rawDesc = "" +
 	"\x04data\x18\x02 \x01(\fH\x01R\x04data\x88\x01\x01B\n" +
 	"\n" +
 	"\b_s3_pathB\a\n" +
-	"\x05_data\"\xc9\x01\n" +
+	"\x05_data\"\xdd\x01\n" +
 	"\x11SearchMemeRequest\x12\x1f\n" +
 	"\vaccount_ids\x18\x01 \x03(\tR\n" +
 	"accountIds\x12\x14\n" +
 	"\x05query\x18\x02 \x01(\tR\x05query\x12>\n" +
 	"\bafter_id\x18\x05 \x01(\v2#.proto.memelo.v1.PipelinePaginationR\aafterId\x12\x1b\n" +
 	"\tpage_size\x18\x06 \x01(\x05R\bpageSize\x12\x17\n" +
-	"\x04type\x18\a \x01(\tH\x00R\x04type\x88\x01\x01B\a\n" +
+	"\x04type\x18\a \x01(\tH\x00R\x04type\x88\x01\x01\x12\x12\n" +
+	"\x04tags\x18\b \x03(\tR\x04tagsB\a\n" +
 	"\x05_type\"\x86\x01\n" +
 	"\x12SearchMemeResponse\x122\n" +
 	"\aresults\x18\x01 \x03(\v2\x18.proto.memelo.v1.MemeDtoR\aresults\x12<\n" +

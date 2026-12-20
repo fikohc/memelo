@@ -38,6 +38,7 @@ func (r *RecomputeGrpcApiImpl) StartRecomputeJobById(ctx context.Context, reques
 			CheckDuplicates:     request.Options.CheckDuplicates,
 			UpdateStorageItems:  request.Options.UpdateStorageItems,
 			IncludeManualEdited: request.Options.IncludeManualEdited,
+			ComputeTags:         request.Options.ComputeTags,
 		})
 	if err != nil {
 		return nil, fmt.Errorf("recompute start for job failed: %w", err)
@@ -66,6 +67,7 @@ func (r *RecomputeGrpcApiImpl) StartRecomputeJob(ctx context.Context, req *v1.Re
 			CheckDuplicates:     req.Options.CheckDuplicates,
 			UpdateStorageItems:  req.Options.UpdateStorageItems,
 			IncludeManualEdited: req.Options.IncludeManualEdited,
+			ComputeTags:         req.Options.ComputeTags,
 		})
 	if err != nil {
 		return nil, fmt.Errorf("start recompute failed: %w", err)

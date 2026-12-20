@@ -31,6 +31,7 @@ func startTestServer(cfg *conf.Config, extractor ocr.LlmMediaExtractor, embedder
 		fx.Decorate(func() net.Listener { return ln }),
 		fx.Decorate(func() ocr.LlmMediaExtractor { return extractor }),
 		fx.Decorate(func() ocr.MusicRecognizer { return testMusic }),
+		fx.Decorate(func() ocr.LlmTagger { return testTagger }),
 		fx.Decorate(
 			fx.Annotate(
 				func() ocr.LlmEmbeddingExtractor { return embedder },

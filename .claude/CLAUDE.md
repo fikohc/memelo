@@ -28,10 +28,11 @@ Creating a meme, replacing a meme's media and recomputing memes run as persisten
 - A job's inputs live in a params table of its type, one row per job keyed by `job_id` (`create_meme_params`, `update_media_params`, `recompute_params`; `entity.JobParams`). They are written with the job (children too) and never change; `JobStorage` loads them on every read and rejects a job whose params don't match its type. A `recompute_item` copies its batch's options into its own row. `job` keeps only what the engine uses (type, media type, status, parent, account, lease/wake/version, data, result).
 
 - A job's `status` is its current state. Each (job type, media type, status) has one `job.State` registered with fx group tag `job_states`; `job.NewRegistry` fails at startup if a status of a flow has no state. Flows (`service/job/Registry.go`):
-  - `create_meme` / `recompute_item`: NEW → HASHING → ENCODING → PROCESSING → FRAMING → EMBEDDING → DEDUPLICATING → EXTRACTING → AUDIO_EXTRACTING → RECOGNIZING_MUSIC → SAVING → DONE (or DUPLICATE / FAILED)
+  - `create_meme` / `recompute_item`: NEW → HASHING → ENCODING → PROCESSING → FRAMING → EMBEDDING → DEDUPLICATING → EXTRACTING → TAGGING → AUDIO_EXTRACTING → RECOGNIZING_MUSIC → SAVING → DONE (or DUPLICATE / FAILED)
   - `update_media`: NEW → ENCODING → FRAMING → PROCESSING → SAVING → DONE (replaces the original or the thumbnail in place)
   - `recompute_batch`: NEW → LISTING → WAITING_CHILDREN → DONE
   - FRAMING asks ffmpeg for video frames: one per slice when the embedder has no video input (`LlmEmbeddingExtractor.EmbedsVideoAsFrames`, OpenRouter), or one to size a replaced video. Image FRAMING is a skip state.
+  - Tagging: TAGGING (EP53, images only; a skip state for videos) scores the tag vocabulary against the image, see "Tagging" below. It runs on create and on recompute with `ComputeTags`.
   - Music: EXTRACTING's LLM tool says per slice whether music plays (`has_music` → `Result.HasMusic`). If any slice has music and `ocr.MusicRecognizer` is enabled (AudD, `audd.api-token`), AUDIO_EXTRACTING asks ffmpeg for the audio (`extract_audio`, mp3) of at most `audd.max-slices` (default 2) of those slices, evenly spaced (`pickEvenly`). RECOGNIZING_MUSIC (EP54) sends them to AudD by presigned URL. The LLM is not asked for an audio track: a match sets the slice's and the meme's `AudioTrack`, which is otherwise empty. A slice without an audio stream gets no output and is skipped. Both are skip states for images.
 - `job.LocalState` runs in-process under the job's lease; `job.RemoteState` sends requests to ffmpeg-service over Kafka and the job waits **without a lease** until a response wakes it; nothing ever polls another service. `Applies` skips a status for a job (e.g. recompute options).
 - States live in `service/MemeJobStates.go` / `service/UpdateMediaJobStates.go` / `service/RecomputeJobStates.go` and reuse the `EP*` pipeline steps through `jobPipeline`, which rebuilds a `MetadataPipelineContext` from the job's persisted `JobData` and stores the outputs back. States hold no DB/Kafka logic.
@@ -43,7 +44,17 @@ Creating a meme, replacing a meme's media and recomputing memes run as persisten
 
 ### Pipeline steps
 
-Steps live in `services/storage-service/service/EP*.go` (`EP00` hash, `EP10` dup by hash, `EP20` encode, `EP30` embedding, `EP40` dup by embedding, `EP52` LLM extract, `EP54` music recognition, `EP60` thumbnail). The job flow decides their order; there is no step sequencer. Video encoding, slicing, frame extraction and audio extraction are remote states, not steps; `MediaEncoderService` encodes images only. `MetadataInputContext.SeedImageId` makes duplicate checks skip the meme being recomputed.
+Steps live in `services/storage-service/service/EP*.go` (`EP00` hash, `EP10` dup by hash, `EP20` encode, `EP30` embedding, `EP40` dup by embedding, `EP52` LLM extract, `EP53` tagging, `EP54` music recognition, `EP60` thumbnail). The job flow decides their order; there is no step sequencer. Video encoding, slicing, frame extraction and audio extraction are remote states, not steps; `MediaEncoderService` encodes images only. `MetadataInputContext.SeedImageId` makes duplicate checks skip the meme being recomputed.
+
+### Tagging
+
+- The tag vocabulary is global, in Postgres (`tag`: lowercase unique `name`, `description` for the model, optional per-tag `threshold`), managed by the `TagService` RPCs (`api/TagGrpcApi.go` → `service/TagService.go` → `storage/TagStorage.go`). Renaming or deleting a tag rewrites the memes' `Tags` in ES (`_update_by_query`).
+- The decision model is Gemini Decision 2: one `noul` (yes/no) question per tag, answered with a calibrated probability. `ocr.LlmTagger` is implemented once by `ocr/decision.Tagger` (questions from templates, keyed `q%04d`, chunked by `max-questions`) over a provider `decision.Client`: `ocr/openrouter/OpenRouterDecisionClient.go` (`POST /api/v1/decisions`) or `ocr/gapi/GapiDecisionClient.go` (`POST /v1beta/decisions`). Both are plain `net/http`: neither Go SDK in use has a Decisions API.
+- Config `tagging:`: `provider` (empty follows `extractor-provider`); the key is `tagging.apikey` only (Helm: `secrets.taggingApiKey`); without it tagging is off (`ocr.DisabledTagger`). With an empty vocabulary no request is sent.
+- Tags with probability ≥ their threshold (`tagging.threshold`, default 0.6, or the tag's own) are kept, at most `max-tags`. `ocr.ErrNoTags` (bad request, unknown model, safety block) saves the meme without tags; any other tagger error is retried by the engine.
+- `JobData.Tags` is `omitzero`: nil means tagging didn't run (SAVING keeps the meme's tags), empty means none matched.
+- Search: `SearchMemeRequest.tags` is an AND filter (`entity.SearchFilter`, applied to BM25, kNN and the all-searcher). The hybrid BM25 query also matches the query against `Tags.text`, boosted by `search.TagBoost`. `MemeDto.tags` carries the tags.
+- Live smoke tests: `OPENROUTER_API_KEY=… GEMINI_API_KEY=… go test ./ocr/decision -run Live -v`.
 
 ## telegram-service meme jobs
 

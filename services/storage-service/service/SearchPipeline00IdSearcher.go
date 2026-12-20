@@ -16,7 +16,7 @@ type IdSearcher struct {
 	metadata storage.MetadataStorageService
 }
 
-func (s IdSearcher) Search(ctx context.Context, accountIds []uuid.UUID, query string, _ *entity.MetadataType, sortKey entity.ElasticSortKey, size int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
+func (s IdSearcher) Search(ctx context.Context, accountIds []uuid.UUID, query string, _ entity.SearchFilter, sortKey entity.ElasticSortKey, size int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
 	if query == "" || sortKey != nil {
 		return []*entity.ElasticImageMetaData{}, nil, nil
 	}

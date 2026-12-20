@@ -33,6 +33,7 @@ func h2cClient() *http.Client {
 type TestClient struct {
 	search    v1connect.SearchServiceClient
 	recompute v1connect.RecomputeServiceClient
+	tags      v1connect.TagServiceClient
 }
 
 func NewTestClient(addr string) *TestClient {
@@ -40,6 +41,7 @@ func NewTestClient(addr string) *TestClient {
 	return &TestClient{
 		search:    v1connect.NewSearchServiceClient(c, addr),
 		recompute: v1connect.NewRecomputeServiceClient(c, addr),
+		tags:      v1connect.NewTagServiceClient(c, addr),
 	}
 }
 
@@ -229,3 +231,22 @@ func (c *TestClient) GetRandomMemeMulti(ctx context.Context, accountIDs []string
 }
 
 func (c *TestClient) Recompute() v1connect.RecomputeServiceClient { return c.recompute }
+
+func (c *TestClient) Tags() v1connect.TagServiceClient { return c.tags }
+
+func (c *TestClient) SearchMemeWithTags(ctx context.Context, accountID, query string, pageSize int32, tags []string) (*v1.SearchMemeResponse, error) {
+	return c.search.SearchMeme(ctx, &v1.SearchMemeRequest{
+		AccountIds: []string{accountID},
+		Query:      query,
+		PageSize:   pageSize,
+		Tags:       tags,
+	})
+}
+
+func (c *TestClient) GetMeme(ctx context.Context, accountID, memeID string) (*v1.MemeDto, error) {
+	resp, err := c.search.GetMeme(ctx, &v1.GetMemeRequest{AccountId: accountID, Id: memeID})
+	if err != nil {
+		return nil, err
+	}
+	return resp.GetResult(), nil
+}
