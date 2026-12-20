@@ -10,16 +10,9 @@ import (
 	"testing"
 
 	"github.com/fikohc/memelo/storage-service/ocr"
-	"github.com/fikohc/memelo/storage-service/ocr/decision"
 )
 
-var testQuestions = []decision.Question{
-	{Key: "q0000", Instructions: "is it a cat?", TrueDesc: "a cat", FalseDesc: "no cat"},
-	{Key: "q0001", Instructions: "is it a dog?", TrueDesc: "a dog", FalseDesc: "no dog"},
-	{Key: "q0002", Instructions: "is it pepe?", TrueDesc: "pepe", FalseDesc: "no pepe"},
-}
-
-func TestOpenRouterDecide(t *testing.T) {
+func TestOpenRouterDecisionTagger(t *testing.T) {
 	var got map[string]any
 	var auth, path string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -33,10 +26,10 @@ func TestOpenRouterDecide(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := NewOpenRouterDecisionClient(srv.Client(), srv.URL+"/api/v1/", "or-key", "", []string{"google-ai-studio"})
-	answers, err := c.Decide(context.Background(), decision.Image{Base64: "QUJD", MimeType: "image/jpeg"}, "Caption: cat", testQuestions)
+	tagger := NewOpenRouterDecisionTagger(testBase, srv.Client(), srv.URL+"/api/v1/", "or-key", "", []string{"google-ai-studio"})
+	scores, err := tagger.TagImage(context.Background(), inlineImage(), "image/jpeg", testCandidates, "Caption: cat")
 	if err != nil {
-		t.Fatalf("Decide() error = %v", err)
+		t.Fatalf("TagImage() error = %v", err)
 	}
 
 	if path != "/api/v1/decisions" || auth != "Bearer or-key" {
@@ -63,12 +56,12 @@ func TestOpenRouterDecide(t *testing.T) {
 	}
 
 	// The refusal and the missing answer are not answered.
-	if len(answers) != 1 || answers["q0000"].Probability != 0.93 {
-		t.Errorf("answers = %v", answers)
+	if p := probs(scores); len(p) != 1 || p["cat"] != 0.93 {
+		t.Errorf("scores = %v", scores)
 	}
 }
 
-func TestOpenRouterDecideOmitsEmptyHintAndProvider(t *testing.T) {
+func TestOpenRouterDecisionTaggerByUrl(t *testing.T) {
 	var got map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&got)
@@ -76,30 +69,35 @@ func TestOpenRouterDecideOmitsEmptyHintAndProvider(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := NewOpenRouterDecisionClient(srv.Client(), srv.URL, "k", "my/model", nil)
-	if _, err := c.Decide(context.Background(), decision.Image{Base64: "QUJD", MimeType: "image/jpeg"}, "", testQuestions); err != nil {
-		t.Fatalf("Decide() error = %v", err)
+	tagger := NewOpenRouterDecisionTagger(testBase, srv.Client(), srv.URL, "k", "my/model", nil)
+	if _, err := tagger.TagImage(context.Background(), urlImage(), "image/jpeg", testCandidates, ""); err != nil {
+		t.Fatalf("TagImage() error = %v", err)
 	}
-	if len(got["state"].([]any)) != 1 || got["provider"] != nil || got["model"] != "my/model" {
+	state := got["state"].([]any)
+	if url := state[0].(map[string]any)["image_url"].(map[string]any)["url"]; url != testPresignedUrl {
+		t.Errorf("image url = %v", url)
+	}
+	// No hint, no provider routing.
+	if len(state) != 1 || got["provider"] != nil || got["model"] != "my/model" {
 		t.Errorf("request = %v", got)
 	}
 }
 
-func TestOpenRouterDecideErrors(t *testing.T) {
+func TestOpenRouterDecisionTaggerErrors(t *testing.T) {
 	for status, noTags := range map[int]bool{400: true, 404: true, 401: false, 402: false, 403: false, 429: false, 502: false} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(status)
 			_, _ = io.WriteString(w, `{"error":{"code":1,"message":"nope"}}`)
 		}))
-		c := NewOpenRouterDecisionClient(srv.Client(), srv.URL, "k", "", nil)
-		_, err := c.Decide(context.Background(), decision.Image{Base64: "QUJD", MimeType: "image/jpeg"}, "", testQuestions)
+		tagger := NewOpenRouterDecisionTagger(testBase, srv.Client(), srv.URL, "k", "", nil)
+		_, err := tagger.TagImage(context.Background(), inlineImage(), "image/jpeg", testCandidates, "")
 		srv.Close()
 		if err == nil {
-			t.Errorf("%d: Decide() error = nil", status)
+			t.Errorf("%d: TagImage() error = nil", status)
 			continue
 		}
 		if errors.Is(err, ocr.ErrNoTags) != noTags {
-			t.Errorf("%d: Decide() error = %v, want ErrNoTags %v", status, err, noTags)
+			t.Errorf("%d: TagImage() error = %v, want ErrNoTags %v", status, err, noTags)
 		}
 	}
 }

@@ -10,3 +10,11 @@ func newClient(apiKey, endpoint string) *orsdk.OpenRouter {
 	}
 	return orsdk.New(opts...)
 }
+
+// JSON schema keywords of the tool parameters.
+const (
+	schemaType       = "type"
+	schemaObject     = "object"
+	schemaProperties = "properties"
+	schemaRequired   = "required"
+)

@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/fikohc/memelo/common/helper"
 	"github.com/fikohc/memelo/common/temp"
 	"github.com/fikohc/memelo/storage-service/conf"
 	"github.com/fikohc/memelo/storage-service/ocr"
@@ -97,26 +96,7 @@ func parseResult(args map[string]any) *ocr.MediaExtractResult {
 }
 
 func (g *GeminiExtractor) buildMediaPart(ctx context.Context, data temp.Data, mimeType string) (*genai.Part, error) {
-	if s3data, ok := data.(temp.S3BackedData); ok {
-		if url, err := s3data.GetPresignedUrl(ctx); err == nil {
-			g.slogger.InfoContext(ctx, "buildMediaPart: using signedUri", "uri", url)
-			return genai.NewPartFromURI(url, mimeType), nil
-		}
-	}
-
-	g.slogger.InfoContext(ctx, "buildMediaPart: uploading via Files API")
-	reader, err := data.Reader()
-	if err != nil {
-		return nil, fmt.Errorf("read data: %w", err)
-	}
-	defer helper.QuietClose(reader, g.slogger)
-
-	file, err := g.client.Files.Upload(ctx, reader, &genai.UploadFileConfig{MIMEType: mimeType})
-	if err != nil {
-		return nil, fmt.Errorf("upload file: %w", err)
-	}
-
-	return genai.NewPartFromURI(file.URI, mimeType), nil
+	return mediaPart(ctx, g.client, data, mimeType, g.slogger)
 }
 
 func (g *GeminiExtractor) ProcessImage(ctx context.Context, data temp.Data) (*ocr.MediaExtractResult, error) {
@@ -238,7 +218,7 @@ func (g *GeminiExtractor) CombineResults(ctx context.Context, results []ocr.Medi
 }
 
 func (g *GeminiExtractor) buildDuplicateTool() *genai.Tool {
-	desc := "Check whether the two provided images are duplicates"
+	desc := g.prompts.DuplicateToolDescription
 	return &genai.Tool{
 		FunctionDeclarations: []*genai.FunctionDeclaration{{
 			Name:        "check_duplicate",

@@ -225,9 +225,16 @@ func newTagger(cfg *conf.Config) (ocr.LlmTagger, error) {
 		slog.Info("tagging is off: no tagger api key", "provider", provider)
 		return ocr.DisabledTagger{}, nil
 	}
+	prompts := tc.PromptsOrEmpty()
+	if err := prompts.RequirePrompts(mode); err != nil {
+		return nil, err
+	}
 	httpClient := &http.Client{Timeout: tc.TimeoutOrDefault()}
 
-	var client decision.Client
+	templates := decision.Templates{Question: prompts.QuestionTemplate, TrueDesc: prompts.TrueDescription, FalseDesc: prompts.FalseDescription}
+	base := decision.NewBase(templates, tc.MaxQuestionsOrDefault())
+	slog.Info("tagging is on", "provider", provider, "mode", mode)
+
 	switch {
 	case mode == conf.TaggingModeChat:
 		model := cfg.TaggingChatModel()
@@ -235,20 +242,12 @@ func newTagger(cfg *conf.Config) (ocr.LlmTagger, error) {
 			return nil, fmt.Errorf("tagger.mode chat needs tagger.%s-config.model or extractor.%s-config.model-image", provider, provider)
 		}
 		if provider == conf.ProviderOpenRouter {
-			client = openrouterpkg.NewOpenRouterChatDecisionClient(httpClient, pc.ApiEndpoint, pc.ApiKey, model, tc.ChatPrompt())
-		} else {
-			c, err := gapi.NewGeminiChatDecisionClient(httpClient, pc.ApiEndpoint, pc.ApiKey, model, tc.ChatPrompt())
-			if err != nil {
-				return nil, err
-			}
-			client = c
+			return openrouterpkg.NewOpenRouterChatTagger(base, httpClient, pc.ApiEndpoint, pc.ApiKey, model, prompts.Chat, prompts.ChatToolDescription), nil
 		}
+		return gapi.NewGapiChatTagger(base, httpClient, pc.ApiEndpoint, pc.ApiKey, model, prompts.Chat, prompts.ChatToolDescription)
 	case provider == conf.ProviderOpenRouter:
-		client = openrouterpkg.NewOpenRouterDecisionClient(httpClient, pc.ApiEndpoint, pc.ApiKey, pc.Model, pc.Providers)
+		return openrouterpkg.NewOpenRouterDecisionTagger(base, httpClient, pc.ApiEndpoint, pc.ApiKey, pc.Model, pc.Providers), nil
 	default:
-		client = gapi.NewGeminiDecisionClient(httpClient, pc.ApiEndpoint, pc.ApiKey, pc.Model, pc.Resolution)
+		return gapi.NewGapiDecisionTagger(base, httpClient, pc.ApiEndpoint, pc.ApiKey, pc.Model, pc.Resolution), nil
 	}
-	question, trueDesc, falseDesc := tc.QuestionTemplates()
-	slog.Info("tagging is on", "provider", provider, "mode", mode)
-	return decision.NewTagger(client, decision.Templates{Question: question, TrueDesc: trueDesc, FalseDesc: falseDesc}, tc.MaxQuestionsOrDefault()), nil
 }

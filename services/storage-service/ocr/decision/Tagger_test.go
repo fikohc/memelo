@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"sync"
 	"testing"
@@ -13,23 +14,19 @@ import (
 	"github.com/fikohc/memelo/storage-service/ocr"
 )
 
-// fakeClient answers every question with its probability, except refused
+// fakeDecide answers every question with its probability, except refused
 // keys, and records the requests.
-type fakeClient struct {
+type fakeDecide struct {
 	mu       sync.Mutex
 	requests [][]Question
-	images   []Image
-	hints    []string
 	prob     func(q Question) (float64, bool)
 	err      error
 }
 
-func (f *fakeClient) Decide(_ context.Context, image Image, hint string, qs []Question) (map[string]Answer, error) {
+func (f *fakeDecide) decide(_ context.Context, qs []Question) (map[string]Answer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.requests = append(f.requests, qs)
-	f.images = append(f.images, image)
-	f.hints = append(f.hints, hint)
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -57,8 +54,7 @@ func candidates(n int) []ocr.TagCandidate {
 }
 
 func TestQuestions(t *testing.T) {
-	tagger := NewTagger(&fakeClient{}, testTemplates, 10)
-	qs := tagger.Questions([]ocr.TagCandidate{{Name: "cat", Description: "a cat"}, {Name: "dog"}})
+	qs := NewBase(testTemplates, 10).Questions([]ocr.TagCandidate{{Name: "cat", Description: "a cat"}, {Name: "dog"}})
 	want := []Question{
 		{Key: "q0000", Instructions: "Q cat: a cat", TrueDesc: "T cat", FalseDesc: "F cat"},
 		// A tag without a description is described by its name.
@@ -71,32 +67,24 @@ func TestQuestions(t *testing.T) {
 	}
 }
 
-func TestTagImage(t *testing.T) {
-	client := &fakeClient{prob: func(q Question) (float64, bool) {
+func TestScore(t *testing.T) {
+	f := &fakeDecide{prob: func(q Question) (float64, bool) {
 		var i int
 		_, _ = fmt.Sscanf(q.Key, "q%04d", &i)
 		return float64(i%10) / 10, i%7 != 0 // every 7th is refused
 	}}
-	tagger := NewTagger(client, testTemplates, 500)
-
-	image := []byte("jpeg bytes")
-	scores, err := tagger.TagImage(context.Background(), temp.DataBytes(image), "image/jpeg", candidates(1200), "hint")
+	scores, err := NewBase(testTemplates, 500).Score(context.Background(), candidates(1200), f.decide)
 	if err != nil {
-		t.Fatalf("TagImage() error = %v", err)
+		t.Fatalf("Score() error = %v", err)
 	}
 
 	sizes := []int{}
-	for _, r := range client.requests {
+	for _, r := range f.requests {
 		sizes = append(sizes, len(r))
 	}
 	sort.Ints(sizes)
 	if fmt.Sprint(sizes) != "[200 500 500]" {
 		t.Errorf("request sizes = %v, want [200 500 500]", sizes)
-	}
-	for i, img := range client.images {
-		if img.MimeType != "image/jpeg" || img.Base64 != base64.StdEncoding.EncodeToString(image) || client.hints[i] != "hint" {
-			t.Errorf("request %d image/hint = %+v %q", i, img, client.hints[i])
-		}
 	}
 
 	wantAnswered := 1200 - (1200+6)/7
@@ -112,19 +100,49 @@ func TestTagImage(t *testing.T) {
 	}
 }
 
-func TestTagImageNoCandidates(t *testing.T) {
-	client := &fakeClient{}
-	scores, err := NewTagger(client, testTemplates, 10).TagImage(context.Background(), temp.DataBytes(nil), "image/jpeg", nil, "")
-	if err != nil || scores != nil || len(client.requests) != 0 {
-		t.Errorf("TagImage() = %v, %v with %d requests, want no call", scores, err, len(client.requests))
+func TestScoreNoCandidates(t *testing.T) {
+	f := &fakeDecide{}
+	scores, err := NewBase(testTemplates, 10).Score(context.Background(), nil, f.decide)
+	if err != nil || scores != nil || len(f.requests) != 0 {
+		t.Errorf("Score() = %v, %v with %d requests, want no call", scores, err, len(f.requests))
 	}
 }
 
-func TestTagImageError(t *testing.T) {
-	client := &fakeClient{err: fmt.Errorf("blocked: %w", ocr.ErrNoTags)}
-	_, err := NewTagger(client, testTemplates, 10).TagImage(context.Background(), temp.DataBytes([]byte("x")), "image/jpeg", candidates(3), "")
-	if !errors.Is(err, ocr.ErrNoTags) {
-		t.Errorf("TagImage() error = %v, want ErrNoTags", err)
+func TestScoreError(t *testing.T) {
+	f := &fakeDecide{err: fmt.Errorf("blocked: %w", ocr.ErrNoTags)}
+	if _, err := NewBase(testTemplates, 10).Score(context.Background(), candidates(3), f.decide); !errors.Is(err, ocr.ErrNoTags) {
+		t.Errorf("Score() error = %v, want ErrNoTags", err)
+	}
+}
+
+// s3Data is S3-backed data with a presigned URL, or without one (urlErr).
+type s3Data struct {
+	temp.Data
+	url    string
+	urlErr error
+}
+
+func (s s3Data) IsGsSupported() bool                             { return false }
+func (s s3Data) GetS3Path(context.Context) (string, error)       { return "", nil }
+func (s s3Data) GetS3Url(context.Context) (string, error)        { return "", nil }
+func (s s3Data) GetPresignedUrl(context.Context) (string, error) { return s.url, s.urlErr }
+
+func TestMediaOf(t *testing.T) {
+	ctx, log := context.Background(), slog.Default()
+	raw := []byte("jpeg bytes")
+	b64 := base64.StdEncoding.EncodeToString(raw)
+
+	m, err := MediaOf(ctx, s3Data{Data: temp.DataBytes(raw), url: "https://s3/img?sig=1"}, "image/jpeg", log)
+	if err != nil || m.Url != "https://s3/img?sig=1" || m.Base64 != "" || m.DataURL() != "https://s3/img?sig=1" {
+		t.Errorf("S3 data: %+v, %v", m, err)
+	}
+	m, err = MediaOf(ctx, s3Data{Data: temp.DataBytes(raw), urlErr: errors.New("no url")}, "image/jpeg", log)
+	if err != nil || m.Url != "" || m.Base64 != b64 {
+		t.Errorf("S3 data without url: %+v, %v", m, err)
+	}
+	m, err = MediaOf(ctx, temp.DataBytes(raw), "image/png", log)
+	if err != nil || m.Base64 != b64 || m.DataURL() != "data:image/png;base64,"+b64 {
+		t.Errorf("bytes: %+v, %v", m, err)
 	}
 }
 

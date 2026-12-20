@@ -53,11 +53,12 @@ func liveImage(t *testing.T) temp.Data {
 	return temp.DataBytes(raw)
 }
 
-func runLive(t *testing.T, client decision.Client) {
+var liveBase = decision.NewBase(liveTemplates, 500)
+
+func runLive(t *testing.T, tagger ocr.LlmTagger) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	scores, err := decision.NewTagger(client, liveTemplates, 500).
-		TagImage(ctx, liveImage(t), "image/jpeg", liveCandidates, "")
+	scores, err := tagger.TagImage(ctx, liveImage(t), "image/jpeg", liveCandidates, "")
 	if err != nil {
 		t.Fatalf("TagImage() error = %v", err)
 	}
@@ -77,7 +78,7 @@ func TestLiveOpenRouter(t *testing.T) {
 	if key == "" {
 		t.Skip("OPENROUTER_API_KEY is not set")
 	}
-	runLive(t, openrouter.NewOpenRouterDecisionClient(&http.Client{Timeout: time.Minute}, "", key, "", nil))
+	runLive(t, openrouter.NewOpenRouterDecisionTagger(liveBase, &http.Client{Timeout: time.Minute}, "", key, "", nil))
 }
 
 func TestLiveGemini(t *testing.T) {
@@ -85,12 +86,18 @@ func TestLiveGemini(t *testing.T) {
 	if key == "" {
 		t.Skip("GEMINI_API_KEY is not set")
 	}
-	runLive(t, gapi.NewGeminiDecisionClient(&http.Client{Timeout: time.Minute}, "", key, "", "medium"))
+	runLive(t, gapi.NewGapiDecisionTagger(liveBase, &http.Client{Timeout: time.Minute}, "", key, "", "medium"))
 }
 
 // Chat mode: the same candidates through a chat model. The model is
 // LIVE_OPENROUTER_CHAT_MODEL / LIVE_GEMINI_CHAT_MODEL, or the config.yaml
 // extractor default.
+
+// The chat prompts of config.yaml.
+const (
+	liveChatPrompt = "You tag memes for a meme search engine. For every question below give the probability (0 to 1) that the tag fits the meme. Most tags fit no meme, so most answers should be low. Call assign_tags once with an answer for every question key."
+	liveChatTool   = "Report for every question key the probability (0 to 1) that the answer is yes."
+)
 
 func envOr(key, def string) string {
 	if v := os.Getenv(key); v != "" {
@@ -105,7 +112,7 @@ func TestLiveOpenRouterChat(t *testing.T) {
 		t.Skip("OPENROUTER_API_KEY is not set")
 	}
 	model := envOr("LIVE_OPENROUTER_CHAT_MODEL", "google/gemini-3-flash-preview")
-	runLive(t, openrouter.NewOpenRouterChatDecisionClient(&http.Client{Timeout: time.Minute}, "", key, model, ""))
+	runLive(t, openrouter.NewOpenRouterChatTagger(liveBase, &http.Client{Timeout: time.Minute}, "", key, model, liveChatPrompt, liveChatTool))
 }
 
 func TestLiveGeminiChat(t *testing.T) {
@@ -113,9 +120,9 @@ func TestLiveGeminiChat(t *testing.T) {
 	if key == "" {
 		t.Skip("GEMINI_API_KEY is not set")
 	}
-	client, err := gapi.NewGeminiChatDecisionClient(&http.Client{Timeout: time.Minute}, "", key, envOr("LIVE_GEMINI_CHAT_MODEL", "gemini-helium"), "")
+	tagger, err := gapi.NewGapiChatTagger(liveBase, &http.Client{Timeout: time.Minute}, "", key, envOr("LIVE_GEMINI_CHAT_MODEL", "gemini-helium"), liveChatPrompt, liveChatTool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	runLive(t, client)
+	runLive(t, tagger)
 }

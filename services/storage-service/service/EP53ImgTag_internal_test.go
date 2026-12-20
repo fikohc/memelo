@@ -84,3 +84,13 @@ func TestTagHint(t *testing.T) {
 		}
 	}
 }
+
+func TestTagThreshold(t *testing.T) {
+	own := 0.8
+	if got := tagThreshold(entity.Tag{Threshold: &own}, 0.6); got != 0.8 {
+		t.Errorf("own threshold = %v", got)
+	}
+	if got := tagThreshold(entity.Tag{}, 0.6); got != 0.6 {
+		t.Errorf("default threshold = %v", got)
+	}
+}
