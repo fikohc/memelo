@@ -6,15 +6,12 @@ import (
 )
 
 // A chat model (the extractor's kind of LLM) can stand in for a decision
-// model: it gets the questions in its prompt and answers them all with one
-// forced tool call, a probability per question key. Its probabilities are
+// model: it gets the questions after its configured prompt and answers them
+// all with one forced tool call, a probability per question key. Its probabilities are
 // the model's own estimates, not calibrated like a decision model's.
 
 // ChatToolName is the tool the chat model must call.
 const ChatToolName = "assign_tags"
-
-// ChatToolDescription describes the tool to the chat model.
-const ChatToolDescription = "Report for every question key the probability (0 to 1) that the answer is yes."
 
 // Tool argument names.
 const (
@@ -22,12 +19,6 @@ const (
 	ChatKeyProp         = "key"
 	ChatProbabilityProp = "probability"
 )
-
-// DefaultChatPrompt is the chat prompt when none is configured.
-const DefaultChatPrompt = "You tag memes. Look at the image and answer every question below with the " +
-	"probability (from 0 to 1) that the answer is yes. Answer each question independently, " +
-	"and give a high probability only when the image clearly fits. Call " + ChatToolName +
-	" once with an answer for every question key."
 
 // ChatPrompt is the prompt text of a chat request: the instructions, what is
 // known about the image, then one line per question.

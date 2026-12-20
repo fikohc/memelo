@@ -1,17 +1,17 @@
-// Package decision tags media with a decision model (Gemini Decision): one
-// yes/no question per tag, answered with a calibrated probability. The
-// providers' clients only differ in transport and field names; the questions,
-// chunking and answer mapping live here.
+// Package decision holds what the taggers share: one yes/no question per
+// tag, answered with a probability, asked a decision model (Gemini Decision)
+// or a chat model. The taggers (gapi.GapiDecisionTagger, gapi.GapiChatTagger,
+// openrouter.OpenRouterDecisionTagger, openrouter.OpenRouterChatTagger) only
+// differ in how they send the image and the questions; building the
+// questions, chunking them and mapping the answers back live here.
 package decision
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"strings"
 
-	"github.com/fikohc/memelo/common/temp"
 	"github.com/fikohc/memelo/storage-service/ocr"
 	"golang.org/x/sync/errgroup"
 )
@@ -29,18 +29,10 @@ type Answer struct {
 	Probability float64
 }
 
-// Image is the media of a request, base64-encoded.
-type Image struct {
-	Base64   string
-	MimeType string
-}
-
-// Client sends one decision request. It returns the answers by question
-// key; a question the model refused or skipped has no answer. An error
-// wrapping ocr.ErrNoTags means retrying can't help.
-type Client interface {
-	Decide(ctx context.Context, image Image, hint string, questions []Question) (map[string]Answer, error)
-}
+// Decide sends one request: the answers by question key. A question the
+// model refused or skipped has no answer. An error wrapping ocr.ErrNoTags
+// means retrying can't help.
+type Decide func(ctx context.Context, questions []Question) (map[string]Answer, error)
 
 // Templates build a tag's question; {name} is replaced by the tag name,
 // {description} by its description (the name when it has none).
@@ -53,43 +45,40 @@ type Templates struct {
 // maxParallelRequests caps the requests of one image sent at once.
 const maxParallelRequests = 4
 
-// Tagger is an ocr.LlmTagger over a decision Client.
-type Tagger struct {
-	client       Client
+// Base is the part of a tagger that does not depend on the provider: it
+// asks the questions of the candidates through a Decide, at most
+// maxQuestions a request.
+type Base struct {
 	templates    Templates
 	maxQuestions int
 	log          *slog.Logger
 }
 
-func NewTagger(client Client, templates Templates, maxQuestions int) *Tagger {
-	return &Tagger{
-		client:       client,
+func NewBase(templates Templates, maxQuestions int) Base {
+	return Base{
 		templates:    templates,
 		maxQuestions: max(maxQuestions, 1),
-		log:          slog.With("service", "DecisionTagger"),
+		log:          slog.With("service", "Tagger"),
 	}
 }
 
-func (t *Tagger) Enabled() bool { return true }
+// Enabled is true: a tagger is built only with an API key.
+func (b Base) Enabled() bool { return true }
 
-func (t *Tagger) TagImage(ctx context.Context, data temp.Data, mimeType string, candidates []ocr.TagCandidate, hint string) ([]ocr.TagScore, error) {
+// Score asks the candidates' questions, chunked and in parallel, and maps
+// the answers back to the candidates; unanswered ones are left out.
+func (b Base) Score(ctx context.Context, candidates []ocr.TagCandidate, decide Decide) ([]ocr.TagScore, error) {
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	raw, err := data.ReadAll()
-	if err != nil {
-		return nil, fmt.Errorf("tagging: read image: %w", err)
-	}
-	image := Image{Base64: base64.StdEncoding.EncodeToString(raw), MimeType: mimeType}
-
-	questions := t.Questions(candidates)
-	chunks := chunk(questions, t.maxQuestions)
+	questions := b.Questions(candidates)
+	chunks := chunk(questions, b.maxQuestions)
 	answers := make([]map[string]Answer, len(chunks))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(maxParallelRequests)
 	for i, qs := range chunks {
 		g.Go(func() error {
-			a, err := t.client.Decide(gctx, image, hint, qs)
+			a, err := decide(gctx, qs)
 			if err != nil {
 				return fmt.Errorf("tagging: decide %d tags: %w", len(qs), err)
 			}
@@ -103,19 +92,19 @@ func (t *Tagger) TagImage(ctx context.Context, data temp.Data, mimeType string, 
 
 	var scores []ocr.TagScore
 	for i, q := range questions {
-		a, ok := answers[i/t.maxQuestions][q.Key]
+		a, ok := answers[i/b.maxQuestions][q.Key]
 		if !ok {
 			continue
 		}
 		scores = append(scores, ocr.TagScore{Name: candidates[i].Name, Probability: a.Probability})
 	}
-	t.log.InfoContext(ctx, "tagging done", "candidates", len(candidates), "answered", len(scores), "requests", len(chunks))
+	b.log.InfoContext(ctx, "tagging done", "candidates", len(candidates), "answered", len(scores), "requests", len(chunks))
 	return scores, nil
 }
 
 // Questions are the questions of the candidates, keyed by their index, so
 // tag names never become keys.
-func (t *Tagger) Questions(candidates []ocr.TagCandidate) []Question {
+func (b Base) Questions(candidates []ocr.TagCandidate) []Question {
 	qs := make([]Question, len(candidates))
 	for i, c := range candidates {
 		desc := c.Description
@@ -125,9 +114,9 @@ func (t *Tagger) Questions(candidates []ocr.TagCandidate) []Question {
 		r := strings.NewReplacer("{name}", c.Name, "{description}", desc)
 		qs[i] = Question{
 			Key:          QuestionKey(i),
-			Instructions: r.Replace(t.templates.Question),
-			TrueDesc:     r.Replace(t.templates.TrueDesc),
-			FalseDesc:    r.Replace(t.templates.FalseDesc),
+			Instructions: r.Replace(b.templates.Question),
+			TrueDesc:     r.Replace(b.templates.TrueDesc),
+			FalseDesc:    r.Replace(b.templates.FalseDesc),
 		}
 	}
 	return qs

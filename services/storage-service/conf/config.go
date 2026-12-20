@@ -140,6 +140,7 @@ type ExtractorPrompts struct {
 	OutputToolOnScreenTextDesc  string `mapstructure:"output-tool-on-screen-text-desc"`
 	OutputToolCaptionDesc       string `mapstructure:"output-tool-caption-desc"`
 	OutputToolHasMusicDesc      string `mapstructure:"output-tool-has-music-desc"`
+	DuplicateToolDescription    string `mapstructure:"duplicate-tool-description"`
 }
 
 // ProviderName is Provider, or gemini.
@@ -275,14 +276,17 @@ type TaggerProviderConfig struct {
 }
 
 // TaggerPrompts: the question asked per tag ({name} is the tag name,
-// {description} its description) and the instruction of chat mode. Empty
-// fields are built-in defaults.
+// {description} its description) and, in chat mode, the instruction before
+// the questions and the description of the answer tool. There are no
+// built-in defaults: tagging does not start without them.
 type TaggerPrompts struct {
 	QuestionTemplate string `mapstructure:"question-template"`
 	TrueDescription  string `mapstructure:"true-description"`
 	FalseDescription string `mapstructure:"false-description"`
 	// Chat is the instruction of chat mode, followed by the questions.
 	Chat string `mapstructure:"chat-prompt"`
+	// ChatToolDescription describes the assign_tags tool of chat mode.
+	ChatToolDescription string `mapstructure:"chat-tool-description"`
 }
 
 const (
@@ -294,9 +298,6 @@ const (
 	// MaxTaggingQuestions is the decision API's limit per request.
 	MaxTaggingQuestions      = 1000
 	defaultTaggingTimeoutSec = 30
-	defaultTaggingQuestion   = "Does the tag \"{name}\" apply to this meme? The tag means: {description}"
-	defaultTaggingTrueDesc   = "The meme clearly shows or is about \"{name}\"."
-	defaultTaggingFalseDesc  = "\"{name}\" is not in the meme or only loosely related to it."
 )
 
 // TaggingMode is the tagging mode: tagger.mode, or decision.
@@ -382,30 +383,31 @@ func (c *TaggerConfig) TimeoutOrDefault() time.Duration {
 	return time.Duration(c.TimeoutSeconds) * time.Second
 }
 
-// QuestionTemplates are the question, true and false description templates.
-func (c *TaggerConfig) QuestionTemplates() (question, trueDesc, falseDesc string) {
-	question, trueDesc, falseDesc = defaultTaggingQuestion, defaultTaggingTrueDesc, defaultTaggingFalseDesc
+// PromptsOrEmpty is Prompts, never nil.
+func (c *TaggerConfig) PromptsOrEmpty() *TaggerPrompts {
 	if c == nil || c.Prompts == nil {
-		return
+		return &TaggerPrompts{}
 	}
-	if p := c.Prompts; p.QuestionTemplate != "" {
-		question = p.QuestionTemplate
-	}
-	if p := c.Prompts; p.TrueDescription != "" {
-		trueDesc = p.TrueDescription
-	}
-	if p := c.Prompts; p.FalseDescription != "" {
-		falseDesc = p.FalseDescription
-	}
-	return
+	return c.Prompts
 }
 
-// ChatPrompt is prompts.chat-prompt; empty is the built-in prompt.
-func (c *TaggerConfig) ChatPrompt() string {
-	if c == nil || c.Prompts == nil {
-		return ""
+// RequirePrompts fails when a prompt that the mode needs is not configured.
+func (p *TaggerPrompts) RequirePrompts(mode string) error {
+	required := map[string]string{
+		"question-template": p.QuestionTemplate,
+		"true-description":  p.TrueDescription,
+		"false-description": p.FalseDescription,
 	}
-	return c.Prompts.Chat
+	if mode == TaggingModeChat {
+		required["chat-prompt"] = p.Chat
+		required["chat-tool-description"] = p.ChatToolDescription
+	}
+	for _, key := range []string{"question-template", "true-description", "false-description", "chat-prompt", "chat-tool-description"} {
+		if v, ok := required[key]; ok && v == "" {
+			return fmt.Errorf("tagger.prompts.%s is required", key)
+		}
+	}
+	return nil
 }
 
 func (c *TaggerConfig) validate() error {

@@ -2,28 +2,32 @@ package gapi
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"net/http"
 
+	"github.com/fikohc/memelo/common/temp"
 	"github.com/fikohc/memelo/storage-service/ocr"
 	"github.com/fikohc/memelo/storage-service/ocr/decision"
 	"google.golang.org/genai"
 )
 
-// GeminiChatDecisionClient answers decision questions with a Gemini chat
-// model (see decision.ChatPrompt).
-type GeminiChatDecisionClient struct {
-	client *genai.Client
-	model  string
-	prompt string
-	log    *slog.Logger
+// GapiChatTagger tags images with a Gemini chat model: the questions in the
+// prompt (decision.ChatPrompt), the answers from one forced tool call. The
+// image goes by presigned URL, or through the Files API, as the extractor's.
+type GapiChatTagger struct {
+	decision.Base
+
+	client   *genai.Client
+	model    string
+	prompt   string
+	toolDesc string
+	log      *slog.Logger
 }
 
-// NewGeminiChatDecisionClient: endpoint may be empty for the Gemini API's;
-// prompt may be empty for decision.DefaultChatPrompt.
-func NewGeminiChatDecisionClient(httpClient *http.Client, endpoint, apiKey, model, prompt string) (*GeminiChatDecisionClient, error) {
+// NewGapiChatTagger: endpoint may be empty for the Gemini API's; prompt
+// comes before the questions, toolDesc describes the answer tool.
+func NewGapiChatTagger(base decision.Base, httpClient *http.Client, endpoint, apiKey, model, prompt, toolDesc string) (*GapiChatTagger, error) {
 	cfg := &genai.ClientConfig{APIKey: apiKey, Backend: genai.BackendGeminiAPI, HTTPClient: httpClient}
 	if endpoint != "" {
 		cfg.HTTPOptions = genai.HTTPOptions{BaseURL: endpoint}
@@ -32,23 +36,22 @@ func NewGeminiChatDecisionClient(httpClient *http.Client, endpoint, apiKey, mode
 	if err != nil {
 		return nil, fmt.Errorf("gemini client: %w", err)
 	}
-	if prompt == "" {
-		prompt = decision.DefaultChatPrompt
-	}
-	return &GeminiChatDecisionClient{
-		client: client,
-		model:  model,
-		prompt: prompt,
-		log:    slog.With("service", "GeminiChatDecisionClient"),
+	return &GapiChatTagger{
+		Base:     base,
+		client:   client,
+		model:    model,
+		prompt:   prompt,
+		toolDesc: toolDesc,
+		log:      slog.With("service", "GapiChatTagger"),
 	}, nil
 }
 
-func chatDecisionTool() *genai.Tool {
+func chatDecisionTool(desc string) *genai.Tool {
 	zero, one := 0.0, 1.0
 	return &genai.Tool{
 		FunctionDeclarations: []*genai.FunctionDeclaration{{
 			Name:        decision.ChatToolName,
-			Description: decision.ChatToolDescription,
+			Description: desc,
 			Parameters: &genai.Schema{
 				Type: genai.TypeObject,
 				Properties: map[string]*genai.Schema{
@@ -70,18 +73,27 @@ func chatDecisionTool() *genai.Tool {
 	}
 }
 
-func (c *GeminiChatDecisionClient) Decide(ctx context.Context, image decision.Image, hint string, questions []decision.Question) (map[string]decision.Answer, error) {
-	raw, err := base64.StdEncoding.DecodeString(image.Base64)
-	if err != nil {
-		return nil, fmt.Errorf("gemini chat: decode image: %w", err)
+func (c *GapiChatTagger) TagImage(ctx context.Context, data temp.Data, mimeType string, candidates []ocr.TagCandidate, hint string) ([]ocr.TagScore, error) {
+	if len(candidates) == 0 {
+		return nil, nil
 	}
+	image, err := mediaPart(ctx, c.client, data, mimeType, c.log)
+	if err != nil {
+		return nil, fmt.Errorf("gemini chat: %w", err)
+	}
+	return c.Score(ctx, candidates, func(ctx context.Context, qs []decision.Question) (map[string]decision.Answer, error) {
+		return c.decide(ctx, image, hint, qs)
+	})
+}
+
+func (c *GapiChatTagger) decide(ctx context.Context, image *genai.Part, hint string, questions []decision.Question) (map[string]decision.Answer, error) {
 	contents := []*genai.Content{genai.NewContentFromParts([]*genai.Part{
 		{Text: decision.ChatPrompt(c.prompt, hint, questions)},
-		genai.NewPartFromBytes(raw, image.MimeType),
+		image,
 	}, genai.RoleUser)}
 
 	resp, err := c.client.Models.GenerateContent(ctx, c.model, contents, &genai.GenerateContentConfig{
-		Tools: []*genai.Tool{chatDecisionTool()},
+		Tools: []*genai.Tool{chatDecisionTool(c.toolDesc)},
 		ToolConfig: &genai.ToolConfig{
 			FunctionCallingConfig: &genai.FunctionCallingConfig{
 				Mode:                 genai.FunctionCallingConfigModeAny,

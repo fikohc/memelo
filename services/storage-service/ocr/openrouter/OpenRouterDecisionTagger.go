@@ -7,18 +7,24 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/fikohc/memelo/common/temp"
+	"github.com/fikohc/memelo/storage-service/ocr"
 	"github.com/fikohc/memelo/storage-service/ocr/decision"
 )
 
 // The OpenRouter Go SDK in use has no Decisions resource, so the decision
-// client calls the REST API (https://openrouter.ai/docs/guides/features/decisions).
+// tagger calls the REST API (https://openrouter.ai/docs/guides/features/decisions).
 const (
 	DefaultDecisionBaseUrl = "https://openrouter.ai/api/v1"
 	DefaultDecisionModel   = "google/gemini-decision-2"
 )
 
-// OpenRouterDecisionClient sends decision requests to OpenRouter.
-type OpenRouterDecisionClient struct {
+// OpenRouterDecisionTagger tags images with a decision model on OpenRouter.
+// The image goes by presigned URL (Gemini Decision models fetch https
+// URLs), or as a data URL when it has none.
+type OpenRouterDecisionTagger struct {
+	decision.Base
+
 	http      *http.Client
 	url       string
 	apiKey    string
@@ -27,20 +33,21 @@ type OpenRouterDecisionClient struct {
 	log       *slog.Logger
 }
 
-func NewOpenRouterDecisionClient(httpClient *http.Client, baseUrl, apiKey, model string, providers []string) *OpenRouterDecisionClient {
+func NewOpenRouterDecisionTagger(base decision.Base, httpClient *http.Client, baseUrl, apiKey, model string, providers []string) *OpenRouterDecisionTagger {
 	if baseUrl == "" {
 		baseUrl = DefaultDecisionBaseUrl
 	}
 	if model == "" {
 		model = DefaultDecisionModel
 	}
-	return &OpenRouterDecisionClient{
+	return &OpenRouterDecisionTagger{
+		Base:      base,
 		http:      httpClient,
 		url:       strings.TrimSuffix(baseUrl, "/") + "/decisions",
 		apiKey:    apiKey,
 		model:     model,
 		providers: providers,
-		log:       slog.With("service", "OpenRouterDecisionClient"),
+		log:       slog.With("service", "OpenRouterDecisionTagger"),
 	}
 }
 
@@ -89,12 +96,25 @@ type orDecisionResponse struct {
 	} `json:"usage"`
 }
 
-func (c *OpenRouterDecisionClient) Decide(ctx context.Context, image decision.Image, hint string, questions []decision.Question) (map[string]decision.Answer, error) {
+func (c *OpenRouterDecisionTagger) TagImage(ctx context.Context, data temp.Data, mimeType string, candidates []ocr.TagCandidate, hint string) ([]ocr.TagScore, error) {
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	media, err := decision.MediaOf(ctx, data, mimeType, c.log)
+	if err != nil {
+		return nil, err
+	}
+	return c.Score(ctx, candidates, func(ctx context.Context, qs []decision.Question) (map[string]decision.Answer, error) {
+		return c.decide(ctx, media, hint, qs)
+	})
+}
+
+func (c *OpenRouterDecisionTagger) decide(ctx context.Context, media decision.Media, hint string, questions []decision.Question) (map[string]decision.Answer, error) {
 	req := orDecisionRequest{
 		Model: c.model,
 		State: []any{orImagePart{
 			Type:     "image_url",
-			ImageUrl: orImageUrl{Url: "data:" + image.MimeType + ";base64," + image.Base64},
+			ImageUrl: orImageUrl{Url: media.DataURL()},
 		}},
 		Questions: make(map[string]orQuestion, len(questions)),
 	}

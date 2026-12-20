@@ -178,6 +178,7 @@ extractor:
     output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
     combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
     duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
+    duplicate-tool-description: "Check whether the two provided images are duplicates"
 
 embedder:
   provider: {{ .Values.embedder.provider }}
@@ -214,7 +215,11 @@ tagger:
       {{- toYaml . | nindent 6 }}
     {{- end }}
   prompts:
-    chat-prompt: {{ .Values.tagger.chatPrompt | default "" | quote }}
+    question-template: {{ .Values.tagger.prompts.questionTemplate | quote }}
+    true-description: {{ .Values.tagger.prompts.trueDescription | quote }}
+    false-description: {{ .Values.tagger.prompts.falseDescription | quote }}
+    chat-prompt: {{ .Values.tagger.prompts.chat | quote }}
+    chat-tool-description: {{ .Values.tagger.prompts.chatToolDescription | quote }}
   threshold: {{ .Values.tagger.threshold }}
   max-tags: {{ .Values.tagger.maxTags }}
   max-questions: {{ .Values.tagger.maxQuestions }}

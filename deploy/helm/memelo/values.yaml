@@ -164,8 +164,15 @@ tagger:
     model: ""
     # Decision routing, e.g. [google-ai-studio].
     providers: []
-  # Chat mode: the instruction before the questions; empty is a built-in prompt.
-  chatPrompt: ""
+  # The question per tag ({name} / {description} are the tag's) and, in chat
+  # mode, the instruction before the questions and the answer tool.
+  prompts:
+    questionTemplate: 'Does the tag "{name}" apply to this meme? The tag means: {description}'
+    trueDescription: 'The meme clearly shows or is about "{name}".'
+    falseDescription: '"{name}" is not in the meme or only loosely related to it.'
+    chat: >-
+      You tag memes for a meme search engine. Look at the image, its text and its joke, and for every question below give the probability (0 to 1) that the tag fits. Judge what the meme is about and what it shows, not single words: a word in the text alone does not make a topic. Use the tag description as its meaning. Give 0.8 or more only when the tag clearly fits, 0.4-0.7 when it partly fits, and 0.1 or less when it does not. Most tags fit no meme, so most answers should be low. Answer every question independently and call assign_tags once with an answer for every question key.
+    chatToolDescription: "Report for every question key the probability (0 to 1) that the answer is yes."
   # Probability from which a tag is applied; a tag can override it.
   threshold: 0.6
   maxTags: 10

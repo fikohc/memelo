@@ -1,6 +1,7 @@
 package conf
 
 import (
+	"strings"
 	"testing"
 
 	commonkafka "github.com/fikohc/memelo/common/kafka"
@@ -72,9 +73,22 @@ func TestTaggingDefaults(t *testing.T) {
 		c.MaxQuestionsOrDefault() != DefaultTaggingMaxQuestions {
 		t.Errorf("nil config defaults = %v %v %v", c.ThresholdOrDefault(), c.MaxTagsOrDefault(), c.MaxQuestionsOrDefault())
 	}
-	q, td, fd := c.QuestionTemplates()
-	if q == "" || td == "" || fd == "" {
-		t.Errorf("default templates are empty")
+}
+
+func TestRequirePrompts(t *testing.T) {
+	p := &TaggerPrompts{QuestionTemplate: "q", TrueDescription: "t", FalseDescription: "f"}
+	if err := p.RequirePrompts(TaggingModeDecision); err != nil {
+		t.Errorf("decision: %v", err)
+	}
+	if err := p.RequirePrompts(TaggingModeChat); err == nil || !strings.Contains(err.Error(), "chat-prompt") {
+		t.Errorf("chat without chat-prompt: %v", err)
+	}
+	p.Chat, p.ChatToolDescription = "c", "d"
+	if err := p.RequirePrompts(TaggingModeChat); err != nil {
+		t.Errorf("chat: %v", err)
+	}
+	if err := (&TaggerPrompts{}).RequirePrompts(TaggingModeDecision); err == nil || !strings.Contains(err.Error(), "question-template") {
+		t.Errorf("empty: %v", err)
 	}
 }
 

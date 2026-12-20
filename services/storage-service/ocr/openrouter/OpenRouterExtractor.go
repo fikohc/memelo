@@ -45,7 +45,7 @@ func NewOpenRouterExtractor(cfg *conf.Config) (ocr.LlmMediaExtractor, error) {
 // buildTool is the extraction tool of a media kind: audio has no on-screen
 // text, video and audio say whether music plays.
 func (e *OpenRouterExtractor) buildTool(kind ocr.ToolKind) components.ChatFunctionTool {
-	const fieldType = "type"
+	const fieldType = schemaType
 	const stringTyp = "string"
 	const fieldDescription = "description"
 	desc := e.prompts.OutputToolDescription
@@ -65,9 +65,9 @@ func (e *OpenRouterExtractor) buildTool(kind ocr.ToolKind) components.ChatFuncti
 			Name:        orToolName,
 			Description: &desc,
 			Parameters: map[string]any{
-				fieldType:    "object",
-				"properties": props,
-				"required":   []string{orCaptionProp},
+				fieldType:        schemaObject,
+				schemaProperties: props,
+				schemaRequired:   []string{orCaptionProp},
 			},
 		},
 	})
@@ -305,18 +305,18 @@ func (e *OpenRouterExtractor) CheckDuplicate(ctx context.Context, a temp.Data, b
 		msg := components.CreateChatMessagesUser(components.ChatUserMessage{Content: content})
 
 		const toolName = "check_duplicate"
-		desc := "Check whether the two provided images are duplicates"
+		desc := e.prompts.DuplicateToolDescription
 		tool := components.CreateChatFunctionToolChatFunctionToolFunction(components.ChatFunctionToolFunction{
 			Type: components.ChatFunctionToolTypeFunction,
 			Function: components.ChatFunctionToolFunctionFunction{
 				Name:        toolName,
 				Description: &desc,
 				Parameters: map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"is_duplicate": map[string]any{"type": "boolean"},
+					schemaType: schemaObject,
+					schemaProperties: map[string]any{
+						"is_duplicate": map[string]any{schemaType: "boolean"},
 					},
-					"required": []string{"is_duplicate"},
+					schemaRequired: []string{"is_duplicate"},
 				},
 			},
 		})

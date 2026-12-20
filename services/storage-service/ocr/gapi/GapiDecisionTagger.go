@@ -8,11 +8,12 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/fikohc/memelo/common/temp"
 	"github.com/fikohc/memelo/storage-service/ocr"
 	"github.com/fikohc/memelo/storage-service/ocr/decision"
 )
 
-// google.golang.org/genai has no Decisions API, so the decision client calls
+// google.golang.org/genai has no Decisions API, so the decision tagger calls
 // the Gemini API's REST endpoint (https://aistudio.google.com/docs/decisions-api).
 const (
 	DefaultDecisionEndpoint = "https://generativelanguage.googleapis.com"
@@ -20,8 +21,11 @@ const (
 	DefaultDecisionModel = "gemini-decision-2"
 )
 
-// GeminiDecisionClient sends decision requests to the Gemini API.
-type GeminiDecisionClient struct {
+// GapiDecisionTagger tags images with a decision model on the Gemini API.
+// The image goes by presigned URL (uri), or inline when it has none.
+type GapiDecisionTagger struct {
+	decision.Base
+
 	http       *http.Client
 	url        string
 	apiKey     string
@@ -30,20 +34,21 @@ type GeminiDecisionClient struct {
 	log        *slog.Logger
 }
 
-func NewGeminiDecisionClient(httpClient *http.Client, endpoint, apiKey, model, resolution string) *GeminiDecisionClient {
+func NewGapiDecisionTagger(base decision.Base, httpClient *http.Client, endpoint, apiKey, model, resolution string) *GapiDecisionTagger {
 	if endpoint == "" {
 		endpoint = DefaultDecisionEndpoint
 	}
 	if model == "" {
 		model = DefaultDecisionModel
 	}
-	return &GeminiDecisionClient{
+	return &GapiDecisionTagger{
+		Base:       base,
 		http:       httpClient,
 		url:        strings.TrimSuffix(endpoint, "/") + "/v1beta/decisions",
 		apiKey:     apiKey,
 		model:      strings.TrimPrefix(model, "models/"),
 		resolution: resolution,
-		log:        slog.With("service", "GeminiDecisionClient"),
+		log:        slog.With("service", "GapiDecisionTagger"),
 	}
 }
 
@@ -51,6 +56,7 @@ type gdInput struct {
 	Type       string `json:"type"`
 	Text       string `json:"text,omitempty"`
 	Data       string `json:"data,omitempty"`
+	Uri        string `json:"uri,omitempty"`
 	MimeType   string `json:"mime_type,omitempty"`
 	Resolution string `json:"resolution,omitempty"`
 }
@@ -92,11 +98,24 @@ type gdDecisionResponse struct {
 	} `json:"usage"`
 }
 
-func (c *GeminiDecisionClient) Decide(ctx context.Context, image decision.Image, hint string, questions []decision.Question) (map[string]decision.Answer, error) {
+func (c *GapiDecisionTagger) TagImage(ctx context.Context, data temp.Data, mimeType string, candidates []ocr.TagCandidate, hint string) ([]ocr.TagScore, error) {
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	media, err := decision.MediaOf(ctx, data, mimeType, c.log)
+	if err != nil {
+		return nil, err
+	}
+	return c.Score(ctx, candidates, func(ctx context.Context, qs []decision.Question) (map[string]decision.Answer, error) {
+		return c.decide(ctx, media, hint, qs)
+	})
+}
+
+func (c *GapiDecisionTagger) decide(ctx context.Context, media decision.Media, hint string, questions []decision.Question) (map[string]decision.Answer, error) {
 	req := gdDecisionRequest{
 		Model: c.model,
 		Input: []gdInput{{
-			Type: "image", Data: image.Base64, MimeType: image.MimeType, Resolution: c.resolution,
+			Type: "image", Data: media.Base64, Uri: media.Url, MimeType: media.MimeType, Resolution: c.resolution,
 		}},
 		Questions: make(map[string]gdQuestion, len(questions)),
 	}

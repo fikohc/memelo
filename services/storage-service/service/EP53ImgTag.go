@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strings"
 
@@ -55,9 +56,55 @@ func (s *ImgTagPipelineStep) Do(ctx context.Context, _ MetadataInputContext, pCt
 		return err
 	}
 
-	pCtx.Tags = selectTags(scores, vocabulary, s.cfg.ThresholdOrDefault(), s.cfg.MaxTagsOrDefault())
-	s.log.InfoContext(ctx, "tagged image", "tags", pCtx.Tags, "scored", len(scores))
+	threshold, maxTags := s.cfg.ThresholdOrDefault(), s.cfg.MaxTagsOrDefault()
+	pCtx.Tags = selectTags(scores, vocabulary, threshold, maxTags)
+	s.logScores(ctx, scores, vocabulary, pCtx.Tags, threshold)
+	s.log.InfoContext(ctx, "tagged image", "tags", pCtx.Tags, "answered", len(scores),
+		"vocabulary", len(vocabulary), "threshold", threshold, "maxTags", maxTags)
 	return nil
+}
+
+// logScores logs the probability of every answered tag, the most probable
+// first, with the threshold it was held to and whether it was selected, then
+// the tags the model did not answer.
+func (s *ImgTagPipelineStep) logScores(ctx context.Context, scores []ocr.TagScore, vocabulary []entity.Tag, selected []string, threshold float64) {
+	byName := make(map[string]entity.Tag, len(vocabulary))
+	for _, t := range vocabulary {
+		byName[entity.NormalizeTagName(t.Name)] = t
+	}
+	isSelected := make(map[string]bool, len(selected))
+	for _, t := range selected {
+		isSelected[t] = true
+	}
+	sorted := slices.Clone(scores)
+	slices.SortStableFunc(sorted, func(a, b ocr.TagScore) int { return cmp.Compare(b.Probability, a.Probability) })
+
+	answered := make(map[string]bool, len(scores))
+	for _, sc := range sorted {
+		name := entity.NormalizeTagName(sc.Name)
+		answered[name] = true
+		s.log.InfoContext(ctx, "tag probability", "tag", name,
+			"probability", math.Round(sc.Probability*1000)/1000,
+			"threshold", tagThreshold(byName[name], threshold),
+			"selected", isSelected[name])
+	}
+	var missing []string
+	for _, t := range vocabulary {
+		if name := entity.NormalizeTagName(t.Name); !answered[name] {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		s.log.InfoContext(ctx, "tags not answered", "tags", missing)
+	}
+}
+
+// tagThreshold is the tag's own threshold, or def.
+func tagThreshold(tag entity.Tag, def float64) float64 {
+	if tag.Threshold != nil {
+		return *tag.Threshold
+	}
+	return def
 }
 
 // tagHint is what the extraction found about the image, as context for the
@@ -92,11 +139,7 @@ func selectTags(scores []ocr.TagScore, vocabulary []entity.Tag, threshold float6
 		if !ok {
 			continue
 		}
-		minProb := threshold
-		if tag.Threshold != nil {
-			minProb = *tag.Threshold
-		}
-		if sc.Probability < minProb {
+		if sc.Probability < tagThreshold(tag, threshold) {
 			continue
 		}
 		if p, seen := best[name]; !seen || sc.Probability > p {

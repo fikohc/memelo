@@ -9,65 +9,83 @@ import (
 
 	orsdk "github.com/OpenRouterTeam/go-sdk"
 	"github.com/OpenRouterTeam/go-sdk/models/components"
+	"github.com/fikohc/memelo/common/temp"
+	"github.com/fikohc/memelo/storage-service/ocr"
 	"github.com/fikohc/memelo/storage-service/ocr/decision"
 )
 
-// OpenRouterChatDecisionClient answers decision questions with a chat model
-// on OpenRouter (see decision.ChatPrompt).
-type OpenRouterChatDecisionClient struct {
-	client *orsdk.OpenRouter
-	model  string
-	prompt string
-	log    *slog.Logger
+// OpenRouterChatTagger tags images with a chat model on OpenRouter: the
+// questions in the prompt (decision.ChatPrompt), the answers from one forced
+// tool call. The image goes by presigned URL, or as a data URL.
+type OpenRouterChatTagger struct {
+	decision.Base
+
+	client   *orsdk.OpenRouter
+	model    string
+	prompt   string
+	toolDesc string
+	log      *slog.Logger
 }
 
-// NewOpenRouterChatDecisionClient: baseUrl may be empty for OpenRouter's;
-// prompt may be empty for decision.DefaultChatPrompt.
-func NewOpenRouterChatDecisionClient(httpClient *http.Client, baseUrl, apiKey, model, prompt string) *OpenRouterChatDecisionClient {
+// NewOpenRouterChatTagger: baseUrl may be empty for OpenRouter's; prompt
+// comes before the questions, toolDesc describes the answer tool.
+func NewOpenRouterChatTagger(base decision.Base, httpClient *http.Client, baseUrl, apiKey, model, prompt, toolDesc string) *OpenRouterChatTagger {
 	opts := []orsdk.SDKOption{orsdk.WithSecurity(apiKey), orsdk.WithClient(httpClient)}
 	if baseUrl != "" {
 		opts = append(opts, orsdk.WithServerURL(baseUrl))
 	}
-	if prompt == "" {
-		prompt = decision.DefaultChatPrompt
-	}
-	return &OpenRouterChatDecisionClient{
-		client: orsdk.New(opts...),
-		model:  model,
-		prompt: prompt,
-		log:    slog.With("service", "OpenRouterChatDecisionClient"),
+	return &OpenRouterChatTagger{
+		Base:     base,
+		client:   orsdk.New(opts...),
+		model:    model,
+		prompt:   prompt,
+		toolDesc: toolDesc,
+		log:      slog.With("service", "OpenRouterChatTagger"),
 	}
 }
 
-func (c *OpenRouterChatDecisionClient) tool() components.ChatFunctionTool {
-	desc := decision.ChatToolDescription
+func (c *OpenRouterChatTagger) tool() components.ChatFunctionTool {
+	desc := c.toolDesc
 	return components.CreateChatFunctionToolChatFunctionToolFunction(components.ChatFunctionToolFunction{
 		Type: components.ChatFunctionToolTypeFunction,
 		Function: components.ChatFunctionToolFunctionFunction{
 			Name:        decision.ChatToolName,
 			Description: &desc,
 			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
+				schemaType: schemaObject,
+				schemaProperties: map[string]any{
 					decision.ChatAnswersProp: map[string]any{
-						"type": "array",
+						schemaType: "array",
 						"items": map[string]any{
-							"type": "object",
-							"properties": map[string]any{
-								decision.ChatKeyProp:         map[string]any{"type": "string"},
-								decision.ChatProbabilityProp: map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+							schemaType: schemaObject,
+							schemaProperties: map[string]any{
+								decision.ChatKeyProp:         map[string]any{schemaType: "string"},
+								decision.ChatProbabilityProp: map[string]any{schemaType: "number", "minimum": 0, "maximum": 1},
 							},
-							"required": []string{decision.ChatKeyProp, decision.ChatProbabilityProp},
+							schemaRequired: []string{decision.ChatKeyProp, decision.ChatProbabilityProp},
 						},
 					},
 				},
-				"required": []string{decision.ChatAnswersProp},
+				schemaRequired: []string{decision.ChatAnswersProp},
 			},
 		},
 	})
 }
 
-func (c *OpenRouterChatDecisionClient) Decide(ctx context.Context, image decision.Image, hint string, questions []decision.Question) (map[string]decision.Answer, error) {
+func (c *OpenRouterChatTagger) TagImage(ctx context.Context, data temp.Data, mimeType string, candidates []ocr.TagCandidate, hint string) ([]ocr.TagScore, error) {
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	media, err := decision.MediaOf(ctx, data, mimeType, c.log)
+	if err != nil {
+		return nil, err
+	}
+	return c.Score(ctx, candidates, func(ctx context.Context, qs []decision.Question) (map[string]decision.Answer, error) {
+		return c.decide(ctx, media, hint, qs)
+	})
+}
+
+func (c *OpenRouterChatTagger) decide(ctx context.Context, media decision.Media, hint string, questions []decision.Question) (map[string]decision.Answer, error) {
 	content := components.CreateChatUserMessageContentArrayOfChatContentItems([]components.ChatContentItems{
 		components.CreateChatContentItemsText(components.ChatContentText{
 			Type: components.ChatContentTextTypeText,
@@ -75,7 +93,7 @@ func (c *OpenRouterChatDecisionClient) Decide(ctx context.Context, image decisio
 		}),
 		components.CreateChatContentItemsImageURL(components.ChatContentImage{
 			Type:     components.ChatContentImageTypeImageURL,
-			ImageURL: components.ChatContentImageImageURL{URL: "data:" + image.MimeType + ";base64," + image.Base64},
+			ImageURL: components.ChatContentImageImageURL{URL: media.DataURL()},
 		}),
 	})
 	toolChoice := components.CreateChatToolChoiceChatNamedToolChoice(components.ChatNamedToolChoice{

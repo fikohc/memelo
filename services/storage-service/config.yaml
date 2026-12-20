@@ -101,6 +101,7 @@ extractor:
     output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
     combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
     duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
+    duplicate-tool-description: "Check whether the two provided images are duplicates"
 
 # The model of the search vectors.
 embedder:
@@ -130,11 +131,14 @@ tagger:
     apiendpoint:        # empty: https://openrouter.ai/api/v1
     model: ""           # empty: decision: google/gemini-decision-2; chat: extractor's model-image
     providers: []       # decision routing, e.g. [google-ai-studio]
+  # All required when tagging is on; {name} / {description} are the tag's.
   prompts:
     question-template: 'Does the tag "{name}" apply to this meme? The tag means: {description}'
     true-description: 'The meme clearly shows or is about "{name}".'
     false-description: '"{name}" is not in the meme or only loosely related to it.'
-    chat-prompt: ""     # chat mode: the instruction before the questions; empty is built-in
+    # chat mode: the instruction before the questions, and the answer tool
+    chat-prompt: "You tag memes for a meme search engine. Look at the image, its text and its joke, and for every question below give the probability (0 to 1) that the tag fits. Judge what the meme is about and what it shows, not single words: a word in the text alone does not make a topic. Use the tag description as its meaning. Give 0.8 or more only when the tag clearly fits, 0.4-0.7 when it partly fits, and 0.1 or less when it does not. Most tags fit no meme, so most answers should be low. Answer every question independently and call assign_tags once with an answer for every question key."
+    chat-tool-description: "Report for every question key the probability (0 to 1) that the answer is yes."
   threshold: 0.6        # probability from which a tag is applied (per tag: tag.threshold)
   max-tags: 10
   max-questions: 0      # tags per request (at most 1000); 0: 500 decision, 100 chat
