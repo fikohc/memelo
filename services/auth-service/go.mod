@@ -4,12 +4,12 @@ go 1.25.0
 
 require (
 	connectrpc.com/connect v1.19.1
+	github.com/fikohc/memelo/common v0.0.0-00010101000000-000000000000
+	github.com/fikohc/memelo/gen v0.0.0-00010101000000-000000000000
 	github.com/golang-migrate/migrate/v4 v4.19.0
 	github.com/lib/pq v1.10.9
 	github.com/spf13/viper v1.21.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.42.0
-	github.com/fikohc/memelo/common v0.0.0-00010101000000-000000000000
-	github.com/fikohc/memelo/gen v0.0.0-00010101000000-000000000000
 	go.uber.org/fx v1.23.0
 	golang.org/x/crypto v0.54.0
 	golang.org/x/net v0.56.0
@@ -49,7 +49,7 @@ require (
 	github.com/jinzhu/inflection v1.0.0 // indirect
 	github.com/jinzhu/now v1.1.5 // indirect
 	github.com/joho/godotenv v1.5.1 // indirect
-	github.com/klauspost/compress v1.18.6 // indirect
+	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e // indirect
 	github.com/magiconair/properties v1.8.10 // indirect
 	github.com/moby/docker-image-spec v1.3.1 // indirect
