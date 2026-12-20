@@ -31,20 +31,31 @@ func TestImageJob_ShowsEachStateAndCleansUp(t *testing.T) {
 		t.Fatalf("job = %s meme %v duplicate %v error %q; want done with meme %s", j.Status, j.MemeId, j.Duplicate, j.Error, memeId)
 	}
 
-	calls := testBot.Calls(chat)
-	wantTexts := []string{"⏳ Queued…", "⏳ Downloading…", "⏳ Processing meme…", "⏳ Finishing…"}
-	if len(calls) != len(wantTexts)+1 {
-		t.Fatalf("bot calls = %q, want %d states and the result", testBot.Texts(chat), len(wantTexts))
-	}
-	if calls[0].Edit || calls[0].ReplyTo != 10 {
+	calls := waitChat(t, chat, "the result", func(last botCall) bool { return strings.Contains(last.Text, memeId.String()) })
+	j, _ = testJobs.Get(context.Background(), id)
+	if calls[0].Edit || calls[0].ReplyTo != 10 || calls[0].Text != "⏳ Queued…" {
 		t.Errorf("the progress message must be a reply to the user's message: %+v", calls[0])
 	}
-	for i, want := range wantTexts {
-		if calls[i].Text != want {
-			t.Errorf("call %d text = %q, want %q", i, calls[i].Text, want)
+	if j.ProgressMessageId == 0 {
+		t.Fatal("the progress message id must be stored on the job")
+	}
+	// States shown for less than an edit takes are skipped; the others are
+	// shown in order, as edits of the progress message.
+	wantTexts := []string{"⏳ Downloading…", "⏳ Processing meme…", "⏳ Finishing…"}
+	next := 0
+	for i, c := range calls[1:] {
+		if !c.Edit || c.MessageId != j.ProgressMessageId {
+			t.Errorf("call %d must edit the progress message %d: %+v", i+1, j.ProgressMessageId, c)
 		}
-		if i > 0 && (!calls[i].Edit || calls[i].MessageId != j.ProgressMessageId) {
-			t.Errorf("call %d must edit the progress message %d: %+v", i, j.ProgressMessageId, calls[i])
+		if i == len(calls)-2 {
+			break
+		}
+		for next < len(wantTexts) && wantTexts[next] != c.Text {
+			next++
+		}
+		if next == len(wantTexts) {
+			t.Errorf("texts = %q, want states in the order %q", testBot.Texts(chat), wantTexts)
+			break
 		}
 	}
 	result := calls[len(calls)-1]
@@ -96,9 +107,8 @@ func TestYoutubeJob_DownloadsThenStores(t *testing.T) {
 	if sent[0].RequestId == sent[1].RequestId {
 		t.Error("each request needs its own id")
 	}
-	if !slices.Contains(testBot.Texts(chat), "⏳ Downloading from YouTube…") {
-		t.Errorf("texts = %q, want the YouTube download shown", testBot.Texts(chat))
-	}
+	// The YouTube download's own text may be skipped here (the fake answers
+	// at once); TestJobProgress_TextPerStatus checks it.
 	if !objectExists(t, ytPath) {
 		t.Error("youtube-service's object must not be deleted by the job")
 	}
@@ -117,10 +127,9 @@ func TestDuplicate_RepliesWithDuplicateStatus_NoCache(t *testing.T) {
 	if j.Status != entity.JobStatusDone || !j.Duplicate || *j.MemeId != existing {
 		t.Fatalf("job = %s duplicate %v meme %v, want done duplicate of %s", j.Status, j.Duplicate, j.MemeId, existing)
 	}
-	texts := testBot.Texts(chat)
-	if last := texts[len(texts)-1]; !strings.Contains(last, "STATUS_DUPLICATE") || !strings.Contains(last, existing.String()) {
-		t.Errorf("result = %q, want STATUS_DUPLICATE of %s", last, existing)
-	}
+	waitLastText(t, chat, "STATUS_DUPLICATE of "+existing.String(), func(last string) bool {
+		return strings.Contains(last, "STATUS_DUPLICATE") && strings.Contains(last, existing.String())
+	})
 	if cached, _ := testMediaCache.GetMany(context.Background(), []uuid.UUID{existing}); len(cached) != 0 {
 		t.Error("the file id of a duplicate must not be cached for the existing meme")
 	}
@@ -137,10 +146,7 @@ func TestStorageFailed_JobFailsShowsErrorDeletesUpload(t *testing.T) {
 	if j.Status != entity.JobStatusFailed || j.Error != "saving the meme failed: bad media" {
 		t.Fatalf("job = %s %q, want failed with the storage error", j.Status, j.Error)
 	}
-	texts := testBot.Texts(chat)
-	if last := texts[len(texts)-1]; last != "❌ saving the meme failed: bad media" {
-		t.Errorf("last text = %q, want the error", last)
-	}
+	waitLastText(t, chat, "the error", func(last string) bool { return last == "❌ saving the meme failed: bad media" })
 	if sent := testServices.Sent(chat); len(sent) == 0 || !sent[0].InputExisted {
 		t.Fatal("the storage request must have carried the job's upload")
 	}
@@ -194,7 +200,7 @@ func TestDuplicateResponse_Ignored(t *testing.T) {
 	testServices.Set(chat, scenario{storage: storedAs(entity.ResponseStateDone, memeId)})
 
 	waitFinished(t, submit(t, photoMessage(chat, 16, "img-redeliver")))
-	calls := len(testBot.Calls(chat))
+	calls := len(waitChat(t, chat, "the result", func(last botCall) bool { return strings.Contains(last.Text, memeId.String()) }))
 
 	// Kafka redelivers the result, and a result for some other caller arrives.
 	req := testServices.Sent(chat)[0]
@@ -246,6 +252,7 @@ func TestTransientError_RetriedAndShown(t *testing.T) {
 		t.Fatalf("job = %s %q, want done after a retry", j.Status, j.Error)
 	}
 	want := "⏳ Downloading… (retry 1/2)"
+	waitChat(t, chat, "the result", func(last botCall) bool { return strings.Contains(last.Text, memeId.String()) })
 	if !slices.Contains(testBot.Texts(chat), want) {
 		t.Errorf("texts = %q, want %q", testBot.Texts(chat), want)
 	}
@@ -276,11 +283,9 @@ func TestEditsFail_JobDoneResultReplied(t *testing.T) {
 	if j.Status != entity.JobStatusDone {
 		t.Fatalf("job = %s %q: a failed edit must not fail the job", j.Status, j.Error)
 	}
-	calls := testBot.Calls(chat)
-	last := calls[len(calls)-1]
-	if last.Edit || last.ReplyTo != 20 || !strings.Contains(last.Text, memeText(memeId)) {
-		t.Errorf("last call = %+v, want the result as a new reply", last)
-	}
+	waitChat(t, chat, "the result as a new reply", func(last botCall) bool {
+		return !last.Edit && last.ReplyTo == 20 && strings.Contains(last.Text, memeText(memeId))
+	})
 }
 
 func TestOverdueJob_Failed(t *testing.T) {
@@ -298,10 +303,7 @@ func TestOverdueJob_Failed(t *testing.T) {
 	if j.Status != entity.JobStatusFailed || j.Error != "timed out in storing" || j.RequestId != nil {
 		t.Fatalf("job = %s %q request %v, want failed: timed out, request dropped", j.Status, j.Error, j.RequestId)
 	}
-	texts := testBot.Texts(chat)
-	if last := texts[len(texts)-1]; last != "❌ timed out in storing" {
-		t.Errorf("last text = %q", last)
-	}
+	waitLastText(t, chat, "the timeout", func(last string) bool { return last == "❌ timed out in storing" })
 }
 
 func TestRejectedMessages_NoJob(t *testing.T) {

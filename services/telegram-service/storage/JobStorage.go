@@ -70,6 +70,10 @@ type JobStorage interface {
 	FinishCleanup(ctx context.Context, id uuid.UUID, owner string) (bool, error)
 	// Purge deletes cleaned jobs finished before before.
 	Purge(ctx context.Context, before time.Time) (int64, error)
+	// SetProgressMessage records the job's progress message once it was
+	// sent. It is not a state write (no lease, no version): it only fills an
+	// empty progress_message_id, and state writes keep it.
+	SetProgressMessage(ctx context.Context, id uuid.UUID, messageId int) error
 }
 
 type JobStorageImpl struct {
@@ -119,7 +123,7 @@ WHERE id = @id AND locked_by = @owner`
 
 const writeJobSql = `
 UPDATE telegram_job
-SET status = @status, progress_message_id = @progressMessageId, progress_text = @progressText,
+SET status = @status, progress_message_id = GREATEST(progress_message_id, @progressMessageId), progress_text = @progressText,
     input_s3_path = @inputS3Path, meme_id = @memeId, duplicate = @duplicate,
     error = @error, attempts = @attempts, run_after = @runAfter,
     request_id = CASE WHEN @newRequest THEN CAST(@requestId AS uuid) WHEN @clearRequest THEN NULL ELSE request_id END,
@@ -154,6 +158,8 @@ RETURNING *`
 
 // Only cleaned jobs: the cascade would drop the ledger rows of objects that
 // are not deleted yet and leak them.
+const setProgressMessageSql = `UPDATE telegram_job SET progress_message_id = @messageId WHERE id = @id AND progress_message_id = 0`
+
 const purgeSql = `DELETE FROM telegram_job WHERE status IN @terminal AND cleaned AND updated_at < @before`
 
 const claimUncleanedSql = `
@@ -318,6 +324,11 @@ func (s *JobStorageImpl) ClaimUncleaned(ctx context.Context, owner string, lease
 
 func (s *JobStorageImpl) FinishCleanup(ctx context.Context, id uuid.UUID, owner string) (bool, error) {
 	return s.exec(ctx, "finish cleanup", finishCleanupSql, map[string]any{argId: id, argOwner: owner})
+}
+
+func (s *JobStorageImpl) SetProgressMessage(ctx context.Context, id uuid.UUID, messageId int) error {
+	_, err := s.exec(ctx, "set progress message", setProgressMessageSql, map[string]any{argId: id, "messageId": messageId})
+	return err
 }
 
 func (s *JobStorageImpl) Purge(ctx context.Context, before time.Time) (int64, error) {

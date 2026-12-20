@@ -31,6 +31,7 @@ type TelegramBotServiceImpl struct {
 	inline     InlineHandlerService
 	message    MessageHandlerService
 	bot        *tgbotapi.BotAPI
+	sender     BotSender
 	webhookCfg *conf.WebhookConfig
 	log        *slog.Logger
 	cancel     context.CancelFunc
@@ -71,9 +72,11 @@ func (s *TelegramBotServiceImpl) submitMessage(ctx context.Context, m *tgbotapi.
 		s.log.InfoContext(ctx, "Message rejected", "reason", rej.Reason)
 		reply := tgbotapi.NewMessage(m.Chat.ID, rej.Reason)
 		reply.ReplyToMessageID = m.MessageID
-		if _, sendErr := s.bot.Send(reply); sendErr != nil {
-			s.log.ErrorContext(ctx, "Failed to send rejection", "error", sendErr)
-		}
+		s.sender.SendMessage(m.Chat.ID, reply, func(_ tgbotapi.Message, sendErr error) {
+			if sendErr != nil {
+				s.log.ErrorContext(ctx, "Failed to send rejection", "error", sendErr)
+			}
+		})
 		return nil
 	}
 	if err != nil {
@@ -135,9 +138,11 @@ func (s *TelegramBotServiceImpl) handleCommand(ctx context.Context, requestMessa
 		}
 		msg := tgbotapi.NewMessage(requestMessage.Chat.ID, sb.String())
 		msg.ReplyToMessageID = requestMessage.MessageID
-		if _, err := s.bot.Send(msg); err != nil {
-			s.log.ErrorContext(ctx, "Failed to send start message", "error", err)
-		}
+		s.sender.SendMessage(requestMessage.Chat.ID, msg, func(_ tgbotapi.Message, err error) {
+			if err != nil {
+				s.log.ErrorContext(ctx, "Failed to send start message", "error", err)
+			}
+		})
 	default:
 		s.log.InfoContext(ctx, "Unknown command", "command", requestMessage.Command())
 	}
@@ -191,12 +196,14 @@ func NewTelegramBot(config *conf.Config) *tgbotapi.BotAPI {
 
 func NewTelegramBotService(
 	bot *tgbotapi.BotAPI,
+	sender BotSender,
 	inline InlineHandlerService,
 	message MessageHandlerService,
 	cfg *conf.Config,
 ) TelegramBotService {
 	return &TelegramBotServiceImpl{
 		bot:        bot,
+		sender:     sender,
 		inline:     inline,
 		message:    message,
 		webhookCfg: cfg.Webhook,
