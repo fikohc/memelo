@@ -16,9 +16,9 @@ import (
 const VidRecognizeMusicKey = "VidRecognizeMusicPipelineStep"
 
 // VidRecognizeMusicPipelineStep recognizes the songs of the video slices
-// that have audio (the slices the LLM heard music in, see EP52). A match
-// replaces the slice's audio track; the video's audio track becomes the
-// songs found, and stays the LLM's when none is.
+// that have audio (the slices the LLM heard music in, see EP52). The audio
+// track comes only from here, never from the LLM: a match sets the slice's
+// audio track, and the video's is the songs found, empty when none is.
 type VidRecognizeMusicPipelineStep struct {
 	BasePipelineStep
 

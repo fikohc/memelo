@@ -13,13 +13,13 @@ import (
 
 // TestCreateVideoJob_Music_RecognizedOnEvenlyPickedSlices: the LLM hears
 // music in every slice; the audio of two of them (max-slices default),
-// the first and the last, goes to the recognizer, and its song replaces
-// the LLM's audio track.
+// the first and the last, goes to the recognizer, and its song is the
+// audio track.
 func TestCreateVideoJob_Music_RecognizedOnEvenlyPickedSlices(t *testing.T) {
 	resetState(t)
 	ctx := context.Background()
 	acct := accountID("ac001")
-	testMockEx.SetResult(&ocr.MediaExtractResult{Caption: "mock caption", AudioTrack: "llm guess", HasMusic: true})
+	testMockEx.SetResult(&ocr.MediaExtractResult{Caption: "mock caption", HasMusic: true})
 	testMusic.SetSong(&ocr.MusicRecognition{Artist: "Mock Artist", Title: "Mock Song"})
 
 	// 40s at a 15s interval with 2s overlap: at least three slices.
@@ -54,7 +54,7 @@ func TestCreateVideoJob_Music_RecognizedOnEvenlyPickedSlices(t *testing.T) {
 		}
 	}
 	for _, r := range j.Data.ResultPerVideoSlices {
-		want := "llm guess"
+		want := ""
 		if r.SliceNumber == 0 || r.SliceNumber == j.Data.Slices[last].Number {
 			want = "Mock Artist - Mock Song"
 		}
@@ -65,20 +65,20 @@ func TestCreateVideoJob_Music_RecognizedOnEvenlyPickedSlices(t *testing.T) {
 }
 
 // TestCreateVideoJob_NoMusic_NotRecognized: without music no audio is
-// extracted and the LLM's audio track stays.
+// extracted and there is no audio track.
 func TestCreateVideoJob_NoMusic_NotRecognized(t *testing.T) {
 	resetState(t)
 	ctx := context.Background()
 	acct := accountID("ac002")
-	testMockEx.SetResult(&ocr.MediaExtractResult{Caption: "mock caption", AudioTrack: "llm guess"})
+	testMockEx.SetResult(&ocr.MediaExtractResult{Caption: "mock caption"})
 	testMusic.SetSong(&ocr.MusicRecognition{Artist: "Mock Artist", Title: "Mock Song"})
 
 	resp, err := testClient().CreateVideoFromBytes(ctx, acct, mp4WithAudio(t, 5))
 	if err != nil {
 		t.Fatalf("create video: %v", err)
 	}
-	if got := resp.GetResult().GetAudioTrack(); got != "llm guess" {
-		t.Fatalf("audio track = %q, want the LLM's", got)
+	if got := resp.GetResult().GetAudioTrack(); got != "" {
+		t.Fatalf("audio track = %q, want none", got)
 	}
 	if n := testFfmpeg.Sent(entity.FfmpegActionExtractAudio); n != 0 {
 		t.Errorf("extract_audio sent %d times, want 0", n)
@@ -95,15 +95,15 @@ func TestCreateVideoJob_MusicWithoutAudioStream_Skipped(t *testing.T) {
 	resetState(t)
 	ctx := context.Background()
 	acct := accountID("ac003")
-	testMockEx.SetResult(&ocr.MediaExtractResult{Caption: "mock caption", AudioTrack: "llm guess", HasMusic: true})
+	testMockEx.SetResult(&ocr.MediaExtractResult{Caption: "mock caption", HasMusic: true})
 	testMusic.SetSong(&ocr.MusicRecognition{Artist: "Mock Artist", Title: "Mock Song"})
 
 	resp, err := testClient().CreateVideoFromBytes(ctx, acct, minimalMP4(t, 3))
 	if err != nil {
 		t.Fatalf("create video: %v", err)
 	}
-	if got := resp.GetResult().GetAudioTrack(); got != "llm guess" {
-		t.Fatalf("audio track = %q, want the LLM's", got)
+	if got := resp.GetResult().GetAudioTrack(); got != "" {
+		t.Fatalf("audio track = %q, want none", got)
 	}
 	if n := testFfmpeg.Sent(entity.FfmpegActionExtractAudio); n == 0 {
 		t.Error("extract_audio not sent")
@@ -119,15 +119,15 @@ func TestCreateVideoJob_RecognizerDisabled_NoAudioExtracted(t *testing.T) {
 	resetState(t)
 	ctx := context.Background()
 	acct := accountID("ac004")
-	testMockEx.SetResult(&ocr.MediaExtractResult{Caption: "mock caption", AudioTrack: "llm guess", HasMusic: true})
+	testMockEx.SetResult(&ocr.MediaExtractResult{Caption: "mock caption", HasMusic: true})
 	testMusic.SetEnabled(false)
 
 	resp, err := testClient().CreateVideoFromBytes(ctx, acct, mp4WithAudio(t, 5))
 	if err != nil {
 		t.Fatalf("create video: %v", err)
 	}
-	if got := resp.GetResult().GetAudioTrack(); got != "llm guess" {
-		t.Fatalf("audio track = %q, want the LLM's", got)
+	if got := resp.GetResult().GetAudioTrack(); got != "" {
+		t.Fatalf("audio track = %q, want none", got)
 	}
 	if n := testFfmpeg.Sent(entity.FfmpegActionExtractAudio); n != 0 {
 		t.Errorf("extract_audio sent %d times, want 0", n)

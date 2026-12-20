@@ -9,7 +9,6 @@ import (
 type MediaExtractResult struct {
 	OnScreenText    string
 	AudioTranscript string
-	AudioTrack      string
 	Caption         string
 	// HasMusic: the media has music (video and audio only). A video with
 	// music is sent to the MusicRecognizer.

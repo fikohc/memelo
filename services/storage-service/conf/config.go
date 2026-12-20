@@ -75,7 +75,6 @@ type GeminiExtractorConfig struct {
 	OutputToolDescription       string `mapstructure:"output-tool-description"`
 	OutputToolTranscriptionDesc string `mapstructure:"output-tool-transcription-desc"`
 	OutputToolOnScreenTextDesc  string `mapstructure:"output-tool-on-screen-text-desc"`
-	OutputToolAudioTrackDesc    string `mapstructure:"output-tool-audio-track-desc"`
 	OutputToolCaptionDesc       string `mapstructure:"output-tool-caption-desc"`
 	OutputToolHasMusicDesc      string `mapstructure:"output-tool-has-music-desc"`
 }
@@ -119,7 +118,6 @@ type OpenRouterExtractorConfig struct {
 	OutputToolDescription       string `mapstructure:"output-tool-description"`
 	OutputToolTranscriptionDesc string `mapstructure:"output-tool-transcription-desc"`
 	OutputToolOnScreenTextDesc  string `mapstructure:"output-tool-on-screen-text-desc"`
-	OutputToolAudioTrackDesc    string `mapstructure:"output-tool-audio-track-desc"`
 	OutputToolCaptionDesc       string `mapstructure:"output-tool-caption-desc"`
 	OutputToolHasMusicDesc      string `mapstructure:"output-tool-has-music-desc"`
 }
