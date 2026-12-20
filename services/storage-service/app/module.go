@@ -14,6 +14,7 @@ import (
 	"github.com/fikohc/memelo/storage-service/kafka"
 	"github.com/fikohc/memelo/storage-service/middleware"
 	"github.com/fikohc/memelo/storage-service/ocr"
+	"github.com/fikohc/memelo/storage-service/ocr/audd"
 	"github.com/fikohc/memelo/storage-service/ocr/gapi"
 	openrouterpkg "github.com/fikohc/memelo/storage-service/ocr/openrouter"
 	"github.com/fikohc/memelo/storage-service/service"
@@ -66,6 +67,8 @@ func Module() fx.Option {
 			),
 		),
 
+		fx.Provide(audd.NewAuddRecognizer),
+
 		fx.Provide(storage2.NewMetadataStorageService),
 		fx.Provide(
 			fx.Annotate(
@@ -107,6 +110,10 @@ func Module() fx.Option {
 		jobState(service.NewEmbeddingJobState),
 		jobState(service.NewDeduplicatingJobState),
 		jobState(service.NewExtractingJobState),
+		jobState(service.NewAudioExtractingJobState),
+		jobState(service.NewImageAudioExtractingJobState),
+		jobState(service.NewRecognizingMusicJobState),
+		jobState(service.NewImageRecognizingMusicJobState),
 		jobState(service.NewSavingJobState),
 		jobState(service.NewBatchNewJobState),
 		jobState(service.NewListingJobState),

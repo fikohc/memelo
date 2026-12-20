@@ -109,6 +109,8 @@ func toFfmpegRequestEvent(req *entity.JobRequest, retention int32) (*v1.FfmpegJo
 		ev.Action = &v1.FfmpegJobRequestEvent_ConvertToMp4{ConvertToMp4: &v1.ConvertToMp4Action{}}
 	case entity.FfmpegActionExtractThumbnail:
 		ev.Action = &v1.FfmpegJobRequestEvent_ExtractThumbnail{ExtractThumbnail: &v1.ExtractThumbnailAction{}}
+	case entity.FfmpegActionExtractAudio:
+		ev.Action = &v1.FfmpegJobRequestEvent_ExtractAudio{ExtractAudio: &v1.ExtractAudioAction{}}
 	case entity.FfmpegActionSliceVideo:
 		ev.Action = &v1.FfmpegJobRequestEvent_SliceVideo{SliceVideo: &v1.SliceVideoAction{
 			IntervalSeconds: int32(req.Payload.IntervalSeconds),

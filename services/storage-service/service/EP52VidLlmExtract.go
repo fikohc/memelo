@@ -93,11 +93,13 @@ func (s *VidLlmExtractPipelineStep) Do(ctx context.Context, inputContext Metadat
 
 	s.slogger.InfoContext(ctx, "extraction done")
 
+	// Music is decided per slice; the combine call doesn't decide it.
+	hasMusic := slices.ContainsFunc(results, func(r OneSliceResult) bool { return r.Result.HasMusic })
 	pCtx.Result = &entity.Result{
 		OnScreenText:    combined.OnScreenText,
 		AudioTranscript: combined.AudioTranscript,
-		AudioTrack:      combined.AudioTrack,
 		Caption:         combined.Caption,
+		HasMusic:        hasMusic,
 	}
 
 	pCtx.ResultPerVideoSlices = helper.TransformSlice(
@@ -112,7 +114,7 @@ func (s *VidLlmExtractPipelineStep) Do(ctx context.Context, inputContext Metadat
 					OnScreenText:    result.Result.OnScreenText,
 					AudioTranscript: result.Result.AudioTranscript,
 					Caption:         result.Result.Caption,
-					AudioTrack:      result.Result.AudioTrack,
+					HasMusic:        result.Result.HasMusic,
 				},
 			}
 		})
@@ -138,14 +140,10 @@ func (s *VidLlmExtractPipelineStep) processSlice(
 	s.slogger.DebugContext(ctx, "processed slice",
 		"index", slice.SliceNumber,
 		"onScreenText", r.OnScreenText,
-		"audioTransription", r.AudioTranscript)
+		"audioTransription", r.AudioTranscript,
+		"hasMusic", r.HasMusic)
 
-	appendResult(ocr.MediaExtractResult{
-		OnScreenText:    r.OnScreenText,
-		Caption:         r.Caption,
-		AudioTranscript: r.AudioTranscript,
-		AudioTrack:      r.AudioTrack,
-	})
+	appendResult(*r)
 }
 
 func NewVidLlmExtractPipelineStep(extractor ocr.LlmMediaExtractor) ExtractPipelineStep {

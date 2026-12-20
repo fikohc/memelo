@@ -129,6 +129,9 @@ services:
 
       GEMINI_EXTRACTOR_APIKEY: ${GEMINI_API_KEY:-}
       GEMINI_EMBEDDING_APIKEY: ${GEMINI_API_KEY:-}
+      # Music recognition is off without a token. AudD downloads the audio by
+      # its presigned temp-bucket URL, which must be reachable from the internet.
+      AUDD_API_TOKEN: ${AUDD_API_TOKEN:-}
 
 
       POSTGRES_DSN: postgres://${POSTGRES_USER:-memelo}:${POSTGRES_PASSWORD:-memelo}@postgres:5432/storage?sslmode=disable
