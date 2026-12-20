@@ -17,6 +17,8 @@ var mediaFlow = []entity.JobStatus{
 	entity.JobStatusEmbedding,
 	entity.JobStatusDeduplicating,
 	entity.JobStatusExtracting,
+	entity.JobStatusAudioExtracting,
+	entity.JobStatusRecognizingMusic,
 	entity.JobStatusSaving,
 }
 

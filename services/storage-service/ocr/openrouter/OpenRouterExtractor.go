@@ -19,8 +19,8 @@ import (
 
 const orOnScreenTextProp = "on_screen_text"
 const orAudioTranscriptProp = "audio_transcript"
-const orAudioTrackProp = "audio_track"
 const orCaptionProp = "caption"
+const orHasMusicProp = "has_music"
 const orToolName = "extract_metadata"
 
 type OpenRouterExtractor struct {
@@ -44,25 +44,32 @@ func NewOpenRouterExtractor(cfg *conf.Config) (ocr.LlmMediaExtractor, error) {
 	}, nil
 }
 
-func (e *OpenRouterExtractor) buildTool() components.ChatFunctionTool {
+// buildTool is the extraction tool of a media kind: audio has no on-screen
+// text, video and audio say whether music plays.
+func (e *OpenRouterExtractor) buildTool(kind ocr.ToolKind) components.ChatFunctionTool {
 	const fieldType = "type"
 	const stringTyp = "string"
 	const fieldDescription = "description"
 	desc := e.cfg.OutputToolDescription
+	props := map[string]any{
+		orAudioTranscriptProp: map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolTranscriptionDesc},
+		orCaptionProp:         map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolCaptionDesc},
+	}
+	if kind.HasOnScreenText() {
+		props[orOnScreenTextProp] = map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolOnScreenTextDesc}
+	}
+	if kind.HasMusicFlag() {
+		props[orHasMusicProp] = map[string]any{fieldType: "boolean", fieldDescription: e.cfg.OutputToolHasMusicDesc}
+	}
 	return components.CreateChatFunctionToolChatFunctionToolFunction(components.ChatFunctionToolFunction{
 		Type: components.ChatFunctionToolTypeFunction,
 		Function: components.ChatFunctionToolFunctionFunction{
 			Name:        orToolName,
 			Description: &desc,
 			Parameters: map[string]any{
-				fieldType: "object",
-				"properties": map[string]any{
-					orOnScreenTextProp:    map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolOnScreenTextDesc},
-					orAudioTranscriptProp: map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolTranscriptionDesc},
-					orAudioTrackProp:      map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolAudioTrackDesc},
-					orCaptionProp:         map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolCaptionDesc},
-				},
-				"required": []string{orCaptionProp},
+				fieldType:    "object",
+				"properties": props,
+				"required":   []string{orCaptionProp},
 			},
 		},
 	})
@@ -142,7 +149,7 @@ func (e *OpenRouterExtractor) ProcessAudio(ctx context.Context, data temp.Data) 
 		if err != nil {
 			return fmt.Errorf("ProcessAudio: %w", err)
 		}
-		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.cfg.ModelAudio)
+		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.cfg.ModelAudio, ocr.ToolKindAudio)
 		if err != nil {
 			return fmt.Errorf("ProcessAudio: %w", err)
 		}
@@ -155,7 +162,7 @@ func (e *OpenRouterExtractor) ProcessAudio(ctx context.Context, data temp.Data) 
 	return result, nil
 }
 
-func (e *OpenRouterExtractor) sendChat(ctx context.Context, messages []components.ChatMessages, model string) (*ocr.MediaExtractResult, error) {
+func (e *OpenRouterExtractor) sendChat(ctx context.Context, messages []components.ChatMessages, model string, kind ocr.ToolKind) (*ocr.MediaExtractResult, error) {
 	toolChoice := components.CreateChatToolChoiceChatNamedToolChoice(components.ChatNamedToolChoice{
 		Type:     components.ChatNamedToolChoiceTypeFunction,
 		Function: components.ChatNamedToolChoiceFunction{Name: orToolName},
@@ -164,7 +171,7 @@ func (e *OpenRouterExtractor) sendChat(ctx context.Context, messages []component
 	resp, err := e.client.Chat.Send(ctx, components.ChatRequest{
 		Model:      &model,
 		Messages:   messages,
-		Tools:      []components.ChatFunctionTool{e.buildTool()},
+		Tools:      []components.ChatFunctionTool{e.buildTool(kind)},
 		ToolChoice: &toolChoice,
 	})
 	if err != nil {
@@ -187,8 +194,8 @@ func (e *OpenRouterExtractor) sendChat(ctx context.Context, messages []component
 	return &ocr.MediaExtractResult{
 		OnScreenText:    stringArg(args, orOnScreenTextProp),
 		AudioTranscript: stringArg(args, orAudioTranscriptProp),
-		AudioTrack:      stringArg(args, orAudioTrackProp),
 		Caption:         stringArg(args, orCaptionProp),
+		HasMusic:        boolArg(args, orHasMusicProp),
 	}, nil
 }
 
@@ -201,7 +208,7 @@ func (e *OpenRouterExtractor) ProcessImage(ctx context.Context, data temp.Data) 
 		if err != nil {
 			return err
 		}
-		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.cfg.ModelImage)
+		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.cfg.ModelImage, ocr.ToolKindImage)
 		if err != nil {
 			return fmt.Errorf("ProcessImage: %w", err)
 		}
@@ -223,7 +230,7 @@ func (e *OpenRouterExtractor) ProcessVideo(ctx context.Context, data temp.Data) 
 		if err != nil {
 			return fmt.Errorf("ProcessVideo: failed to build video message %w", err)
 		}
-		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.cfg.ModelVideo)
+		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.cfg.ModelVideo, ocr.ToolKindVideo)
 		if err != nil {
 			return fmt.Errorf("ProcessVideo: %w", err)
 		}
@@ -243,8 +250,8 @@ func (e *OpenRouterExtractor) CombineResults(ctx context.Context, results []ocr.
 	sb.WriteString(e.cfg.CombinePrompt)
 	sb.WriteString("\n\n")
 	for i, r := range results {
-		_, err := fmt.Fprintf(&sb, "Segment %d:\non_screen_text: %s\naudio_transcript: %s\naudio_track: %s\ncaption: %s\n\n",
-			i+1, r.OnScreenText, r.AudioTranscript, r.AudioTrack, r.Caption)
+		_, err := fmt.Fprintf(&sb, "Segment %d:\non_screen_text: %s\naudio_transcript: %s\ncaption: %s\n\n",
+			i+1, r.OnScreenText, r.AudioTranscript, r.Caption)
 		if err != nil {
 			return nil, fmt.Errorf("CombineResults: build prompt: %w", err)
 		}
@@ -256,7 +263,7 @@ func (e *OpenRouterExtractor) CombineResults(ctx context.Context, results []ocr.
 			Content: components.CreateChatUserMessageContentStr(sb.String()),
 		})
 		var err error
-		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.cfg.ModelImage)
+		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.cfg.ModelImage, ocr.ToolKindImage)
 		if err != nil {
 			return fmt.Errorf("CombineResults: %w", err)
 		}

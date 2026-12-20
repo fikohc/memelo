@@ -59,11 +59,14 @@ type VideoSlice struct {
 	Slice          temp.S3BackedData
 	// Frame is a frame of the slice, set for embedders that embed frames.
 	Frame temp.S3BackedData
+	// Audio is the audio of the slice (mp3), set for slices sent to music
+	// recognition.
+	Audio temp.S3BackedData
 }
 
 func (vs VideoSlice) Close() error {
 	var errs []error
-	for _, d := range []temp.S3BackedData{vs.Slice, vs.Frame} {
+	for _, d := range []temp.S3BackedData{vs.Slice, vs.Frame, vs.Audio} {
 		if d != nil {
 			errs = append(errs, d.Close())
 		}

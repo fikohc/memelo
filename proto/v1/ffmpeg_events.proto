@@ -20,6 +20,7 @@ message FfmpegJobRequestEvent {
     ExtractThumbnailAction extract_thumbnail = 4;
     ConvertToMp4Action convert_to_mp4 = 5;
     SliceVideoAction slice_video = 6;
+    ExtractAudioAction extract_audio = 7;
   }
 }
 
@@ -31,7 +32,7 @@ message FfmpegJobResultEvent {
   // DONE, FAILED or CLEANED.
   FfmpegJobState state = 2;
 
-  // populated only for extract_thumbnail / convert_to_mp4 once DONE
+  // populated only for extract_thumbnail / convert_to_mp4 / extract_audio once DONE
   optional string output_s3_path = 3;
   // populated only for slice_video once DONE
   repeated VideoSliceResult slices = 4;

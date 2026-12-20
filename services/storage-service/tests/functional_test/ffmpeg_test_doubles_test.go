@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -110,6 +111,14 @@ func (s *localFfmpegSender) run(ctx context.Context, p entity.FfmpegRequest) (*e
 		}
 		path, err := s.upload(ctx, "image/jpeg", out)
 		return &entity.FfmpegResponse{State: entity.FfmpegResponseDone, OutputS3Path: path}, err
+	case entity.FfmpegActionExtractAudio:
+		out, err := localExtractAudio(ctx, input)
+		if err != nil || out == nil {
+			// No audio stream: done without an output, as ffmpeg-service.
+			return &entity.FfmpegResponse{State: entity.FfmpegResponseDone}, err
+		}
+		path, err := s.upload(ctx, "audio/mpeg", out)
+		return &entity.FfmpegResponse{State: entity.FfmpegResponseDone, OutputS3Path: path}, err
 	case entity.FfmpegActionSliceVideo:
 		slices, err := localSliceVideo(ctx, input, time.Duration(p.IntervalSeconds)*time.Second, time.Duration(p.OverlapSeconds)*time.Second)
 		if err != nil {
@@ -178,6 +187,36 @@ func (localFfmpegFrameExtractor) ExtractOneFrame(ctx context.Context, video temp
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-i", inputPath, "-vframes", "1", "-f", "image2", outputPath)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("ffmpeg extract frame: %w\n%s", err, out)
+	}
+	return readFile(outputPath)
+}
+
+// localExtractAudio extracts the audio of a video as mp3; nil when the
+// video has no audio stream.
+func localExtractAudio(ctx context.Context, video temp.Data) (temp.Data, error) {
+	dir, err := os.MkdirTemp("", "test-video2audio-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+
+	inputPath := filepath.Join(dir, "input.mp4")
+	if err := writeToFile(video, inputPath); err != nil {
+		return nil, err
+	}
+	streams, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "a",
+		"-show_entries", "stream=index", "-of", "csv=p=0", inputPath).Output()
+	if err != nil {
+		return nil, fmt.Errorf("ffprobe: %w", err)
+	}
+	if strings.TrimSpace(string(streams)) == "" {
+		return nil, nil
+	}
+
+	outputPath := filepath.Join(dir, "output.mp3")
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-i", inputPath, "-vn", "-c:a", "libmp3lame", "-q:a", "2", outputPath)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("ffmpeg extract audio: %w\n%s", err, out)
 	}
 	return readFile(outputPath)
 }

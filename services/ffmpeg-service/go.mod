@@ -12,7 +12,7 @@ require (
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.43.0
 	github.com/twmb/franz-go v1.22.4
 	go.uber.org/fx v1.23.0
-	golang.org/x/net v0.53.0
+	golang.org/x/net v0.55.0
 	google.golang.org/protobuf v1.36.11
 	gorm.io/driver/postgres v1.6.0
 	gorm.io/gorm v1.31.1

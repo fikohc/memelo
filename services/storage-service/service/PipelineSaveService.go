@@ -32,7 +32,7 @@ func (p *PipelineSaveServiceImpl) Save(ctx context.Context, target *entity.Elast
 	}
 
 	if config.SaveExtractor && pipelineResult.Result != nil {
-		target.Result = fmt.Sprintf("%s %s %s",
+		target.Result = fmt.Sprintf("%s \n%s \n%s ",
 			pipelineResult.Result.OnScreenText,
 			pipelineResult.Result.AudioTranscript,
 			pipelineResult.Result.AudioTrack)

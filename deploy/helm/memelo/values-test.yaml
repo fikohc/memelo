@@ -14,6 +14,21 @@ postgres:
   storageDb: "melo-test-storage"
   webappDb: "melo-test-webapp"
 
+kafka:
+  topics:
+    storageRequest: melo.test.storage.job.request
+    storageResponse: melo.test.storage.job.response
+    ffmpegRequest: melo.test.ffmpeg.job.request
+    ffmpegResponse: melo.test.ffmpeg.job.response
+    youtubeRequest: melo.test.youtube.download.request
+    youtubeResponse: melo.test.youtube.download.response
+  groups:
+    storage: melo.test.storage-service
+    ffmpeg: melo.test.ffmpeg-service
+    youtube: melo.test.youtube-service
+    telegram: melo.test.telegram-service
+    webapp: melo.test.webapp-service
+
 ingress:
   webappDomain: "webapp.test.cluster.memelo.cloud"   # e.g. test.example.com
   webhookDomain: "tg-webhook.test.cluster.memelo.cloud"  # e.g. hooks-test.example.com
@@ -28,6 +43,6 @@ providers:
   embedder: gemini
 
 gemini:
-  extractorModelImage: "gemini-3-flash-preview"
-  extractorModelVideo: "gemini-3-flash-preview"
-  extractorModelAudio: "gemini-3-flash-preview"
+  extractorModelImage: "gemini-helium"
+  extractorModelVideo: "gemini-helium"
+  extractorModelAudio: "gemini-helium"
