@@ -15,6 +15,7 @@ import (
 	"github.com/fikohc/memelo/storage-service/middleware"
 	"github.com/fikohc/memelo/storage-service/ocr"
 	"github.com/fikohc/memelo/storage-service/ocr/audd"
+	"github.com/fikohc/memelo/storage-service/ocr/decision"
 	"github.com/fikohc/memelo/storage-service/ocr/gapi"
 	openrouterpkg "github.com/fikohc/memelo/storage-service/ocr/openrouter"
 	"github.com/fikohc/memelo/storage-service/service"
@@ -32,8 +33,9 @@ import (
 //   - the job transport: KafkaTransport, or a job.RequestSender and a
 //     job.ResultPublisher (tests)
 //
-// LLM providers (ocr.LlmMediaExtractor and the raw_embedder ocr.LlmEmbeddingExtractor)
-// default to the real Gemini implementations and can be replaced in tests via fx.Decorate.
+// LLM providers (ocr.LlmMediaExtractor, the raw_embedder ocr.LlmEmbeddingExtractor
+// and ocr.LlmTagger) default to the real implementations and can be replaced
+// in tests via fx.Decorate.
 func Module() fx.Option {
 	return fx.Options(
 		fx.Provide(func() *validator.Validate { return validator.New(validator.WithRequiredStructEnabled()) }),
@@ -67,6 +69,8 @@ func Module() fx.Option {
 			),
 		),
 
+		fx.Provide(newTagger),
+
 		fx.Provide(audd.NewAuddRecognizer),
 
 		fx.Provide(storage2.NewMetadataStorageService),
@@ -93,6 +97,10 @@ func Module() fx.Option {
 		fx.Provide(service.NewRecomputeService),
 		fx.Provide(api.NewRecomputeGrpcApi),
 
+		fx.Provide(storage2.NewTagStorage),
+		fx.Provide(service.NewTagService),
+		fx.Provide(api.NewTagGrpcApi),
+
 		// Jobs: Postgres tables, the state machine and its Kafka transport.
 		fx.Provide(storage2.NewGormDb),
 		fx.Provide(storage2.NewJobStorage),
@@ -110,6 +118,8 @@ func Module() fx.Option {
 		jobState(service.NewEmbeddingJobState),
 		jobState(service.NewDeduplicatingJobState),
 		jobState(service.NewExtractingJobState),
+		jobState(service.NewTaggingJobState),
+		jobState(service.NewVideoTaggingJobState),
 		jobState(service.NewAudioExtractingJobState),
 		jobState(service.NewImageAudioExtractingJobState),
 		jobState(service.NewRecognizingMusicJobState),
@@ -170,6 +180,7 @@ func startup(
 	searchApi v1connect.SearchServiceHandler,
 	exportApi v1connect.ExportServiceHandler,
 	recomputeApi v1connect.RecomputeServiceHandler,
+	tagApi v1connect.TagServiceHandler,
 ) {
 	interceptors := connect.WithInterceptors(middleware.NewLoggingInterceptor(slog.With("service", "router")))
 
@@ -177,6 +188,7 @@ func startup(
 	mux.Handle(v1connect.NewSearchServiceHandler(searchApi, interceptors))
 	mux.Handle(v1connect.NewExportServiceHandler(exportApi, interceptors))
 	mux.Handle(v1connect.NewRecomputeServiceHandler(recomputeApi, interceptors))
+	mux.Handle(v1connect.NewTagServiceHandler(tagApi, interceptors))
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -200,4 +212,27 @@ func startup(
 			return srv.Shutdown(ctx)
 		},
 	})
+}
+
+// newTagger is the tagger of tagging.provider: a decision model via
+// OpenRouter or the Gemini API. Without an API key tagging is off.
+func newTagger(cfg *conf.Config) ocr.LlmTagger {
+	tc := cfg.Tagging
+	if tc == nil || tc.ApiKey == "" {
+		slog.Info("tagging is off: no tagging.apikey")
+		return ocr.DisabledTagger{}
+	}
+	apiKey := tc.ApiKey
+	httpClient := &http.Client{Timeout: tc.TimeoutOrDefault()}
+
+	var client decision.Client
+	switch provider := cfg.TaggingProvider(); provider {
+	case conf.TaggingProviderOpenRouter:
+		client = openrouterpkg.NewOpenRouterDecisionClient(httpClient, tc.BaseUrl, apiKey, tc.Model, tc.Providers)
+	default:
+		client = gapi.NewGeminiDecisionClient(httpClient, tc.BaseUrl, apiKey, tc.Model, tc.Resolution)
+	}
+	question, trueDesc, falseDesc := tc.QuestionTemplates()
+	slog.Info("tagging is on", "provider", cfg.TaggingProvider())
+	return decision.NewTagger(client, decision.Templates{Question: question, TrueDesc: trueDesc, FalseDesc: falseDesc}, tc.MaxQuestionsOrDefault())
 }

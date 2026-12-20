@@ -26,5 +26,8 @@ type ElasticImageMetaData struct {
 
 	ResultPerVideoSlices []ResultPerVideoSlice
 
+	// Tags are names of the tag vocabulary (lowercase).
+	Tags []string
+
 	Edited bool
 }

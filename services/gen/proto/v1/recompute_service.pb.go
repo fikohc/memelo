@@ -84,8 +84,10 @@ type RecomputeOptions struct {
 	CheckDuplicates     bool                   `protobuf:"varint,5,opt,name=check_duplicates,json=checkDuplicates,proto3" json:"check_duplicates,omitempty"`
 	UpdateStorageItems  bool                   `protobuf:"varint,6,opt,name=update_storage_items,json=updateStorageItems,proto3" json:"update_storage_items,omitempty"`
 	IncludeManualEdited bool                   `protobuf:"varint,7,opt,name=include_manual_edited,json=includeManualEdited,proto3" json:"include_manual_edited,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// compute_tags re-tags the memes with the tag decision model (images only).
+	ComputeTags   bool `protobuf:"varint,8,opt,name=compute_tags,json=computeTags,proto3" json:"compute_tags,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RecomputeOptions) Reset() {
@@ -149,6 +151,13 @@ func (x *RecomputeOptions) GetUpdateStorageItems() bool {
 func (x *RecomputeOptions) GetIncludeManualEdited() bool {
 	if x != nil {
 		return x.IncludeManualEdited
+	}
+	return false
+}
+
+func (x *RecomputeOptions) GetComputeTags() bool {
+	if x != nil {
+		return x.ComputeTags
 	}
 	return false
 }
@@ -493,13 +502,14 @@ var File_proto_v1_recompute_service_proto protoreflect.FileDescriptor
 
 const file_proto_v1_recompute_service_proto_rawDesc = "" +
 	"\n" +
-	" proto/v1/recompute_service.proto\x12\x0fproto.memelo.v1\x1a\x15proto/v1/common.proto\x1a\x1cgoogle/protobuf/struct.proto\"\xfd\x01\n" +
+	" proto/v1/recompute_service.proto\x12\x0fproto.memelo.v1\x1a\x15proto/v1/common.proto\x1a\x1cgoogle/protobuf/struct.proto\"\xa0\x02\n" +
 	"\x10RecomputeOptions\x12+\n" +
 	"\x11compute_extractor\x18\x03 \x01(\bR\x10computeExtractor\x12+\n" +
 	"\x11compute_embedding\x18\x04 \x01(\bR\x10computeEmbedding\x12)\n" +
 	"\x10check_duplicates\x18\x05 \x01(\bR\x0fcheckDuplicates\x120\n" +
 	"\x14update_storage_items\x18\x06 \x01(\bR\x12updateStorageItems\x122\n" +
-	"\x15include_manual_edited\x18\a \x01(\bR\x13includeManualEdited\"~\n" +
+	"\x15include_manual_edited\x18\a \x01(\bR\x13includeManualEdited\x12!\n" +
+	"\fcompute_tags\x18\b \x01(\bR\vcomputeTags\"~\n" +
 	"\x10RecomputeRequest\x12-\n" +
 	"\x05query\x18\x01 \x01(\v2\x17.google.protobuf.StructR\x05query\x12;\n" +
 	"\aoptions\x18\x02 \x01(\v2!.proto.memelo.v1.RecomputeOptionsR\aoptions\"%\n" +

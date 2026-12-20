@@ -32,6 +32,7 @@ message MemeDto {
   string audio_track = 10;
   bool edited = 11;
 //  repeated TimeCodeResultData result_data_by_time = 12;
+  repeated string tags = 13;
 }
 message PipelinePagination {
   string searcher = 1;

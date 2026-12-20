@@ -188,9 +188,11 @@ type MemeDto struct {
 	AudioTranscript string                 `protobuf:"bytes,8,opt,name=audio_transcript,json=audioTranscript,proto3" json:"audio_transcript,omitempty"`
 	OnScreenText    string                 `protobuf:"bytes,9,opt,name=on_screen_text,json=onScreenText,proto3" json:"on_screen_text,omitempty"`
 	AudioTrack      string                 `protobuf:"bytes,10,opt,name=audio_track,json=audioTrack,proto3" json:"audio_track,omitempty"`
-	Edited          bool                   `protobuf:"varint,11,opt,name=edited,proto3" json:"edited,omitempty"` //  repeated TimeCodeResultData result_data_by_time = 12;
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	Edited          bool                   `protobuf:"varint,11,opt,name=edited,proto3" json:"edited,omitempty"`
+	//  repeated TimeCodeResultData result_data_by_time = 12;
+	Tags          []string `protobuf:"bytes,13,rep,name=tags,proto3" json:"tags,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MemeDto) Reset() {
@@ -291,6 +293,13 @@ func (x *MemeDto) GetEdited() bool {
 		return x.Edited
 	}
 	return false
+}
+
+func (x *MemeDto) GetTags() []string {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
 }
 
 type PipelinePagination struct {
@@ -442,7 +451,7 @@ const file_proto_v1_common_proto_rawDesc = "" +
 	"imageWidth\x88\x01\x01\x12&\n" +
 	"\fimage_height\x18\x03 \x01(\x05H\x01R\vimageHeight\x88\x01\x01B\x0e\n" +
 	"\f_image_widthB\x0f\n" +
-	"\r_image_height\"\xf6\x02\n" +
+	"\r_image_height\"\x8a\x03\n" +
 	"\aMemeDto\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -456,7 +465,8 @@ const file_proto_v1_common_proto_rawDesc = "" +
 	"\vaudio_track\x18\n" +
 	" \x01(\tR\n" +
 	"audioTrack\x12\x16\n" +
-	"\x06edited\x18\v \x01(\bR\x06edited\"U\n" +
+	"\x06edited\x18\v \x01(\bR\x06edited\x12\x12\n" +
+	"\x04tags\x18\r \x03(\tR\x04tags\"U\n" +
 	"\x12PipelinePagination\x12\x1a\n" +
 	"\bsearcher\x18\x01 \x01(\tR\bsearcher\x12#\n" +
 	"\rsorting_after\x18\x02 \x03(\tR\fsortingAfter\"1\n" +

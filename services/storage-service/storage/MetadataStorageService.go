@@ -14,6 +14,7 @@ import (
 	elasticsearch8 "github.com/elastic/go-elasticsearch/v8"
 	"github.com/elastic/go-elasticsearch/v8/typedapi/core/search"
 	"github.com/elastic/go-elasticsearch/v8/typedapi/types"
+	"github.com/elastic/go-elasticsearch/v8/typedapi/types/enums/conflicts"
 	"github.com/elastic/go-elasticsearch/v8/typedapi/types/enums/operator"
 	"github.com/elastic/go-elasticsearch/v8/typedapi/types/enums/refresh"
 	"github.com/elastic/go-elasticsearch/v8/typedapi/types/enums/sortorder"
@@ -31,6 +32,8 @@ var metadataMigrationFS embed.FS
 const imageIdField = "ImageId"
 const createdField = "Created"
 const scoreField = "_score"
+const tagsField = "Tags"
+const tagsTextField = "Tags.text"
 
 // sort field slices used to build / extract sort keys
 var sortFieldsCreated = []string{createdField}
@@ -102,18 +105,22 @@ type MetadataStorageService interface {
 	GetByAccountIdOrderByCreated(
 		ctx context.Context,
 		accountIds []uuid.UUID,
-		metadataType *entity.MetadataType,
+		filter entity.SearchFilter,
 		sortKey entity.ElasticSortKey,
 		pageSize int,
 	) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error)
 
+	// SearchHybridOrderByScore matches query against the extracted text and
+	// the tags (a tag match is boosted by tagBoost), combined with a kNN
+	// search on the embedding.
 	SearchHybridOrderByScore(
 		ctx context.Context,
 		accountIds []uuid.UUID,
 		query string,
 		embedding entity.EmbeddingItem,
 		fuzziness string,
-		metadataType *entity.MetadataType,
+		tagBoost float32,
+		filter entity.SearchFilter,
 		sortKey entity.ElasticSortKey,
 		pageSize int,
 	) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error)
@@ -143,6 +150,11 @@ type MetadataStorageService interface {
 	QueryByRaw(ctx context.Context, rawQuery map[string]interface{}, sortKey entity.ElasticSortKey, pageSize int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error)
 
 	GetRandom(ctx context.Context, accountIds []uuid.UUID, metadataType *entity.MetadataType) (*entity.ElasticImageMetaData, error)
+
+	// RenameTag renames a tag in every meme of every account.
+	RenameTag(ctx context.Context, oldName string, newName string) error
+	// RemoveTag removes a tag from every meme of every account.
+	RemoveTag(ctx context.Context, name string) error
 }
 
 type ElasticMetadataStorageServiceImpl struct {
@@ -157,7 +169,7 @@ type ElasticMetadataStorageServiceImpl struct {
 func (e *ElasticMetadataStorageServiceImpl) GetByAccountIdOrderByCreated(
 	ctx context.Context,
 	accountIds []uuid.UUID,
-	metadataType *entity.MetadataType,
+	filter entity.SearchFilter,
 	sortKey entity.ElasticSortKey,
 	pageSize int,
 ) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
@@ -168,10 +180,7 @@ func (e *ElasticMetadataStorageServiceImpl) GetByAccountIdOrderByCreated(
 
 	q := types.NewQuery()
 	q.Bool = types.NewBoolQuery()
-	q.Bool.Filter = []types.Query{*e.accountIdsQuery(accountIds)}
-	if tq := e.typeQuery(metadataType); tq != nil {
-		q.Bool.Filter = append(q.Bool.Filter, *tq)
-	}
+	q.Bool.Filter = append([]types.Query{*e.accountIdsQuery(accountIds)}, e.filterQueries(filter)...)
 
 	result, err := e.runQuery(ctx, q, pageSize, sortKey)
 	if err != nil {
@@ -440,21 +449,17 @@ func (e *ElasticMetadataStorageServiceImpl) SearchHybridOrderByScore(
 	query string,
 	embedding entity.EmbeddingItem,
 	fuzziness string,
-	metadataType *entity.MetadataType,
+	tagBoost float32,
+	filter entity.SearchFilter,
 	sortKey entity.ElasticSortKey,
 	pageSize int,
 ) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
-	e.slogger.InfoContext(ctx, "SearchHybridOrderByScore start", "query", query, "pageSize", pageSize)
+	e.slogger.InfoContext(ctx, "SearchHybridOrderByScore start", "query", query, "tags", filter.Tags, "pageSize", pageSize)
 
-	accountIdsFilter := e.accountIdsQuery(accountIds)
-	bm25Query := e.stringAndAccountQuery(accountIds, query, fuzziness)
-	if tq := e.typeQuery(metadataType); tq != nil {
-		bm25Query.Bool.Must = append(bm25Query.Bool.Must, *tq)
-	}
-	knnFilters := []types.Query{*accountIdsFilter}
-	if tq := e.typeQuery(metadataType); tq != nil {
-		knnFilters = append(knnFilters, *tq)
-	}
+	filters := e.filterQueries(filter)
+	bm25Query := e.stringAndAccountQuery(accountIds, query, fuzziness, tagBoost)
+	bm25Query.Bool.Filter = append(bm25Query.Bool.Filter, filters...)
+	knnFilters := append([]types.Query{*e.accountIdsQuery(accountIds)}, filters...)
 	knnQuery := e.embeddingV1KnnAllQueryWithFilters(embedding, knnFilters, hybridKnnK)
 
 	searchReq := e.client.Search().
@@ -591,6 +596,25 @@ func (e *ElasticMetadataStorageServiceImpl) typeQuery(t *entity.MetadataType) *t
 	return q
 }
 
+// filterQueries are the filter clauses of a search filter: the media type
+// and one term per tag, so a meme must have all the tags.
+func (e *ElasticMetadataStorageServiceImpl) filterQueries(filter entity.SearchFilter) []types.Query {
+	var queries []types.Query
+	if tq := e.typeQuery(filter.Type); tq != nil {
+		queries = append(queries, *tq)
+	}
+	for _, tag := range filter.Tags {
+		tag = entity.NormalizeTagName(tag)
+		if tag == "" {
+			continue
+		}
+		q := types.NewQuery()
+		q.Term = map[string]types.TermQuery{tagsField: {Value: tag}}
+		queries = append(queries, *q)
+	}
+	return queries
+}
+
 func (e *ElasticMetadataStorageServiceImpl) accountIdsQuery(accountIds []uuid.UUID) *types.Query {
 	values := make([]types.FieldValue, len(accountIds))
 	for i, id := range accountIds {
@@ -631,21 +655,33 @@ func (e *ElasticMetadataStorageServiceImpl) stringAndAccountQuery(
 	accountIds []uuid.UUID,
 	queryString string,
 	fuzziness string,
+	tagBoost float32,
 ) *types.Query {
-	q1 := types.NewQuery()
-	q1.Match = map[string]types.MatchQuery{
+	resultQ := types.NewQuery()
+	resultQ.Match = map[string]types.MatchQuery{
 		"Result": {
 			Query:     queryString,
 			Fuzziness: fuzziness,
 			Operator:  &operator.And,
 		},
 	}
+	// A query word naming a tag finds the meme even if the text does not
+	// match, and ranks a meme matching both higher.
+	tagsQ := types.NewQuery()
+	tagsQ.Match = map[string]types.MatchQuery{
+		tagsTextField: {
+			Query:     queryString,
+			Fuzziness: fuzziness,
+			Operator:  &operator.Or,
+			Boost:     &tagBoost,
+		},
+	}
 
 	query := types.NewQuery()
 	query.Bool = types.NewBoolQuery()
-	query.Bool.Must = []types.Query{
-		*q1, *e.accountIdsQuery(accountIds),
-	}
+	query.Bool.Must = []types.Query{*e.accountIdsQuery(accountIds)}
+	query.Bool.Should = []types.Query{*resultQ, *tagsQ}
+	query.Bool.MinimumShouldMatch = 1
 	return query
 }
 
@@ -787,4 +823,52 @@ func NewElasticMetadataStorage(
 
 func NewMetadataStorageService(cfg *conf.Config, validate *validator.Validate) (MetadataStorageService, error) {
 	return NewElasticMetadataStorage(cfg, validate)
+}
+
+const renameTagScript = `if (ctx._source.Tags != null) {
+  def tags = new ArrayList();
+  for (def t : ctx._source.Tags) {
+    def name = t == params.old ? params.new : t;
+    if (!tags.contains(name)) { tags.add(name); }
+  }
+  ctx._source.Tags = tags;
+}`
+
+const removeTagScript = `if (ctx._source.Tags != null) { ctx._source.Tags.removeIf(t -> t == params.name); }`
+
+func (e *ElasticMetadataStorageServiceImpl) RenameTag(ctx context.Context, oldName string, newName string) error {
+	return e.updateTagged(ctx, oldName, renameTagScript, map[string]string{"old": oldName, "new": newName})
+}
+
+func (e *ElasticMetadataStorageServiceImpl) RemoveTag(ctx context.Context, name string) error {
+	return e.updateTagged(ctx, name, removeTagScript, map[string]string{"name": name})
+}
+
+// updateTagged runs script on every meme that has the tag.
+func (e *ElasticMetadataStorageServiceImpl) updateTagged(ctx context.Context, tag string, source string, params map[string]string) error {
+	rawParams := make(map[string]json.RawMessage, len(params))
+	for k, v := range params {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return fmt.Errorf("update tag %q: marshal params failed: %w", tag, err)
+		}
+		rawParams[k] = b
+	}
+	q := types.NewQuery()
+	q.Term = map[string]types.TermQuery{tagsField: {Value: tag}}
+
+	resp, err := e.client.UpdateByQuery(e.indexName).
+		Query(q).
+		Script(&types.Script{Source: &source, Params: rawParams}).
+		Conflicts(conflicts.Proceed).
+		Refresh(true).
+		Do(ctx)
+	if err != nil {
+		return fmt.Errorf("update tag %q failed: %w", tag, err)
+	}
+	if len(resp.Failures) > 0 {
+		return fmt.Errorf("update tag %q failed for %d memes", tag, len(resp.Failures))
+	}
+	e.slogger.InfoContext(ctx, "updated tag in memes", "tag", tag, "updated", resp.Updated)
+	return nil
 }

@@ -64,7 +64,7 @@ func (e *ExportServiceImpl) Export(
 		var err error
 
 		if accountId != nil {
-			page, nextKey, err = e.metadataStorageService.GetByAccountIdOrderByCreated(ctx, []uuid.UUID{*accountId}, nil, sortKey, exportPageSize)
+			page, nextKey, err = e.metadataStorageService.GetByAccountIdOrderByCreated(ctx, []uuid.UUID{*accountId}, entity.SearchFilter{}, sortKey, exportPageSize)
 		} else {
 			page, nextKey, err = e.metadataStorageService.GetAll(ctx, sortKey, exportPageSize)
 		}

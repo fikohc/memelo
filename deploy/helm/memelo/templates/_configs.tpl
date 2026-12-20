@@ -202,6 +202,21 @@ audd:
   api-token: {{ .Values.secrets.auddApiToken | default "" | quote }}
   return: {{ .Values.audd.return | quote }}
   max-slices: {{ .Values.audd.maxSlices }}
+
+tagging:
+  provider: {{ .Values.tagging.provider | quote }}
+  # empty turns tagging off
+  apikey: {{ .Values.secrets.taggingApiKey | default "" | quote }}
+  model: {{ .Values.tagging.model | quote }}
+  {{- with .Values.tagging.providers }}
+  providers:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  resolution: {{ .Values.tagging.resolution | quote }}
+  threshold: {{ .Values.tagging.threshold }}
+  max-tags: {{ .Values.tagging.maxTags }}
+  max-questions: {{ .Values.tagging.maxQuestions }}
+  timeout-seconds: {{ .Values.tagging.timeoutSeconds }}
 {{- end }}
 
 {{- define "memelo.config.telegram-service" -}}

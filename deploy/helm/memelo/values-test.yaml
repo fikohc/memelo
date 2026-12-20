@@ -46,3 +46,9 @@ gemini:
   extractorModelImage: "gemini-helium"
   extractorModelVideo: "gemini-helium"
   extractorModelAudio: "gemini-helium"
+
+tagging:
+  # openrouter | gemini; empty follows providers.extractor.
+  provider: "gemini"
+  # Empty: google/gemini-decision-2 (openrouter) or gemini-decision-2 (gemini).
+  model: "gemini-decision-2"

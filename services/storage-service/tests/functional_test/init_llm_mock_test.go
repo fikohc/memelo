@@ -258,3 +258,63 @@ func (m *MockMusicRecognizer) Reset() {
 	m.disabled.Store(false)
 	m.SetSong(nil)
 }
+
+// MockLlmTagger answers each candidate with the probability set for its
+// name; candidates without one are not answered.
+type MockLlmTagger struct {
+	mu        sync.Mutex
+	scores    map[string]float64
+	err       error
+	callCount atomic.Int32
+	// lastCandidates are the candidates of the last call.
+	lastCandidates []ocr.TagCandidate
+	lastHint       string
+}
+
+func (m *MockLlmTagger) Enabled() bool { return true }
+
+// SetScores sets the probabilities by tag name.
+func (m *MockLlmTagger) SetScores(scores map[string]float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.scores = scores
+}
+
+// SetError makes every call fail with err.
+func (m *MockLlmTagger) SetError(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.err = err
+}
+
+func (m *MockLlmTagger) CallCount() int32 { return m.callCount.Load() }
+
+func (m *MockLlmTagger) LastCall() ([]ocr.TagCandidate, string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lastCandidates, m.lastHint
+}
+
+func (m *MockLlmTagger) Reset() {
+	m.callCount.Store(0)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.scores, m.err, m.lastCandidates, m.lastHint = nil, nil, nil, ""
+}
+
+func (m *MockLlmTagger) TagImage(_ context.Context, _ temp.Data, _ string, candidates []ocr.TagCandidate, hint string) ([]ocr.TagScore, error) {
+	m.callCount.Add(1)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lastCandidates, m.lastHint = candidates, hint
+	if m.err != nil {
+		return nil, m.err
+	}
+	var scores []ocr.TagScore
+	for _, c := range candidates {
+		if p, ok := m.scores[c.Name]; ok {
+			scores = append(scores, ocr.TagScore{Name: c.Name, Probability: p})
+		}
+	}
+	return scores, nil
+}

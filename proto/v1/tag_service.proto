@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+option go_package = "github.com/fikohc/memelo/gen/proto/v1";
+package proto.memelo.v1;
+
+// A tag of the global vocabulary. New images are tagged with the tags the
+// decision model finds above the threshold.
+message TagDto {
+  string id = 1;
+  // name is stored lowercase; it is the value in the meme's tags.
+  string name = 2;
+  // description tells the decision model what the tag means.
+  string description = 3;
+  // threshold overrides the global tagging threshold for this tag.
+  optional double threshold = 4;
+}
+
+message ListTagsRequest {}
+
+message ListTagsResponse {
+  repeated TagDto tags = 1;
+}
+
+message CreateTagRequest {
+  string name = 1;
+  string description = 2;
+  optional double threshold = 3;
+}
+
+message CreateTagResponse {
+  TagDto tag = 1;
+}
+
+// UpdateTagRequest replaces name, description and threshold of a tag.
+// Renaming a tag renames it in every meme.
+message UpdateTagRequest {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  optional double threshold = 4;
+}
+
+message UpdateTagResponse {
+  TagDto tag = 1;
+}
+
+// DeleteTagRequest deletes a tag and removes it from every meme.
+message DeleteTagRequest {
+  string id = 1;
+}
+
+message DeleteTagResponse {}
+
+service TagService {
+  rpc ListTags(ListTagsRequest) returns (ListTagsResponse);
+  rpc CreateTag(CreateTagRequest) returns (CreateTagResponse);
+  rpc UpdateTag(UpdateTagRequest) returns (UpdateTagResponse);
+  rpc DeleteTag(DeleteTagRequest) returns (DeleteTagResponse);
+}

@@ -79,8 +79,10 @@ type MetadataPipelineContext struct {
 	Embedding            []entity.EmbeddingItem
 	Result               *entity.Result
 	ResultPerVideoSlices []entity.ResultPerVideoSlice
-	StorageArtifacts     []MetadataStorageArtifact
-	Duplicate            *entity.ElasticImageMetaData
+	// Tags found by tagging: nil if it did not run.
+	Tags             []string
+	StorageArtifacts []MetadataStorageArtifact
+	Duplicate        *entity.ElasticImageMetaData
 
 	ImageOriginalJpeg temp.S3BackedData
 	VideoMp4          temp.S3BackedData

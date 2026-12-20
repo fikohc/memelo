@@ -135,6 +135,7 @@ func (api *SearchServiceApi) metadataToMemeDto(urls *service.MetadataWithUrls) *
 		},
 		Type:   string(urls.Metadata.Type),
 		Edited: urls.Metadata.Edited,
+		Tags:   urls.Metadata.Tags,
 	}
 
 	if urls.Metadata.ImageSize != nil {
@@ -186,13 +187,13 @@ func (api *SearchServiceApi) SearchMeme(ctx context.Context, req *v1.SearchMemeR
 		return nil, fmt.Errorf("invalid pageSize")
 	}
 
-	var metadataType *entity.MetadataType
+	filter := entity.SearchFilter{Tags: req.Tags}
 	if t := req.GetType(); t != "" {
 		mt := entity.MetadataType(t)
-		metadataType = &mt
+		filter.Type = &mt
 	}
 
-	data, err := api.crud.SearchMeme(ctx, accountIds, req.Query, metadataType, afterId, pageSize)
+	data, err := api.crud.SearchMeme(ctx, accountIds, req.Query, filter, afterId, pageSize)
 	if err != nil {
 		api.slogger.ErrorContext(ctx, "SearchMeme error", "query", req.Query)
 		return nil, err

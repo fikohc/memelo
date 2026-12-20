@@ -22,6 +22,8 @@ message SearchMemeRequest {
   PipelinePagination after_id = 5;
   int32 page_size = 6;
   optional string type = 7;
+  // tags restricts the results to memes that have all of these tags.
+  repeated string tags = 8;
 }
 
 message SearchMemeResponse {

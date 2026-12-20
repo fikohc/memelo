@@ -53,6 +53,7 @@ func (p *jobPipeline) load(ctx context.Context, j *entity.Job) (*loaded, error) 
 			Embedding:            d.Embedding,
 			Result:               d.Result,
 			ResultPerVideoSlices: d.ResultPerVideoSlices,
+			Tags:                 d.Tags,
 			OriginalSize:         d.OriginalSize,
 			ThumbnailSize:        d.ThumbnailSize,
 		},
@@ -101,6 +102,7 @@ func (p *jobPipeline) store(ctx context.Context, j *entity.Job, pc *MetadataPipe
 	d.Embedding = pc.Embedding
 	d.Result = pc.Result
 	d.ResultPerVideoSlices = pc.ResultPerVideoSlices
+	d.Tags = pc.Tags
 	d.OriginalSize = pc.OriginalSize
 	d.ThumbnailSize = pc.ThumbnailSize
 	if pc.Duplicate != nil {

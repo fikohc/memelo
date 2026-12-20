@@ -35,6 +35,9 @@ const (
 	JobStatusEmbedding     JobStatus = "embedding"
 	JobStatusDeduplicating JobStatus = "deduplicating"
 	JobStatusExtracting    JobStatus = "extracting"
+	// JobStatusTagging scores the tag vocabulary against an image with the
+	// decision model.
+	JobStatusTagging JobStatus = "tagging"
 	// JobStatusAudioExtracting asks ffmpeg for the audio of the video slices
 	// with music that go to music recognition.
 	JobStatusAudioExtracting JobStatus = "audio_extracting"
@@ -108,6 +111,7 @@ type RecomputeJobOptions struct {
 	UpdateStorageItems  bool
 	CheckDuplicates     bool
 	IncludeManualEdited bool
+	ComputeTags         bool
 }
 
 // RecomputeParams are the inputs of a recompute batch or item. An item
@@ -161,6 +165,9 @@ type JobData struct {
 	Embedding            []EmbeddingItem       `json:",omitempty"`
 	Result               *Result               `json:",omitempty"`
 	ResultPerVideoSlices []ResultPerVideoSlice `json:",omitempty"`
+	// Tags are the tags TAGGING found: nil if it did not run, empty if it
+	// found none (omitzero keeps the two apart).
+	Tags []string `json:",omitzero"`
 	// DuplicateId is the meme found to be a duplicate of this media.
 	DuplicateId *uuid.UUID `json:",omitempty"`
 

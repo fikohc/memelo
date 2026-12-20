@@ -2,6 +2,7 @@ package conf
 
 import (
 	"fmt"
+	"time"
 
 	elasticsearch8 "github.com/elastic/go-elasticsearch/v8"
 	commonconfig "github.com/fikohc/memelo/common/config"
@@ -20,6 +21,17 @@ type SearchConfig struct {
 	PercentageDuplicatePartsThreshold float64
 	SemanticTextSearchThreshold       float64
 	Fuzziness                         string
+	// TagBoost weighs a query word matching a tag of a meme against a match
+	// of its text; 0 means 2.
+	TagBoost float32
+}
+
+// TagBoostOrDefault is TagBoost or its default.
+func (c *SearchConfig) TagBoostOrDefault() float32 {
+	if c == nil || c.TagBoost <= 0 {
+		return 2
+	}
+	return c.TagBoost
 }
 
 type MetadataDbConfig struct {
@@ -122,6 +134,129 @@ type OpenRouterExtractorConfig struct {
 	OutputToolHasMusicDesc      string `mapstructure:"output-tool-has-music-desc"`
 }
 
+// Tagging providers (TaggingConfig.Provider).
+const (
+	TaggingProviderOpenRouter = "openrouter"
+	TaggingProviderGemini     = "gemini"
+)
+
+// TaggingConfig configures image tagging by the Gemini Decision model, via
+// OpenRouter or the Gemini API. Without tagging.apikey tagging is off.
+type TaggingConfig struct {
+	// Provider is openrouter or gemini; empty follows extractor-provider.
+	Provider string `mapstructure:"provider"`
+	// Model is the decision model; empty is the provider's Gemini Decision 2.
+	Model string `mapstructure:"model"`
+	// ApiKey of the provider; empty turns tagging off.
+	ApiKey string `mapstructure:"apikey"`
+	// BaseUrl overrides the provider's endpoint.
+	BaseUrl string `mapstructure:"base-url"`
+	// Providers routes OpenRouter requests to these providers, in order.
+	Providers []string `mapstructure:"providers"`
+	// Resolution of the image sent to the Gemini API (low, medium, high).
+	Resolution string `mapstructure:"resolution"`
+	// Threshold is the probability from which a tag is applied; 0 means 0.6.
+	Threshold float64 `mapstructure:"threshold"`
+	// MaxTags caps the tags of a meme; 0 means 10.
+	MaxTags int `mapstructure:"max-tags"`
+	// MaxQuestions caps the tags asked in one request; 0 means 500.
+	MaxQuestions int `mapstructure:"max-questions"`
+	// TimeoutSeconds of one request; 0 means 30.
+	TimeoutSeconds int `mapstructure:"timeout-seconds"`
+	// QuestionTemplate, TrueDescription and FalseDescription are the question
+	// asked per tag; {name} is the tag name, {description} its description.
+	QuestionTemplate string `mapstructure:"question-template"`
+	TrueDescription  string `mapstructure:"true-description"`
+	FalseDescription string `mapstructure:"false-description"`
+}
+
+const (
+	DefaultTaggingThreshold    = 0.6
+	DefaultTaggingMaxTags      = 10
+	DefaultTaggingMaxQuestions = 500
+	// MaxTaggingQuestions is the decision API's limit per request.
+	MaxTaggingQuestions      = 1000
+	defaultTaggingTimeoutSec = 30
+	defaultTaggingQuestion   = "Does the tag \"{name}\" apply to this meme? The tag means: {description}"
+	defaultTaggingTrueDesc   = "The meme clearly shows or is about \"{name}\"."
+	defaultTaggingFalseDesc  = "\"{name}\" is not in the meme or only loosely related to it."
+)
+
+// TaggingProvider is the provider of tagging: Provider, or the extractor's.
+func (c *Config) TaggingProvider() string {
+	if c.Tagging != nil && c.Tagging.Provider != "" {
+		return c.Tagging.Provider
+	}
+	if c.ExtractorProvider == TaggingProviderOpenRouter {
+		return TaggingProviderOpenRouter
+	}
+	return TaggingProviderGemini
+}
+
+func (c *TaggingConfig) ThresholdOrDefault() float64 {
+	if c == nil || c.Threshold <= 0 {
+		return DefaultTaggingThreshold
+	}
+	return c.Threshold
+}
+
+func (c *TaggingConfig) MaxTagsOrDefault() int {
+	if c == nil || c.MaxTags <= 0 {
+		return DefaultTaggingMaxTags
+	}
+	return c.MaxTags
+}
+
+func (c *TaggingConfig) MaxQuestionsOrDefault() int {
+	if c == nil || c.MaxQuestions <= 0 {
+		return DefaultTaggingMaxQuestions
+	}
+	return c.MaxQuestions
+}
+
+func (c *TaggingConfig) TimeoutOrDefault() time.Duration {
+	if c == nil || c.TimeoutSeconds <= 0 {
+		return defaultTaggingTimeoutSec * time.Second
+	}
+	return time.Duration(c.TimeoutSeconds) * time.Second
+}
+
+// QuestionTemplates are the question, true and false description templates.
+func (c *TaggingConfig) QuestionTemplates() (question, trueDesc, falseDesc string) {
+	question, trueDesc, falseDesc = defaultTaggingQuestion, defaultTaggingTrueDesc, defaultTaggingFalseDesc
+	if c == nil {
+		return
+	}
+	if c.QuestionTemplate != "" {
+		question = c.QuestionTemplate
+	}
+	if c.TrueDescription != "" {
+		trueDesc = c.TrueDescription
+	}
+	if c.FalseDescription != "" {
+		falseDesc = c.FalseDescription
+	}
+	return
+}
+
+func (c *TaggingConfig) validate() error {
+	if c == nil {
+		return nil
+	}
+	switch c.Provider {
+	case "", TaggingProviderOpenRouter, TaggingProviderGemini:
+	default:
+		return fmt.Errorf("tagging.provider %q is not openrouter or gemini", c.Provider)
+	}
+	if c.Threshold < 0 || c.Threshold >= 1 {
+		return fmt.Errorf("tagging.threshold %v must be in (0, 1)", c.Threshold)
+	}
+	if c.MaxQuestions < 0 || c.MaxQuestions > MaxTaggingQuestions {
+		return fmt.Errorf("tagging.max-questions %d must be in [1, %d]", c.MaxQuestions, MaxTaggingQuestions)
+	}
+	return nil
+}
+
 type OpenRouterEmbeddingConfig struct {
 	ApiKey string `mapstructure:"apikey"`
 	Model  string `mapstructure:"model"`
@@ -193,6 +328,7 @@ type Config struct {
 	OpenRouterExtractor *OpenRouterExtractorConfig       `mapstructure:"openrouter-extractor"`
 	OpenRouterEmbedding *OpenRouterEmbeddingConfig       `mapstructure:"openrouter-embedding"`
 	Audd                *AuddConfig                      `mapstructure:"audd"`
+	Tagging             *TaggingConfig                   `mapstructure:"tagging"`
 	Postgres            *PostgresConfig                  `mapstructure:"postgres"`
 	Job                 *JobConfig                       `mapstructure:"job"`
 	Kafka               *KafkaConfig                     `mapstructure:"kafka"`
@@ -229,6 +365,9 @@ func (c *Config) Validate() error {
 	k := c.Kafka
 	if k.GroupId == "" || k.RequestTopic == "" || k.ResponseTopic == "" || k.FfmpegRequestTopic == "" || k.FfmpegResponseTopic == "" {
 		return fmt.Errorf("kafka: GroupId and all four topics are required")
+	}
+	if err := c.Tagging.validate(); err != nil {
+		return err
 	}
 	if c.FfmpegService.RetentionSeconds <= c.Job.DeadlineSeconds {
 		return fmt.Errorf("ffmpeg-service.RetentionSeconds (%d) must exceed job.DeadlineSeconds (%d): "+
