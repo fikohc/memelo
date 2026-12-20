@@ -171,7 +171,7 @@ func (e *engineImpl) kick(id uuid.UUID) {
 // start runs a job this pod leased already.
 func (e *engineImpl) start(j *entity.Job) {
 	if !e.reserve(j.Id) {
-		// Running here already: the lease is ours either way and expires.
+		// A kick reserved it: its TryLease takes over the lease this claim took.
 		return
 	}
 	e.wg.Go(func() {

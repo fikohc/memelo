@@ -40,8 +40,8 @@ type JobStorage interface {
 	// stored job is returned and created is false.
 	Create(ctx context.Context, job *entity.Job) (stored *entity.Job, created bool, err error)
 	Get(ctx context.Context, id uuid.UUID) (*entity.Job, error)
-	// TryLease leases an unfinished job that is not waiting; nil if it is
-	// leased, waiting or finished.
+	// TryLease leases an unfinished job that is not waiting; nil if another
+	// owner leases it, or it is waiting or finished.
 	TryLease(ctx context.Context, id uuid.UUID, owner string, lease time.Duration) (*entity.Job, error)
 	// ClaimRunnable leases unfinished jobs that are due and not waiting.
 	ClaimRunnable(ctx context.Context, owner string, lease time.Duration, limit int) ([]entity.Job, error)
@@ -92,9 +92,13 @@ const (
 	argTerminal = "terminal"
 )
 
+// tryLeaseSql also takes a lease this pod holds: the scheduler may have
+// claimed the job for this pod while a kick had reserved its worker, and then
+// the claim's run is dropped. The kick reserved the job first, so nothing else
+// on this pod runs it.
 const tryLeaseSql = `
 UPDATE telegram_job SET locked_by = @owner, locked_until = now() + @lease * interval '1 second', version = version + 1
-WHERE id = @id AND status NOT IN @terminal AND NOT waiting AND (locked_until IS NULL OR locked_until < now())
+WHERE id = @id AND status NOT IN @terminal AND NOT waiting AND (locked_until IS NULL OR locked_until < now() OR locked_by = @owner)
 RETURNING *`
 
 const claimRunnableSql = `
