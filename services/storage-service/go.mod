@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	connectrpc.com/connect v1.19.1
+	github.com/AudDMusic/audd-go v1.5.22
 	github.com/OpenRouterTeam/go-sdk v0.4.1
 	github.com/avast/retry-go/v4 v4.7.0
 	github.com/bluele/gcache v0.0.2

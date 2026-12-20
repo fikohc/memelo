@@ -126,3 +126,69 @@ func TestSliceVideoWithOverlap_InvalidIntervalOverlap(t *testing.T) {
 		t.Fatal("expected error when interval <= overlap")
 	}
 }
+
+// minimalVideoWithAudio is minimalVideo with a sine audio track.
+func minimalVideoWithAudio(t *testing.T, durationSec int) temp.Data {
+	t.Helper()
+
+	f, err := os.CreateTemp("", "test-video-audio-*.mp4")
+	if err != nil {
+		t.Fatalf("minimalVideoWithAudio: create temp file: %v", err)
+	}
+	f.Close()
+	t.Cleanup(func() { _ = os.Remove(f.Name()) })
+
+	cmd := exec.Command("ffmpeg",
+		"-f", "lavfi", "-i", fmt.Sprintf("color=c=0x336699:s=32x32:r=2:d=%d", durationSec),
+		"-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=440:duration=%d", durationSec),
+		"-c:v", "libx264", "-c:a", "aac",
+		"-t", fmt.Sprintf("%d", durationSec), "-y", "-loglevel", "quiet",
+		f.Name(),
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("minimalVideoWithAudio: ffmpeg: %v\n%s", err, out)
+	}
+
+	data, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatalf("minimalVideoWithAudio: read: %v", err)
+	}
+	return temp.DataBytes(data)
+}
+
+func TestExtractAudio(t *testing.T) {
+	video := minimalVideoWithAudio(t, 1)
+	defer video.Close()
+
+	audio, err := ExtractAudio(context.Background(), testCfg(), video, testLogger())
+	if err != nil {
+		t.Fatalf("ExtractAudio: %v", err)
+	}
+	if audio == nil {
+		t.Fatal("ExtractAudio returned no audio for a video with an audio track")
+	}
+	defer audio.Close()
+
+	data, err := audio.ReadAll()
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	// An mp3 starts with an ID3 tag or a frame sync.
+	if len(data) < 3 || !(string(data[:3]) == "ID3" || (data[0] == 0xFF && data[1]&0xE0 == 0xE0)) {
+		t.Fatalf("ExtractAudio did not produce an mp3, got %d bytes", len(data))
+	}
+}
+
+func TestExtractAudio_NoAudioStream(t *testing.T) {
+	video := minimalVideo(t, 1)
+	defer video.Close()
+
+	audio, err := ExtractAudio(context.Background(), testCfg(), video, testLogger())
+	if err != nil {
+		t.Fatalf("ExtractAudio: %v", err)
+	}
+	if audio != nil {
+		audio.Close()
+		t.Fatal("ExtractAudio returned audio for a video without an audio track")
+	}
+}

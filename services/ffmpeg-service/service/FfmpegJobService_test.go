@@ -293,6 +293,29 @@ func TestSubmit_ConvertToMp4(t *testing.T) {
 	assertObjectExists(t, job.Result.OutputS3Path)
 }
 
+// TestSubmit_ExtractAudio_NoAudio: a video without audio completes with no
+// output instead of failing.
+func TestSubmit_ExtractAudio_NoAudio(t *testing.T) {
+	svc := newTestJobService(t, 2)
+	inputPath := minimalVideoS3Path(t)
+
+	jobId, err := submit(context.Background(), svc, entity.JobRequest{
+		InputS3Path: inputPath,
+		Action:      entity.ActionExtractAudio,
+	})
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+
+	job := waitForJob(t, svc, jobId, 10*time.Second)
+	if job.Status != entity.JobStatusCompleted {
+		t.Fatalf("job status = %v, err = %v", job.Status, job.Error)
+	}
+	if job.Result.OutputS3Path != "" {
+		t.Fatalf("expected no output, got %+v", job.Result)
+	}
+}
+
 func TestSubmit_SliceVideo(t *testing.T) {
 	svc := newTestJobService(t, 2)
 	ctx := context.Background()

@@ -97,6 +97,25 @@ func TestHandle_ValidRequest_SubmitsJob(t *testing.T) {
 	}
 }
 
+func TestHandle_ExtractAudioRequest_SubmitsJob(t *testing.T) {
+	jobs, pub := &fakeJobService{}, &fakePublisher{}
+	id := uuid.New()
+	ev := &v1.FfmpegJobRequestEvent{
+		JobId:       id.String(),
+		InputS3Path: "in.mp4",
+		Action:      &v1.FfmpegJobRequestEvent_ExtractAudio{ExtractAudio: &v1.ExtractAudioAction{}},
+	}
+
+	if err := newHandler(jobs, pub).handle(context.Background(), record(t, ev)); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+
+	want := entity.JobRequest{InputS3Path: "in.mp4", Action: entity.ActionExtractAudio}
+	if got := jobs.submitted[id]; got != want {
+		t.Fatalf("submitted = %+v, want %+v", got, want)
+	}
+}
+
 func TestHandle_DuplicateRequest_SubmitsSameJobId(t *testing.T) {
 	jobs, pub := &fakeJobService{}, &fakePublisher{}
 	h := newHandler(jobs, pub)

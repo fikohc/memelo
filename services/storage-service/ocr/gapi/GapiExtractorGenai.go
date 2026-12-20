@@ -17,6 +17,7 @@ const onScreenTextProp = "on_screen_text"
 const audioTranscriptProp = "audio_transcript"
 const audioTrackProp = "audio_track"
 const captionProp = "caption"
+const hasMusicProp = "has_music"
 
 type GeminiExtractor struct {
 	client  *genai.Client
@@ -50,25 +51,49 @@ func NewGeminiExtractor(cfg *conf.Config) (ocr.LlmMediaExtractor, error) {
 	}, nil
 }
 
-func (g *GeminiExtractor) buildTool() *genai.Tool {
+// buildTool is the extraction tool of a media kind: audio has no on-screen
+// text, video and audio say whether music plays.
+func (g *GeminiExtractor) buildTool(kind ocr.ToolKind) *genai.Tool {
 	c := g.cfg
+
+	props := map[string]*genai.Schema{
+		audioTranscriptProp: {Type: genai.TypeString, Description: c.OutputToolTranscriptionDesc},
+		audioTrackProp:      {Type: genai.TypeString, Description: c.OutputToolAudioTrackDesc},
+		captionProp:         {Type: genai.TypeString, Description: c.OutputToolCaptionDesc},
+	}
+	var ordering []string
+	if kind.HasOnScreenText() {
+		props[onScreenTextProp] = &genai.Schema{Type: genai.TypeString, Description: c.OutputToolOnScreenTextDesc}
+		ordering = append(ordering, onScreenTextProp)
+	}
+	ordering = append(ordering, audioTranscriptProp, audioTrackProp)
+	if kind.HasMusicFlag() {
+		props[hasMusicProp] = &genai.Schema{Type: genai.TypeBoolean, Description: c.OutputToolHasMusicDesc}
+		ordering = append(ordering, hasMusicProp)
+	}
+	ordering = append(ordering, captionProp)
 
 	return &genai.Tool{
 		FunctionDeclarations: []*genai.FunctionDeclaration{{
 			Name:        "extract_metadata",
 			Description: c.OutputToolDescription,
 			Parameters: &genai.Schema{
-				Type: genai.TypeObject,
-				Properties: map[string]*genai.Schema{
-					onScreenTextProp:    {Type: genai.TypeString, Description: c.OutputToolOnScreenTextDesc},
-					audioTranscriptProp: {Type: genai.TypeString, Description: c.OutputToolTranscriptionDesc},
-					audioTrackProp:      {Type: genai.TypeString, Description: c.OutputToolAudioTrackDesc},
-					captionProp:         {Type: genai.TypeString, Description: c.OutputToolCaptionDesc},
-				},
+				Type:             genai.TypeObject,
+				Properties:       props,
 				Required:         []string{captionProp},
-				PropertyOrdering: []string{onScreenTextProp, audioTranscriptProp, audioTrackProp, captionProp},
+				PropertyOrdering: ordering,
 			},
 		}},
+	}
+}
+
+func parseResult(args map[string]any) *ocr.MediaExtractResult {
+	return &ocr.MediaExtractResult{
+		OnScreenText:    stringArg(args, onScreenTextProp),
+		AudioTranscript: stringArg(args, audioTranscriptProp),
+		AudioTrack:      stringArg(args, audioTrackProp),
+		Caption:         stringArg(args, captionProp),
+		HasMusic:        boolArg(args, hasMusicProp),
 	}
 }
 
@@ -96,18 +121,18 @@ func (g *GeminiExtractor) buildMediaPart(ctx context.Context, data temp.Data, mi
 }
 
 func (g *GeminiExtractor) ProcessImage(ctx context.Context, data temp.Data) (*ocr.MediaExtractResult, error) {
-	return g.processWithPrompt(ctx, data, "image/jpeg", g.cfg.ModelImage, g.cfg.ImageExtractPrompt)
+	return g.processWithPrompt(ctx, data, "image/jpeg", g.cfg.ModelImage, g.cfg.ImageExtractPrompt, ocr.ToolKindImage)
 }
 
 func (g *GeminiExtractor) ProcessVideo(ctx context.Context, data temp.Data) (*ocr.MediaExtractResult, error) {
-	return g.processWithPrompt(ctx, data, "video/mp4", g.cfg.ModelVideo, g.cfg.VideoExtractPrompt)
+	return g.processWithPrompt(ctx, data, "video/mp4", g.cfg.ModelVideo, g.cfg.VideoExtractPrompt, ocr.ToolKindVideo)
 }
 
 func (g *GeminiExtractor) ProcessAudio(ctx context.Context, data temp.Data) (*ocr.MediaExtractResult, error) {
-	return g.processWithPrompt(ctx, data, "audio/mpeg", g.cfg.ModelAudio, g.cfg.AudioExtractPrompt)
+	return g.processWithPrompt(ctx, data, "audio/mpeg", g.cfg.ModelAudio, g.cfg.AudioExtractPrompt, ocr.ToolKindAudio)
 }
 
-func (g *GeminiExtractor) processWithPrompt(ctx context.Context, data temp.Data, mimeType string, model string, prompt string) (*ocr.MediaExtractResult, error) {
+func (g *GeminiExtractor) processWithPrompt(ctx context.Context, data temp.Data, mimeType string, model string, prompt string, kind ocr.ToolKind) (*ocr.MediaExtractResult, error) {
 	g.slogger.InfoContext(ctx, "process start", "mimeType", mimeType)
 
 	var result *ocr.MediaExtractResult
@@ -130,7 +155,7 @@ func (g *GeminiExtractor) processWithPrompt(ctx context.Context, data temp.Data,
 			model,
 			contents,
 			&genai.GenerateContentConfig{
-				Tools: []*genai.Tool{g.buildTool()},
+				Tools: []*genai.Tool{g.buildTool(kind)},
 				ToolConfig: &genai.ToolConfig{
 					FunctionCallingConfig: &genai.FunctionCallingConfig{
 						Mode:                 genai.FunctionCallingConfigModeAny,
@@ -146,13 +171,7 @@ func (g *GeminiExtractor) processWithPrompt(ctx context.Context, data temp.Data,
 		for _, cand := range resp.Candidates {
 			for _, part := range cand.Content.Parts {
 				if part.FunctionCall != nil && part.FunctionCall.Name == toolName {
-					args := part.FunctionCall.Args
-					result = &ocr.MediaExtractResult{
-						OnScreenText:    stringArg(args, onScreenTextProp),
-						AudioTranscript: stringArg(args, audioTranscriptProp),
-						AudioTrack:      stringArg(args, audioTrackProp),
-						Caption:         stringArg(args, captionProp),
-					}
+					result = parseResult(part.FunctionCall.Args)
 					return nil
 				}
 			}
@@ -189,7 +208,7 @@ func (g *GeminiExtractor) CombineResults(ctx context.Context, results []ocr.Medi
 
 		const toolName = "extract_metadata"
 		resp, err := g.client.Models.GenerateContent(ctx, g.cfg.ModelImage, contents, &genai.GenerateContentConfig{
-			Tools: []*genai.Tool{g.buildTool()},
+			Tools: []*genai.Tool{g.buildTool(ocr.ToolKindImage)},
 			ToolConfig: &genai.ToolConfig{
 				FunctionCallingConfig: &genai.FunctionCallingConfig{
 					Mode:                 genai.FunctionCallingConfigModeAny,
@@ -204,13 +223,7 @@ func (g *GeminiExtractor) CombineResults(ctx context.Context, results []ocr.Medi
 		for _, cand := range resp.Candidates {
 			for _, part := range cand.Content.Parts {
 				if part.FunctionCall != nil && part.FunctionCall.Name == toolName {
-					args := part.FunctionCall.Args
-					result = &ocr.MediaExtractResult{
-						OnScreenText:    stringArg(args, onScreenTextProp),
-						AudioTranscript: stringArg(args, audioTranscriptProp),
-						AudioTrack:      stringArg(args, audioTrackProp),
-						Caption:         stringArg(args, captionProp),
-					}
+					result = parseResult(part.FunctionCall.Args)
 					return nil
 				}
 			}

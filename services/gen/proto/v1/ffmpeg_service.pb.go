@@ -91,6 +91,7 @@ type SubmitFfmpegJobRequest struct {
 	//	*SubmitFfmpegJobRequest_ExtractThumbnail
 	//	*SubmitFfmpegJobRequest_ConvertToMp4
 	//	*SubmitFfmpegJobRequest_SliceVideo
+	//	*SubmitFfmpegJobRequest_ExtractAudio
 	Action        isSubmitFfmpegJobRequest_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -174,6 +175,15 @@ func (x *SubmitFfmpegJobRequest) GetSliceVideo() *SliceVideoAction {
 	return nil
 }
 
+func (x *SubmitFfmpegJobRequest) GetExtractAudio() *ExtractAudioAction {
+	if x != nil {
+		if x, ok := x.Action.(*SubmitFfmpegJobRequest_ExtractAudio); ok {
+			return x.ExtractAudio
+		}
+	}
+	return nil
+}
+
 type isSubmitFfmpegJobRequest_Action interface {
 	isSubmitFfmpegJobRequest_Action()
 }
@@ -190,11 +200,17 @@ type SubmitFfmpegJobRequest_SliceVideo struct {
 	SliceVideo *SliceVideoAction `protobuf:"bytes,5,opt,name=slice_video,json=sliceVideo,proto3,oneof"`
 }
 
+type SubmitFfmpegJobRequest_ExtractAudio struct {
+	ExtractAudio *ExtractAudioAction `protobuf:"bytes,6,opt,name=extract_audio,json=extractAudio,proto3,oneof"`
+}
+
 func (*SubmitFfmpegJobRequest_ExtractThumbnail) isSubmitFfmpegJobRequest_Action() {}
 
 func (*SubmitFfmpegJobRequest_ConvertToMp4) isSubmitFfmpegJobRequest_Action() {}
 
 func (*SubmitFfmpegJobRequest_SliceVideo) isSubmitFfmpegJobRequest_Action() {}
+
+func (*SubmitFfmpegJobRequest_ExtractAudio) isSubmitFfmpegJobRequest_Action() {}
 
 type ExtractThumbnailAction struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -268,6 +284,43 @@ func (*ConvertToMp4Action) Descriptor() ([]byte, []int) {
 	return file_proto_v1_ffmpeg_service_proto_rawDescGZIP(), []int{2}
 }
 
+// ExtractAudioAction extracts the audio track of a video as mp3.
+type ExtractAudioAction struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExtractAudioAction) Reset() {
+	*x = ExtractAudioAction{}
+	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExtractAudioAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExtractAudioAction) ProtoMessage() {}
+
+func (x *ExtractAudioAction) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExtractAudioAction.ProtoReflect.Descriptor instead.
+func (*ExtractAudioAction) Descriptor() ([]byte, []int) {
+	return file_proto_v1_ffmpeg_service_proto_rawDescGZIP(), []int{3}
+}
+
 type SliceVideoAction struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	IntervalSeconds int32                  `protobuf:"varint,1,opt,name=interval_seconds,json=intervalSeconds,proto3" json:"interval_seconds,omitempty"`
@@ -278,7 +331,7 @@ type SliceVideoAction struct {
 
 func (x *SliceVideoAction) Reset() {
 	*x = SliceVideoAction{}
-	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[3]
+	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -290,7 +343,7 @@ func (x *SliceVideoAction) String() string {
 func (*SliceVideoAction) ProtoMessage() {}
 
 func (x *SliceVideoAction) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[3]
+	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -303,7 +356,7 @@ func (x *SliceVideoAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SliceVideoAction.ProtoReflect.Descriptor instead.
 func (*SliceVideoAction) Descriptor() ([]byte, []int) {
-	return file_proto_v1_ffmpeg_service_proto_rawDescGZIP(), []int{3}
+	return file_proto_v1_ffmpeg_service_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SliceVideoAction) GetIntervalSeconds() int32 {
@@ -329,7 +382,7 @@ type SubmitFfmpegJobResponse struct {
 
 func (x *SubmitFfmpegJobResponse) Reset() {
 	*x = SubmitFfmpegJobResponse{}
-	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[4]
+	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -341,7 +394,7 @@ func (x *SubmitFfmpegJobResponse) String() string {
 func (*SubmitFfmpegJobResponse) ProtoMessage() {}
 
 func (x *SubmitFfmpegJobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[4]
+	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -354,7 +407,7 @@ func (x *SubmitFfmpegJobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitFfmpegJobResponse.ProtoReflect.Descriptor instead.
 func (*SubmitFfmpegJobResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_ffmpeg_service_proto_rawDescGZIP(), []int{4}
+	return file_proto_v1_ffmpeg_service_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SubmitFfmpegJobResponse) GetJobId() string {
@@ -373,7 +426,7 @@ type GetFfmpegJobStatusRequest struct {
 
 func (x *GetFfmpegJobStatusRequest) Reset() {
 	*x = GetFfmpegJobStatusRequest{}
-	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[5]
+	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -385,7 +438,7 @@ func (x *GetFfmpegJobStatusRequest) String() string {
 func (*GetFfmpegJobStatusRequest) ProtoMessage() {}
 
 func (x *GetFfmpegJobStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[5]
+	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -398,7 +451,7 @@ func (x *GetFfmpegJobStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFfmpegJobStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetFfmpegJobStatusRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_ffmpeg_service_proto_rawDescGZIP(), []int{5}
+	return file_proto_v1_ffmpeg_service_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetFfmpegJobStatusRequest) GetJobId() string {
@@ -419,7 +472,7 @@ type VideoSliceResult struct {
 
 func (x *VideoSliceResult) Reset() {
 	*x = VideoSliceResult{}
-	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[6]
+	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -431,7 +484,7 @@ func (x *VideoSliceResult) String() string {
 func (*VideoSliceResult) ProtoMessage() {}
 
 func (x *VideoSliceResult) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[6]
+	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -444,7 +497,7 @@ func (x *VideoSliceResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VideoSliceResult.ProtoReflect.Descriptor instead.
 func (*VideoSliceResult) Descriptor() ([]byte, []int) {
-	return file_proto_v1_ffmpeg_service_proto_rawDescGZIP(), []int{6}
+	return file_proto_v1_ffmpeg_service_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *VideoSliceResult) GetS3Path() string {
@@ -483,7 +536,7 @@ type GetFfmpegJobStatusResponse struct {
 
 func (x *GetFfmpegJobStatusResponse) Reset() {
 	*x = GetFfmpegJobStatusResponse{}
-	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[7]
+	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -495,7 +548,7 @@ func (x *GetFfmpegJobStatusResponse) String() string {
 func (*GetFfmpegJobStatusResponse) ProtoMessage() {}
 
 func (x *GetFfmpegJobStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[7]
+	mi := &file_proto_v1_ffmpeg_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -508,7 +561,7 @@ func (x *GetFfmpegJobStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFfmpegJobStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetFfmpegJobStatusResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_ffmpeg_service_proto_rawDescGZIP(), []int{7}
+	return file_proto_v1_ffmpeg_service_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetFfmpegJobStatusResponse) GetJobId() string {
@@ -550,17 +603,19 @@ var File_proto_v1_ffmpeg_service_proto protoreflect.FileDescriptor
 
 const file_proto_v1_ffmpeg_service_proto_rawDesc = "" +
 	"\n" +
-	"\x1dproto/v1/ffmpeg_service.proto\x12\x0fproto.memelo.v1\"\xde\x02\n" +
+	"\x1dproto/v1/ffmpeg_service.proto\x12\x0fproto.memelo.v1\"\xaa\x03\n" +
 	"\x16SubmitFfmpegJobRequest\x12\"\n" +
 	"\rinput_s3_path\x18\x01 \x01(\tR\vinputS3Path\x12+\n" +
 	"\x11retention_seconds\x18\x02 \x01(\x05R\x10retentionSeconds\x12V\n" +
 	"\x11extract_thumbnail\x18\x03 \x01(\v2'.proto.memelo.v1.ExtractThumbnailActionH\x00R\x10extractThumbnail\x12K\n" +
 	"\x0econvert_to_mp4\x18\x04 \x01(\v2#.proto.memelo.v1.ConvertToMp4ActionH\x00R\fconvertToMp4\x12D\n" +
 	"\vslice_video\x18\x05 \x01(\v2!.proto.memelo.v1.SliceVideoActionH\x00R\n" +
-	"sliceVideoB\b\n" +
+	"sliceVideo\x12J\n" +
+	"\rextract_audio\x18\x06 \x01(\v2#.proto.memelo.v1.ExtractAudioActionH\x00R\fextractAudioB\b\n" +
 	"\x06action\"\x18\n" +
 	"\x16ExtractThumbnailAction\"\x14\n" +
-	"\x12ConvertToMp4Action\"f\n" +
+	"\x12ConvertToMp4Action\"\x14\n" +
+	"\x12ExtractAudioAction\"f\n" +
 	"\x10SliceVideoAction\x12)\n" +
 	"\x10interval_seconds\x18\x01 \x01(\x05R\x0fintervalSeconds\x12'\n" +
 	"\x0foverlap_seconds\x18\x02 \x01(\x05R\x0eoverlapSeconds\"0\n" +
@@ -605,33 +660,35 @@ func file_proto_v1_ffmpeg_service_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_v1_ffmpeg_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_proto_v1_ffmpeg_service_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_proto_v1_ffmpeg_service_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_proto_v1_ffmpeg_service_proto_goTypes = []any{
 	(FfmpegJobState)(0),                // 0: proto.memelo.v1.FfmpegJobState
 	(*SubmitFfmpegJobRequest)(nil),     // 1: proto.memelo.v1.SubmitFfmpegJobRequest
 	(*ExtractThumbnailAction)(nil),     // 2: proto.memelo.v1.ExtractThumbnailAction
 	(*ConvertToMp4Action)(nil),         // 3: proto.memelo.v1.ConvertToMp4Action
-	(*SliceVideoAction)(nil),           // 4: proto.memelo.v1.SliceVideoAction
-	(*SubmitFfmpegJobResponse)(nil),    // 5: proto.memelo.v1.SubmitFfmpegJobResponse
-	(*GetFfmpegJobStatusRequest)(nil),  // 6: proto.memelo.v1.GetFfmpegJobStatusRequest
-	(*VideoSliceResult)(nil),           // 7: proto.memelo.v1.VideoSliceResult
-	(*GetFfmpegJobStatusResponse)(nil), // 8: proto.memelo.v1.GetFfmpegJobStatusResponse
+	(*ExtractAudioAction)(nil),         // 4: proto.memelo.v1.ExtractAudioAction
+	(*SliceVideoAction)(nil),           // 5: proto.memelo.v1.SliceVideoAction
+	(*SubmitFfmpegJobResponse)(nil),    // 6: proto.memelo.v1.SubmitFfmpegJobResponse
+	(*GetFfmpegJobStatusRequest)(nil),  // 7: proto.memelo.v1.GetFfmpegJobStatusRequest
+	(*VideoSliceResult)(nil),           // 8: proto.memelo.v1.VideoSliceResult
+	(*GetFfmpegJobStatusResponse)(nil), // 9: proto.memelo.v1.GetFfmpegJobStatusResponse
 }
 var file_proto_v1_ffmpeg_service_proto_depIdxs = []int32{
 	2, // 0: proto.memelo.v1.SubmitFfmpegJobRequest.extract_thumbnail:type_name -> proto.memelo.v1.ExtractThumbnailAction
 	3, // 1: proto.memelo.v1.SubmitFfmpegJobRequest.convert_to_mp4:type_name -> proto.memelo.v1.ConvertToMp4Action
-	4, // 2: proto.memelo.v1.SubmitFfmpegJobRequest.slice_video:type_name -> proto.memelo.v1.SliceVideoAction
-	0, // 3: proto.memelo.v1.GetFfmpegJobStatusResponse.state:type_name -> proto.memelo.v1.FfmpegJobState
-	7, // 4: proto.memelo.v1.GetFfmpegJobStatusResponse.slices:type_name -> proto.memelo.v1.VideoSliceResult
-	1, // 5: proto.memelo.v1.FfmpegService.SubmitJob:input_type -> proto.memelo.v1.SubmitFfmpegJobRequest
-	6, // 6: proto.memelo.v1.FfmpegService.GetJobStatus:input_type -> proto.memelo.v1.GetFfmpegJobStatusRequest
-	5, // 7: proto.memelo.v1.FfmpegService.SubmitJob:output_type -> proto.memelo.v1.SubmitFfmpegJobResponse
-	8, // 8: proto.memelo.v1.FfmpegService.GetJobStatus:output_type -> proto.memelo.v1.GetFfmpegJobStatusResponse
-	7, // [7:9] is the sub-list for method output_type
-	5, // [5:7] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	5, // 2: proto.memelo.v1.SubmitFfmpegJobRequest.slice_video:type_name -> proto.memelo.v1.SliceVideoAction
+	4, // 3: proto.memelo.v1.SubmitFfmpegJobRequest.extract_audio:type_name -> proto.memelo.v1.ExtractAudioAction
+	0, // 4: proto.memelo.v1.GetFfmpegJobStatusResponse.state:type_name -> proto.memelo.v1.FfmpegJobState
+	8, // 5: proto.memelo.v1.GetFfmpegJobStatusResponse.slices:type_name -> proto.memelo.v1.VideoSliceResult
+	1, // 6: proto.memelo.v1.FfmpegService.SubmitJob:input_type -> proto.memelo.v1.SubmitFfmpegJobRequest
+	7, // 7: proto.memelo.v1.FfmpegService.GetJobStatus:input_type -> proto.memelo.v1.GetFfmpegJobStatusRequest
+	6, // 8: proto.memelo.v1.FfmpegService.SubmitJob:output_type -> proto.memelo.v1.SubmitFfmpegJobResponse
+	9, // 9: proto.memelo.v1.FfmpegService.GetJobStatus:output_type -> proto.memelo.v1.GetFfmpegJobStatusResponse
+	8, // [8:10] is the sub-list for method output_type
+	6, // [6:8] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_ffmpeg_service_proto_init() }
@@ -643,15 +700,16 @@ func file_proto_v1_ffmpeg_service_proto_init() {
 		(*SubmitFfmpegJobRequest_ExtractThumbnail)(nil),
 		(*SubmitFfmpegJobRequest_ConvertToMp4)(nil),
 		(*SubmitFfmpegJobRequest_SliceVideo)(nil),
+		(*SubmitFfmpegJobRequest_ExtractAudio)(nil),
 	}
-	file_proto_v1_ffmpeg_service_proto_msgTypes[7].OneofWrappers = []any{}
+	file_proto_v1_ffmpeg_service_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_ffmpeg_service_proto_rawDesc), len(file_proto_v1_ffmpeg_service_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

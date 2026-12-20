@@ -28,10 +28,11 @@ Creating a meme, replacing a meme's media and recomputing memes run as persisten
 - A job's inputs live in a params table of its type, one row per job keyed by `job_id` (`create_meme_params`, `update_media_params`, `recompute_params`; `entity.JobParams`). They are written with the job (children too) and never change; `JobStorage` loads them on every read and rejects a job whose params don't match its type. A `recompute_item` copies its batch's options into its own row. `job` keeps only what the engine uses (type, media type, status, parent, account, lease/wake/version, data, result).
 
 - A job's `status` is its current state. Each (job type, media type, status) has one `job.State` registered with fx group tag `job_states`; `job.NewRegistry` fails at startup if a status of a flow has no state. Flows (`service/job/Registry.go`):
-  - `create_meme` / `recompute_item`: NEW → HASHING → ENCODING → PROCESSING → FRAMING → EMBEDDING → DEDUPLICATING → EXTRACTING → SAVING → DONE (or DUPLICATE / FAILED)
+  - `create_meme` / `recompute_item`: NEW → HASHING → ENCODING → PROCESSING → FRAMING → EMBEDDING → DEDUPLICATING → EXTRACTING → AUDIO_EXTRACTING → RECOGNIZING_MUSIC → SAVING → DONE (or DUPLICATE / FAILED)
   - `update_media`: NEW → ENCODING → FRAMING → PROCESSING → SAVING → DONE (replaces the original or the thumbnail in place)
   - `recompute_batch`: NEW → LISTING → WAITING_CHILDREN → DONE
   - FRAMING asks ffmpeg for video frames: one per slice when the embedder has no video input (`LlmEmbeddingExtractor.EmbedsVideoAsFrames`, OpenRouter), or one to size a replaced video. Image FRAMING is a skip state.
+  - Music: EXTRACTING's LLM tool says per slice whether music plays (`has_music` → `Result.HasMusic`). If any slice has music and `ocr.MusicRecognizer` is enabled (AudD, `audd.api-token`), AUDIO_EXTRACTING asks ffmpeg for the audio (`extract_audio`, mp3) of at most `audd.max-slices` (default 2) of those slices, evenly spaced (`pickEvenly`). RECOGNIZING_MUSIC (EP54) sends them to AudD by presigned URL. A match replaces the slice's and the meme's `AudioTrack`; otherwise the LLM's stays. A slice without an audio stream gets no output and is skipped. Both are skip states for images.
 - `job.LocalState` runs in-process under the job's lease; `job.RemoteState` sends requests to ffmpeg-service over Kafka and the job waits **without a lease** until a response wakes it; nothing ever polls another service. `Applies` skips a status for a job (e.g. recompute options).
 - States live in `service/MemeJobStates.go` / `service/UpdateMediaJobStates.go` / `service/RecomputeJobStates.go` and reuse the `EP*` pipeline steps through `jobPipeline`, which rebuilds a `MetadataPipelineContext` from the job's persisted `JobData` and stores the outputs back. States hold no DB/Kafka logic.
 - Locks: lease (`locked_by`/`locked_until`, heartbeat at lease/3); every state write is fenced by `version` (taking a lease increments it); a waiting job is released only if `wake_seq` didn't change, so a response arriving meanwhile is never missed.
@@ -42,7 +43,7 @@ Creating a meme, replacing a meme's media and recomputing memes run as persisten
 
 ### Pipeline steps
 
-Steps live in `services/storage-service/service/EP*.go` (`EP00` hash, `EP10` dup by hash, `EP20` encode, `EP30` embedding, `EP40` dup by embedding, `EP52` LLM extract, `EP60` thumbnail). The job flow decides their order; there is no step sequencer. Video encoding, slicing and frame extraction are remote states, not steps; `MediaEncoderService` encodes images only. `MetadataInputContext.SeedImageId` makes duplicate checks skip the meme being recomputed.
+Steps live in `services/storage-service/service/EP*.go` (`EP00` hash, `EP10` dup by hash, `EP20` encode, `EP30` embedding, `EP40` dup by embedding, `EP52` LLM extract, `EP54` music recognition, `EP60` thumbnail). The job flow decides their order; there is no step sequencer. Video encoding, slicing, frame extraction and audio extraction are remote states, not steps; `MediaEncoderService` encodes images only. `MetadataInputContext.SeedImageId` makes duplicate checks skip the meme being recomputed.
 
 ## telegram-service meme jobs
 

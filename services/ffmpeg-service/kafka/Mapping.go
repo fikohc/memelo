@@ -33,6 +33,8 @@ func toJobRequest(ev *v1.FfmpegJobRequestEvent) (uuid.UUID, entity.JobRequest, e
 		req.Action = entity.ActionExtractThumbnail
 	case *v1.FfmpegJobRequestEvent_ConvertToMp4:
 		req.Action = entity.ActionConvertToMp4
+	case *v1.FfmpegJobRequestEvent_ExtractAudio:
+		req.Action = entity.ActionExtractAudio
 	case *v1.FfmpegJobRequestEvent_SliceVideo:
 		if action.SliceVideo.IntervalSeconds <= action.SliceVideo.OverlapSeconds {
 			return jobId, entity.JobRequest{}, fmt.Errorf("interval_seconds (%d) must be greater than overlap_seconds (%d)",
