@@ -52,7 +52,7 @@ Two services need extra credentials to actually do anything (both start fine wit
 
 ### Gemini vs OpenRouter
 
-`storage-service` picks its LLM backend per config — `extractor-provider` (captions/OCR) and `embedder-provider` (search vectors) can each independently be `gemini` or `openrouter`.
+`storage-service` picks its LLM backend per config — `extractor.provider` (captions/OCR), `embedder.provider` (search vectors) and `tagger.provider` (image tags) can each independently be `gemini` or `openrouter`. Each block has a `gemini-config` and an `openrouter-config` (API key, endpoint, models); the extractor's and tagger's prompts are shared by both providers (`prompts`).
 
 - **Video embeddings**: Gemini embeds the whole video natively in one call. OpenRouter has no video embedding API — it grabs a single frame (via `ffmpeg-service`) and embeds that image instead. Gemini gives better video search quality; OpenRouter is simpler to set up.
 - **API keys**: env vars `GEMINI_API_KEY` / `OPENROUTER_API_KEY` (root `.env`) feed both the extractor and embedder for that provider. No Vertex AI project or Google ADC file is required — both providers authenticate with a plain API key.

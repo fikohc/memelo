@@ -20,13 +20,14 @@ const hasMusicProp = "has_music"
 
 type GeminiExtractor struct {
 	client  *genai.Client
-	cfg     *conf.GeminiExtractorConfig
+	models  *conf.ExtractorProviderConfig
+	prompts *conf.ExtractorPrompts
 	wrapper *ocr.ConnectorWrapper
 	slogger *slog.Logger
 }
 
 func NewGeminiExtractor(cfg *conf.Config) (ocr.LlmMediaExtractor, error) {
-	c := cfg.GeminiExtractor
+	c := cfg.Extractor.ProviderConfig()
 	clientCfg := &genai.ClientConfig{}
 	if c.ApiKey != "" {
 		clientCfg.APIKey = c.ApiKey
@@ -44,7 +45,8 @@ func NewGeminiExtractor(cfg *conf.Config) (ocr.LlmMediaExtractor, error) {
 
 	return &GeminiExtractor{
 		client:  client,
-		cfg:     c,
+		models:  c,
+		prompts: cfg.Extractor.PromptsOrEmpty(),
 		wrapper: ocr.NewConnectorWrapper(0.5, 3),
 		slogger: logger,
 	}, nil
@@ -53,7 +55,7 @@ func NewGeminiExtractor(cfg *conf.Config) (ocr.LlmMediaExtractor, error) {
 // buildTool is the extraction tool of a media kind: audio has no on-screen
 // text, video and audio say whether music plays.
 func (g *GeminiExtractor) buildTool(kind ocr.ToolKind) *genai.Tool {
-	c := g.cfg
+	c := g.prompts
 
 	props := map[string]*genai.Schema{
 		audioTranscriptProp: {Type: genai.TypeString, Description: c.OutputToolTranscriptionDesc},
@@ -118,15 +120,15 @@ func (g *GeminiExtractor) buildMediaPart(ctx context.Context, data temp.Data, mi
 }
 
 func (g *GeminiExtractor) ProcessImage(ctx context.Context, data temp.Data) (*ocr.MediaExtractResult, error) {
-	return g.processWithPrompt(ctx, data, "image/jpeg", g.cfg.ModelImage, g.cfg.ImageExtractPrompt, ocr.ToolKindImage)
+	return g.processWithPrompt(ctx, data, "image/jpeg", g.models.ModelImage, g.prompts.ImageExtractPrompt, ocr.ToolKindImage)
 }
 
 func (g *GeminiExtractor) ProcessVideo(ctx context.Context, data temp.Data) (*ocr.MediaExtractResult, error) {
-	return g.processWithPrompt(ctx, data, "video/mp4", g.cfg.ModelVideo, g.cfg.VideoExtractPrompt, ocr.ToolKindVideo)
+	return g.processWithPrompt(ctx, data, "video/mp4", g.models.ModelVideo, g.prompts.VideoExtractPrompt, ocr.ToolKindVideo)
 }
 
 func (g *GeminiExtractor) ProcessAudio(ctx context.Context, data temp.Data) (*ocr.MediaExtractResult, error) {
-	return g.processWithPrompt(ctx, data, "audio/mpeg", g.cfg.ModelAudio, g.cfg.AudioExtractPrompt, ocr.ToolKindAudio)
+	return g.processWithPrompt(ctx, data, "audio/mpeg", g.models.ModelAudio, g.prompts.AudioExtractPrompt, ocr.ToolKindAudio)
 }
 
 func (g *GeminiExtractor) processWithPrompt(ctx context.Context, data temp.Data, mimeType string, model string, prompt string, kind ocr.ToolKind) (*ocr.MediaExtractResult, error) {
@@ -185,7 +187,7 @@ func (g *GeminiExtractor) processWithPrompt(ctx context.Context, data temp.Data,
 
 func (g *GeminiExtractor) CombineResults(ctx context.Context, results []ocr.MediaExtractResult) (*ocr.MediaExtractResult, error) {
 	var sb strings.Builder
-	sb.WriteString(g.cfg.CombinePrompt)
+	sb.WriteString(g.prompts.CombinePrompt)
 	sb.WriteString("\n\n")
 	for i, r := range results {
 		_, err := fmt.Fprintf(&sb, "Segment %d:\non_screen_text: %s\naudio_transcript: %s\ncaption: %s\n\n",
@@ -204,7 +206,7 @@ func (g *GeminiExtractor) CombineResults(ctx context.Context, results []ocr.Medi
 		}
 
 		const toolName = "extract_metadata"
-		resp, err := g.client.Models.GenerateContent(ctx, g.cfg.ModelImage, contents, &genai.GenerateContentConfig{
+		resp, err := g.client.Models.GenerateContent(ctx, g.models.ModelImage, contents, &genai.GenerateContentConfig{
 			Tools: []*genai.Tool{g.buildTool(ocr.ToolKindImage)},
 			ToolConfig: &genai.ToolConfig{
 				FunctionCallingConfig: &genai.FunctionCallingConfig{
@@ -268,14 +270,14 @@ func (g *GeminiExtractor) CheckDuplicate(ctx context.Context, a temp.Data, b tem
 
 		contents := []*genai.Content{
 			genai.NewContentFromParts([]*genai.Part{
-				{Text: g.cfg.DuplicatePrompt},
+				{Text: g.prompts.DuplicatePrompt},
 				partA,
 				partB,
 			}, genai.RoleUser),
 		}
 
 		const toolName = "check_duplicate"
-		resp, err := g.client.Models.GenerateContent(ctx, g.cfg.ModelImage, contents, &genai.GenerateContentConfig{
+		resp, err := g.client.Models.GenerateContent(ctx, g.models.ModelImage, contents, &genai.GenerateContentConfig{
 			Tools: []*genai.Tool{g.buildDuplicateTool()},
 			ToolConfig: &genai.ToolConfig{
 				FunctionCallingConfig: &genai.FunctionCallingConfig{

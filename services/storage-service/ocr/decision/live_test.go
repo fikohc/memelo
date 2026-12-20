@@ -87,3 +87,35 @@ func TestLiveGemini(t *testing.T) {
 	}
 	runLive(t, gapi.NewGeminiDecisionClient(&http.Client{Timeout: time.Minute}, "", key, "", "medium"))
 }
+
+// Chat mode: the same candidates through a chat model. The model is
+// LIVE_OPENROUTER_CHAT_MODEL / LIVE_GEMINI_CHAT_MODEL, or the config.yaml
+// extractor default.
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func TestLiveOpenRouterChat(t *testing.T) {
+	key := os.Getenv("OPENROUTER_API_KEY")
+	if key == "" {
+		t.Skip("OPENROUTER_API_KEY is not set")
+	}
+	model := envOr("LIVE_OPENROUTER_CHAT_MODEL", "google/gemini-3-flash-preview")
+	runLive(t, openrouter.NewOpenRouterChatDecisionClient(&http.Client{Timeout: time.Minute}, "", key, model, ""))
+}
+
+func TestLiveGeminiChat(t *testing.T) {
+	key := os.Getenv("GEMINI_API_KEY")
+	if key == "" {
+		t.Skip("GEMINI_API_KEY is not set")
+	}
+	client, err := gapi.NewGeminiChatDecisionClient(&http.Client{Timeout: time.Minute}, "", key, envOr("LIVE_GEMINI_CHAT_MODEL", "gemini-helium"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runLive(t, client)
+}

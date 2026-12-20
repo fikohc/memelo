@@ -73,24 +73,6 @@ type FfmpegServiceConfig struct {
 	RetentionSeconds int
 }
 
-type GeminiExtractorConfig struct {
-	ApiKey                      string `mapstructure:"apikey"`
-	ApiEndpoint                 string `mapstructure:"apiendpoint"`
-	ModelAudio                  string `mapstructure:"model-audio"`
-	ModelVideo                  string `mapstructure:"model-video"`
-	ModelImage                  string `mapstructure:"model-image"`
-	ImageExtractPrompt          string `mapstructure:"image-extract-prompt"`
-	VideoExtractPrompt          string `mapstructure:"video-extract-prompt"`
-	AudioExtractPrompt          string `mapstructure:"audio-extract-prompt"`
-	CombinePrompt               string `mapstructure:"combine-prompt"`
-	DuplicatePrompt             string `mapstructure:"duplicate-prompt"`
-	OutputToolDescription       string `mapstructure:"output-tool-description"`
-	OutputToolTranscriptionDesc string `mapstructure:"output-tool-transcription-desc"`
-	OutputToolOnScreenTextDesc  string `mapstructure:"output-tool-on-screen-text-desc"`
-	OutputToolCaptionDesc       string `mapstructure:"output-tool-caption-desc"`
-	OutputToolHasMusicDesc      string `mapstructure:"output-tool-has-music-desc"`
-}
-
 // AuddConfig configures music recognition by AudD (https://docs.audd.io).
 // Without an ApiToken music recognition is off.
 type AuddConfig struct {
@@ -111,17 +93,43 @@ func (c *AuddConfig) SlicesLimit() int {
 	return c.MaxSlices
 }
 
-type GeminiEmbeddingConfig struct {
-	ApiKey      string `mapstructure:"apikey"`
-	ApiEndpoint string `mapstructure:"apiendpoint"`
-	Model       string `mapstructure:"model"`
+// LLM providers of extractor.provider, embedder.provider and tagger.provider.
+const (
+	ProviderOpenRouter = "openrouter"
+	ProviderGemini     = "gemini"
+)
+
+func validProvider(key, p string) error {
+	switch p {
+	case "", ProviderOpenRouter, ProviderGemini:
+		return nil
+	}
+	return fmt.Errorf("%s %q is not openrouter or gemini", key, p)
 }
 
-type OpenRouterExtractorConfig struct {
-	ApiKey                      string `mapstructure:"apikey"`
-	ModelAudio                  string `mapstructure:"model-audio"`
-	ModelVideo                  string `mapstructure:"model-video"`
-	ModelImage                  string `mapstructure:"model-image"`
+// ExtractorConfig (extractor:) configures the chat LLM that extracts text,
+// captions and music from media and compares images for duplicates.
+type ExtractorConfig struct {
+	// Provider is gemini (default) or openrouter.
+	Provider   string                   `mapstructure:"provider"`
+	OpenRouter *ExtractorProviderConfig `mapstructure:"openrouter-config"`
+	Gemini     *ExtractorProviderConfig `mapstructure:"gemini-config"`
+	Prompts    *ExtractorPrompts        `mapstructure:"prompts"`
+}
+
+// ExtractorProviderConfig is the connection and the models of one provider.
+type ExtractorProviderConfig struct {
+	ApiKey string `mapstructure:"apikey"`
+	// ApiEndpoint overrides the provider's endpoint; empty is the default.
+	ApiEndpoint string `mapstructure:"apiendpoint"`
+	ModelImage  string `mapstructure:"model-image"`
+	ModelVideo  string `mapstructure:"model-video"`
+	ModelAudio  string `mapstructure:"model-audio"`
+}
+
+// ExtractorPrompts are the prompts and tool descriptions of the extractor,
+// the same for every provider.
+type ExtractorPrompts struct {
 	ImageExtractPrompt          string `mapstructure:"image-extract-prompt"`
 	VideoExtractPrompt          string `mapstructure:"video-extract-prompt"`
 	AudioExtractPrompt          string `mapstructure:"audio-extract-prompt"`
@@ -134,46 +142,155 @@ type OpenRouterExtractorConfig struct {
 	OutputToolHasMusicDesc      string `mapstructure:"output-tool-has-music-desc"`
 }
 
-// Tagging providers (TaggingConfig.Provider).
+// ProviderName is Provider, or gemini.
+func (c *ExtractorConfig) ProviderName() string {
+	if c != nil && c.Provider != "" {
+		return c.Provider
+	}
+	return ProviderGemini
+}
+
+// ProviderConfig is the config of the selected provider, never nil.
+func (c *ExtractorConfig) ProviderConfig() *ExtractorProviderConfig {
+	var pc *ExtractorProviderConfig
+	if c != nil {
+		pc = c.Gemini
+		if c.ProviderName() == ProviderOpenRouter {
+			pc = c.OpenRouter
+		}
+	}
+	if pc == nil {
+		return &ExtractorProviderConfig{}
+	}
+	return pc
+}
+
+// PromptsOrEmpty is Prompts, never nil.
+func (c *ExtractorConfig) PromptsOrEmpty() *ExtractorPrompts {
+	if c == nil || c.Prompts == nil {
+		return &ExtractorPrompts{}
+	}
+	return c.Prompts
+}
+
+func (c *ExtractorConfig) validate() error {
+	if c == nil {
+		return nil
+	}
+	return validProvider("extractor.provider", c.Provider)
+}
+
+// EmbedderConfig (embedder:) configures the model of the search vectors.
+type EmbedderConfig struct {
+	// Provider is gemini (default) or openrouter.
+	Provider   string                  `mapstructure:"provider"`
+	OpenRouter *EmbedderProviderConfig `mapstructure:"openrouter-config"`
+	Gemini     *EmbedderProviderConfig `mapstructure:"gemini-config"`
+}
+
+// EmbedderProviderConfig is the connection and the model of one provider.
+type EmbedderProviderConfig struct {
+	ApiKey string `mapstructure:"apikey"`
+	// ApiEndpoint overrides the provider's endpoint; empty is the default.
+	ApiEndpoint string `mapstructure:"apiendpoint"`
+	Model       string `mapstructure:"model"`
+}
+
+// ProviderName is Provider, or gemini.
+func (c *EmbedderConfig) ProviderName() string {
+	if c != nil && c.Provider != "" {
+		return c.Provider
+	}
+	return ProviderGemini
+}
+
+// ProviderConfig is the config of the selected provider, never nil.
+func (c *EmbedderConfig) ProviderConfig() *EmbedderProviderConfig {
+	var pc *EmbedderProviderConfig
+	if c != nil {
+		pc = c.Gemini
+		if c.ProviderName() == ProviderOpenRouter {
+			pc = c.OpenRouter
+		}
+	}
+	if pc == nil {
+		return &EmbedderProviderConfig{}
+	}
+	return pc
+}
+
+func (c *EmbedderConfig) validate() error {
+	if c == nil {
+		return nil
+	}
+	return validProvider("embedder.provider", c.Provider)
+}
+
+// Tagging modes (TaggerConfig.Mode).
 const (
-	TaggingProviderOpenRouter = "openrouter"
-	TaggingProviderGemini     = "gemini"
+	// TaggingModeDecision asks a decision model (Gemini Decision).
+	TaggingModeDecision = "decision"
+	// TaggingModeChat asks a chat model, like the extractor's, with one
+	// forced tool call.
+	TaggingModeChat = "chat"
 )
 
-// TaggingConfig configures image tagging by the Gemini Decision model, via
-// OpenRouter or the Gemini API. Without tagging.apikey tagging is off.
-type TaggingConfig struct {
-	// Provider is openrouter or gemini; empty follows extractor-provider.
+// TaggerConfig (tagger:) configures image tagging via OpenRouter or the
+// Gemini API, by a decision model or a chat model. Without the API key of
+// the provider tagging is off.
+type TaggerConfig struct {
+	// Provider is openrouter or gemini; empty follows extractor.provider.
 	Provider string `mapstructure:"provider"`
-	// Model is the decision model; empty is the provider's Gemini Decision 2.
-	Model string `mapstructure:"model"`
-	// ApiKey of the provider; empty turns tagging off.
-	ApiKey string `mapstructure:"apikey"`
-	// BaseUrl overrides the provider's endpoint.
-	BaseUrl string `mapstructure:"base-url"`
-	// Providers routes OpenRouter requests to these providers, in order.
-	Providers []string `mapstructure:"providers"`
-	// Resolution of the image sent to the Gemini API (low, medium, high).
-	Resolution string `mapstructure:"resolution"`
+	// Mode is decision (default) or chat.
+	Mode       string                `mapstructure:"mode"`
+	OpenRouter *TaggerProviderConfig `mapstructure:"openrouter-config"`
+	Gemini     *TaggerProviderConfig `mapstructure:"gemini-config"`
+	Prompts    *TaggerPrompts        `mapstructure:"prompts"`
 	// Threshold is the probability from which a tag is applied; 0 means 0.6.
 	Threshold float64 `mapstructure:"threshold"`
 	// MaxTags caps the tags of a meme; 0 means 10.
 	MaxTags int `mapstructure:"max-tags"`
-	// MaxQuestions caps the tags asked in one request; 0 means 500.
+	// MaxQuestions caps the tags asked in one request; 0 means 500 (decision)
+	// or 100 (chat).
 	MaxQuestions int `mapstructure:"max-questions"`
 	// TimeoutSeconds of one request; 0 means 30.
 	TimeoutSeconds int `mapstructure:"timeout-seconds"`
-	// QuestionTemplate, TrueDescription and FalseDescription are the question
-	// asked per tag; {name} is the tag name, {description} its description.
+}
+
+// TaggerProviderConfig is the connection and the model of one provider.
+type TaggerProviderConfig struct {
+	// ApiKey; empty turns tagging off.
+	ApiKey string `mapstructure:"apikey"`
+	// ApiEndpoint overrides the provider's endpoint; empty is the default.
+	ApiEndpoint string `mapstructure:"apiendpoint"`
+	// Model; empty is the provider's Gemini Decision 2 in decision mode, the
+	// extractor's image model of the provider in chat mode.
+	Model string `mapstructure:"model"`
+	// Providers routes OpenRouter decision requests to these providers, in
+	// order (openrouter only).
+	Providers []string `mapstructure:"providers"`
+	// Resolution of the image sent to the Gemini decision API: low, medium,
+	// high (gemini only).
+	Resolution string `mapstructure:"resolution"`
+}
+
+// TaggerPrompts: the question asked per tag ({name} is the tag name,
+// {description} its description) and the instruction of chat mode. Empty
+// fields are built-in defaults.
+type TaggerPrompts struct {
 	QuestionTemplate string `mapstructure:"question-template"`
 	TrueDescription  string `mapstructure:"true-description"`
 	FalseDescription string `mapstructure:"false-description"`
+	// Chat is the instruction of chat mode, followed by the questions.
+	Chat string `mapstructure:"chat-prompt"`
 }
 
 const (
 	DefaultTaggingThreshold    = 0.6
 	DefaultTaggingMaxTags      = 10
 	DefaultTaggingMaxQuestions = 500
+	// DefaultTaggingChatMaxQuestions: a chat model writes every answer out.
+	DefaultTaggingChatMaxQuestions = 100
 	// MaxTaggingQuestions is the decision API's limit per request.
 	MaxTaggingQuestions      = 1000
 	defaultTaggingTimeoutSec = 30
@@ -182,39 +299,83 @@ const (
 	defaultTaggingFalseDesc  = "\"{name}\" is not in the meme or only loosely related to it."
 )
 
-// TaggingProvider is the provider of tagging: Provider, or the extractor's.
-func (c *Config) TaggingProvider() string {
-	if c.Tagging != nil && c.Tagging.Provider != "" {
-		return c.Tagging.Provider
+// TaggingMode is the tagging mode: tagger.mode, or decision.
+func (c *Config) TaggingMode() string {
+	if c.Tagger != nil && c.Tagger.Mode != "" {
+		return c.Tagger.Mode
 	}
-	if c.ExtractorProvider == TaggingProviderOpenRouter {
-		return TaggingProviderOpenRouter
-	}
-	return TaggingProviderGemini
+	return TaggingModeDecision
 }
 
-func (c *TaggingConfig) ThresholdOrDefault() float64 {
+// TaggingProvider is the provider of tagging: tagger.provider, or the
+// extractor's.
+func (c *Config) TaggingProvider() string {
+	if c.Tagger != nil && c.Tagger.Provider != "" {
+		return c.Tagger.Provider
+	}
+	return c.Extractor.ProviderName()
+}
+
+// TaggingProviderConfig is the tagger's config of the tagging provider,
+// never nil.
+func (c *Config) TaggingProviderConfig() *TaggerProviderConfig {
+	var pc *TaggerProviderConfig
+	if c.Tagger != nil {
+		pc = c.Tagger.Gemini
+		if c.TaggingProvider() == ProviderOpenRouter {
+			pc = c.Tagger.OpenRouter
+		}
+	}
+	if pc == nil {
+		return &TaggerProviderConfig{}
+	}
+	return pc
+}
+
+// TaggingChatModel is the model of chat mode: the tagger's model, or the
+// extractor's image model of the same provider.
+func (c *Config) TaggingChatModel() string {
+	if m := c.TaggingProviderConfig().Model; m != "" {
+		return m
+	}
+	if c.Extractor == nil {
+		return ""
+	}
+	pc := c.Extractor.Gemini
+	if c.TaggingProvider() == ProviderOpenRouter {
+		pc = c.Extractor.OpenRouter
+	}
+	if pc == nil {
+		return ""
+	}
+	return pc.ModelImage
+}
+
+func (c *TaggerConfig) ThresholdOrDefault() float64 {
 	if c == nil || c.Threshold <= 0 {
 		return DefaultTaggingThreshold
 	}
 	return c.Threshold
 }
 
-func (c *TaggingConfig) MaxTagsOrDefault() int {
+func (c *TaggerConfig) MaxTagsOrDefault() int {
 	if c == nil || c.MaxTags <= 0 {
 		return DefaultTaggingMaxTags
 	}
 	return c.MaxTags
 }
 
-func (c *TaggingConfig) MaxQuestionsOrDefault() int {
+func (c *TaggerConfig) MaxQuestionsOrDefault() int {
 	if c == nil || c.MaxQuestions <= 0 {
+		if c != nil && c.Mode == TaggingModeChat {
+			return DefaultTaggingChatMaxQuestions
+		}
 		return DefaultTaggingMaxQuestions
 	}
 	return c.MaxQuestions
 }
 
-func (c *TaggingConfig) TimeoutOrDefault() time.Duration {
+func (c *TaggerConfig) TimeoutOrDefault() time.Duration {
 	if c == nil || c.TimeoutSeconds <= 0 {
 		return defaultTaggingTimeoutSec * time.Second
 	}
@@ -222,44 +383,50 @@ func (c *TaggingConfig) TimeoutOrDefault() time.Duration {
 }
 
 // QuestionTemplates are the question, true and false description templates.
-func (c *TaggingConfig) QuestionTemplates() (question, trueDesc, falseDesc string) {
+func (c *TaggerConfig) QuestionTemplates() (question, trueDesc, falseDesc string) {
 	question, trueDesc, falseDesc = defaultTaggingQuestion, defaultTaggingTrueDesc, defaultTaggingFalseDesc
-	if c == nil {
+	if c == nil || c.Prompts == nil {
 		return
 	}
-	if c.QuestionTemplate != "" {
-		question = c.QuestionTemplate
+	if p := c.Prompts; p.QuestionTemplate != "" {
+		question = p.QuestionTemplate
 	}
-	if c.TrueDescription != "" {
-		trueDesc = c.TrueDescription
+	if p := c.Prompts; p.TrueDescription != "" {
+		trueDesc = p.TrueDescription
 	}
-	if c.FalseDescription != "" {
-		falseDesc = c.FalseDescription
+	if p := c.Prompts; p.FalseDescription != "" {
+		falseDesc = p.FalseDescription
 	}
 	return
 }
 
-func (c *TaggingConfig) validate() error {
+// ChatPrompt is prompts.chat-prompt; empty is the built-in prompt.
+func (c *TaggerConfig) ChatPrompt() string {
+	if c == nil || c.Prompts == nil {
+		return ""
+	}
+	return c.Prompts.Chat
+}
+
+func (c *TaggerConfig) validate() error {
 	if c == nil {
 		return nil
 	}
-	switch c.Provider {
-	case "", TaggingProviderOpenRouter, TaggingProviderGemini:
+	if err := validProvider("tagger.provider", c.Provider); err != nil {
+		return err
+	}
+	switch c.Mode {
+	case "", TaggingModeDecision, TaggingModeChat:
 	default:
-		return fmt.Errorf("tagging.provider %q is not openrouter or gemini", c.Provider)
+		return fmt.Errorf("tagger.mode %q is not decision or chat", c.Mode)
 	}
 	if c.Threshold < 0 || c.Threshold >= 1 {
-		return fmt.Errorf("tagging.threshold %v must be in (0, 1)", c.Threshold)
+		return fmt.Errorf("tagger.threshold %v must be in (0, 1)", c.Threshold)
 	}
 	if c.MaxQuestions < 0 || c.MaxQuestions > MaxTaggingQuestions {
-		return fmt.Errorf("tagging.max-questions %d must be in [1, %d]", c.MaxQuestions, MaxTaggingQuestions)
+		return fmt.Errorf("tagger.max-questions %d must be in [1, %d]", c.MaxQuestions, MaxTaggingQuestions)
 	}
 	return nil
-}
-
-type OpenRouterEmbeddingConfig struct {
-	ApiKey string `mapstructure:"apikey"`
-	Model  string `mapstructure:"model"`
 }
 
 type PostgresConfig struct {
@@ -312,26 +479,22 @@ type KafkaConfig struct {
 }
 
 type Config struct {
-	Server              *commonconfig.ServerConfig       `mapstructure:"server"`
-	Log                 *commonconfig.LoggingConfig      `mapstructure:"log"`
-	Search              *SearchConfig                    `mapstructure:"search"`
-	Extracting          *CommonExtractingConfig          `mapstructure:"extracting"`
-	MediaStorage        *commonconfig.MediaStorageConfig `mapstructure:"media-storage"`
-	TempStorage         *commonconfig.MediaStorageConfig `mapstructure:"temp-storage"`
-	MetadataDb          *MetadataDbConfig                `mapstructure:"metadata-db"`
-	ImageConverter      *ImageConverterConfig            `mapstructure:"image-converter"`
-	FfmpegService       *FfmpegServiceConfig             `mapstructure:"ffmpeg-service"`
-	GeminiExtractor     *GeminiExtractorConfig           `mapstructure:"gemini-extractor"`
-	GeminiEmbedding     *GeminiEmbeddingConfig           `mapstructure:"gemini-embedding"`
-	ExtractorProvider   string                           `mapstructure:"extractor-provider"`
-	EmbedderProvider    string                           `mapstructure:"embedder-provider"`
-	OpenRouterExtractor *OpenRouterExtractorConfig       `mapstructure:"openrouter-extractor"`
-	OpenRouterEmbedding *OpenRouterEmbeddingConfig       `mapstructure:"openrouter-embedding"`
-	Audd                *AuddConfig                      `mapstructure:"audd"`
-	Tagging             *TaggingConfig                   `mapstructure:"tagging"`
-	Postgres            *PostgresConfig                  `mapstructure:"postgres"`
-	Job                 *JobConfig                       `mapstructure:"job"`
-	Kafka               *KafkaConfig                     `mapstructure:"kafka"`
+	Server         *commonconfig.ServerConfig       `mapstructure:"server"`
+	Log            *commonconfig.LoggingConfig      `mapstructure:"log"`
+	Search         *SearchConfig                    `mapstructure:"search"`
+	Extracting     *CommonExtractingConfig          `mapstructure:"extracting"`
+	MediaStorage   *commonconfig.MediaStorageConfig `mapstructure:"media-storage"`
+	TempStorage    *commonconfig.MediaStorageConfig `mapstructure:"temp-storage"`
+	MetadataDb     *MetadataDbConfig                `mapstructure:"metadata-db"`
+	ImageConverter *ImageConverterConfig            `mapstructure:"image-converter"`
+	FfmpegService  *FfmpegServiceConfig             `mapstructure:"ffmpeg-service"`
+	Extractor      *ExtractorConfig                 `mapstructure:"extractor"`
+	Embedder       *EmbedderConfig                  `mapstructure:"embedder"`
+	Audd           *AuddConfig                      `mapstructure:"audd"`
+	Tagger         *TaggerConfig                    `mapstructure:"tagger"`
+	Postgres       *PostgresConfig                  `mapstructure:"postgres"`
+	Job            *JobConfig                       `mapstructure:"job"`
+	Kafka          *KafkaConfig                     `mapstructure:"kafka"`
 }
 
 func NewConfig() (*Config, error) {
@@ -366,7 +529,13 @@ func (c *Config) Validate() error {
 	if k.GroupId == "" || k.RequestTopic == "" || k.ResponseTopic == "" || k.FfmpegRequestTopic == "" || k.FfmpegResponseTopic == "" {
 		return fmt.Errorf("kafka: GroupId and all four topics are required")
 	}
-	if err := c.Tagging.validate(); err != nil {
+	if err := c.Extractor.validate(); err != nil {
+		return err
+	}
+	if err := c.Embedder.validate(); err != nil {
+		return err
+	}
+	if err := c.Tagger.validate(); err != nil {
 		return err
 	}
 	if c.FfmpegService.RetentionSeconds <= c.Job.DeadlineSeconds {

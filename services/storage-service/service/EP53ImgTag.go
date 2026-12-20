@@ -24,7 +24,7 @@ type ImgTagPipelineStep struct {
 
 	tags   storage.TagStorage
 	tagger ocr.LlmTagger
-	cfg    *conf.TaggingConfig
+	cfg    *conf.TaggerConfig
 	log    *slog.Logger
 }
 
@@ -120,7 +120,7 @@ func selectTags(scores []ocr.TagScore, vocabulary []entity.Tag, threshold float6
 	return tags
 }
 
-func NewImgTagPipelineStep(tags storage.TagStorage, tagger ocr.LlmTagger, cfg *conf.TaggingConfig) ExtractPipelineStep {
+func NewImgTagPipelineStep(tags storage.TagStorage, tagger ocr.LlmTagger, cfg *conf.TaggerConfig) ExtractPipelineStep {
 	return &ImgTagPipelineStep{
 		BasePipelineStep: BasePipelineStep{
 			typ: []entity.MetadataType{entity.ImageMetadataType},

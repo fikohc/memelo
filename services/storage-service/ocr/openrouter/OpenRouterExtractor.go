@@ -25,20 +25,18 @@ const orToolName = "extract_metadata"
 
 type OpenRouterExtractor struct {
 	client  *orsdk.OpenRouter
-	cfg     *conf.OpenRouterExtractorConfig
+	models  *conf.ExtractorProviderConfig
+	prompts *conf.ExtractorPrompts
 	wrapper *ocr.ConnectorWrapper
 	slogger *slog.Logger
 }
 
 func NewOpenRouterExtractor(cfg *conf.Config) (ocr.LlmMediaExtractor, error) {
-	c := cfg.OpenRouterExtractor
-	if c == nil {
-		return nil, fmt.Errorf("openrouter-extractor config is missing")
-	}
-	client := orsdk.New(orsdk.WithSecurity(c.ApiKey))
+	c := cfg.Extractor.ProviderConfig()
 	return &OpenRouterExtractor{
-		client:  client,
-		cfg:     c,
+		client:  newClient(c.ApiKey, c.ApiEndpoint),
+		models:  c,
+		prompts: cfg.Extractor.PromptsOrEmpty(),
 		wrapper: ocr.NewConnectorWrapper(2, 3),
 		slogger: slog.With("service", "OpenRouterExtractor"),
 	}, nil
@@ -50,16 +48,16 @@ func (e *OpenRouterExtractor) buildTool(kind ocr.ToolKind) components.ChatFuncti
 	const fieldType = "type"
 	const stringTyp = "string"
 	const fieldDescription = "description"
-	desc := e.cfg.OutputToolDescription
+	desc := e.prompts.OutputToolDescription
 	props := map[string]any{
-		orAudioTranscriptProp: map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolTranscriptionDesc},
-		orCaptionProp:         map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolCaptionDesc},
+		orAudioTranscriptProp: map[string]any{fieldType: stringTyp, fieldDescription: e.prompts.OutputToolTranscriptionDesc},
+		orCaptionProp:         map[string]any{fieldType: stringTyp, fieldDescription: e.prompts.OutputToolCaptionDesc},
 	}
 	if kind.HasOnScreenText() {
-		props[orOnScreenTextProp] = map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolOnScreenTextDesc}
+		props[orOnScreenTextProp] = map[string]any{fieldType: stringTyp, fieldDescription: e.prompts.OutputToolOnScreenTextDesc}
 	}
 	if kind.HasMusicFlag() {
-		props[orHasMusicProp] = map[string]any{fieldType: "boolean", fieldDescription: e.cfg.OutputToolHasMusicDesc}
+		props[orHasMusicProp] = map[string]any{fieldType: "boolean", fieldDescription: e.prompts.OutputToolHasMusicDesc}
 	}
 	return components.CreateChatFunctionToolChatFunctionToolFunction(components.ChatFunctionToolFunction{
 		Type: components.ChatFunctionToolTypeFunction,
@@ -84,7 +82,7 @@ func (e *OpenRouterExtractor) buildImageMessage(ctx context.Context, data temp.D
 	content := components.CreateChatUserMessageContentArrayOfChatContentItems([]components.ChatContentItems{
 		components.CreateChatContentItemsText(components.ChatContentText{
 			Type: components.ChatContentTextTypeText,
-			Text: e.cfg.ImageExtractPrompt,
+			Text: e.prompts.ImageExtractPrompt,
 		}),
 		components.CreateChatContentItemsImageURL(components.ChatContentImage{
 			Type:     components.ChatContentImageTypeImageURL,
@@ -103,7 +101,7 @@ func (e *OpenRouterExtractor) buildVideoMessage(ctx context.Context, data temp.D
 	content := components.CreateChatUserMessageContentArrayOfChatContentItems([]components.ChatContentItems{
 		components.CreateChatContentItemsText(components.ChatContentText{
 			Type: components.ChatContentTextTypeText,
-			Text: e.cfg.VideoExtractPrompt,
+			Text: e.prompts.VideoExtractPrompt,
 		}),
 		components.CreateChatContentItemsVideoURL(components.ChatContentVideo{
 			Type:     components.ChatContentVideoTypeVideoURL,
@@ -128,7 +126,7 @@ func (e *OpenRouterExtractor) buildAudioMessage(ctx context.Context, data temp.D
 	content := components.CreateChatUserMessageContentArrayOfChatContentItems([]components.ChatContentItems{
 		components.CreateChatContentItemsText(components.ChatContentText{
 			Type: components.ChatContentTextTypeText,
-			Text: e.cfg.AudioExtractPrompt,
+			Text: e.prompts.AudioExtractPrompt,
 		}),
 		components.CreateChatContentItemsInputAudio(components.ChatContentAudio{
 			InputAudio: components.ChatContentAudioInputAudio{
@@ -149,7 +147,7 @@ func (e *OpenRouterExtractor) ProcessAudio(ctx context.Context, data temp.Data) 
 		if err != nil {
 			return fmt.Errorf("ProcessAudio: %w", err)
 		}
-		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.cfg.ModelAudio, ocr.ToolKindAudio)
+		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.models.ModelAudio, ocr.ToolKindAudio)
 		if err != nil {
 			return fmt.Errorf("ProcessAudio: %w", err)
 		}
@@ -208,7 +206,7 @@ func (e *OpenRouterExtractor) ProcessImage(ctx context.Context, data temp.Data) 
 		if err != nil {
 			return err
 		}
-		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.cfg.ModelImage, ocr.ToolKindImage)
+		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.models.ModelImage, ocr.ToolKindImage)
 		if err != nil {
 			return fmt.Errorf("ProcessImage: %w", err)
 		}
@@ -230,7 +228,7 @@ func (e *OpenRouterExtractor) ProcessVideo(ctx context.Context, data temp.Data) 
 		if err != nil {
 			return fmt.Errorf("ProcessVideo: failed to build video message %w", err)
 		}
-		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.cfg.ModelVideo, ocr.ToolKindVideo)
+		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.models.ModelVideo, ocr.ToolKindVideo)
 		if err != nil {
 			return fmt.Errorf("ProcessVideo: %w", err)
 		}
@@ -247,7 +245,7 @@ func (e *OpenRouterExtractor) CombineResults(ctx context.Context, results []ocr.
 	e.slogger.InfoContext(ctx, "CombineResults start")
 
 	var sb strings.Builder
-	sb.WriteString(e.cfg.CombinePrompt)
+	sb.WriteString(e.prompts.CombinePrompt)
 	sb.WriteString("\n\n")
 	for i, r := range results {
 		_, err := fmt.Fprintf(&sb, "Segment %d:\non_screen_text: %s\naudio_transcript: %s\ncaption: %s\n\n",
@@ -263,7 +261,7 @@ func (e *OpenRouterExtractor) CombineResults(ctx context.Context, results []ocr.
 			Content: components.CreateChatUserMessageContentStr(sb.String()),
 		})
 		var err error
-		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.cfg.ModelImage, ocr.ToolKindImage)
+		result, err = e.sendChat(ctx, []components.ChatMessages{msg}, e.models.ModelImage, ocr.ToolKindImage)
 		if err != nil {
 			return fmt.Errorf("CombineResults: %w", err)
 		}
@@ -293,7 +291,7 @@ func (e *OpenRouterExtractor) CheckDuplicate(ctx context.Context, a temp.Data, b
 		content := components.CreateChatUserMessageContentArrayOfChatContentItems([]components.ChatContentItems{
 			components.CreateChatContentItemsText(components.ChatContentText{
 				Type: components.ChatContentTextTypeText,
-				Text: e.cfg.DuplicatePrompt,
+				Text: e.prompts.DuplicatePrompt,
 			}),
 			components.CreateChatContentItemsImageURL(components.ChatContentImage{
 				Type:     components.ChatContentImageTypeImageURL,
@@ -329,7 +327,7 @@ func (e *OpenRouterExtractor) CheckDuplicate(ctx context.Context, a temp.Data, b
 		})
 
 		resp, err := e.client.Chat.Send(ctx, components.ChatRequest{
-			Model:      &e.cfg.ModelImage,
+			Model:      &e.models.ModelImage,
 			Messages:   []components.ChatMessages{msg},
 			Tools:      []components.ChatFunctionTool{tool},
 			ToolChoice: &toolChoice,

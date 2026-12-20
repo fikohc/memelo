@@ -25,13 +25,9 @@ type OpenRouterEmbedder struct {
 }
 
 func NewOpenRouterEmbedder(cfg *conf.Config) (ocr.LlmEmbeddingExtractor, error) {
-	c := cfg.OpenRouterEmbedding
-	if c == nil {
-		return nil, fmt.Errorf("openrouter-embedding config is missing")
-	}
-	client := orsdk.New(orsdk.WithSecurity(c.ApiKey))
+	c := cfg.Embedder.ProviderConfig()
 	return &OpenRouterEmbedder{
-		client:  client,
+		client:  newClient(c.ApiKey, c.ApiEndpoint),
 		model:   c.Model,
 		wrapper: ocr.NewConnectorWrapper(10, 3),
 		slogger: slog.With("service", "OpenRouterEmbedder"),

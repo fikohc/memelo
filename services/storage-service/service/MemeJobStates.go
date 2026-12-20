@@ -753,7 +753,7 @@ func NewRecognizingMusicJobState(tmp commonservice.TmpDataService, recognizer oc
 }
 
 func NewTaggingJobState(tmp commonservice.TmpDataService, tags storage.TagStorage, tagger ocr.LlmTagger, cfg *conf.Config) job.State {
-	return &taggingState{p: newJobPipeline(tmp), tagger: tagger, step: NewImgTagPipelineStep(tags, tagger, cfg.Tagging)}
+	return &taggingState{p: newJobPipeline(tmp), tagger: tagger, step: NewImgTagPipelineStep(tags, tagger, cfg.Tagger)}
 }
 
 // NewVideoTaggingJobState fills TAGGING of video jobs: videos are not tagged yet.

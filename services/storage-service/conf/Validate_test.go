@@ -33,9 +33,12 @@ func TestValidate(t *testing.T) {
 		"sasl without password":    func(c *Config) { c.Kafka.SaslMechanism, c.Kafka.SaslUsername = "plain", "u" },
 		"no postgres":              func(c *Config) { c.Postgres = nil },
 		"retention below deadline": func(c *Config) { c.FfmpegService.RetentionSeconds = 30 },
-		"unknown tagging provider": func(c *Config) { c.Tagging = &TaggingConfig{Provider: "other"} },
-		"tagging threshold of 1":   func(c *Config) { c.Tagging = &TaggingConfig{Threshold: 1} },
-		"too many questions":       func(c *Config) { c.Tagging = &TaggingConfig{MaxQuestions: 1001} },
+		"unknown tagging provider": func(c *Config) { c.Tagger = &TaggerConfig{Provider: "other"} },
+		"unknown extractor":        func(c *Config) { c.Extractor = &ExtractorConfig{Provider: "other"} },
+		"unknown embedder":         func(c *Config) { c.Embedder = &EmbedderConfig{Provider: "other"} },
+		"tagging threshold of 1":   func(c *Config) { c.Tagger = &TaggerConfig{Threshold: 1} },
+		"too many questions":       func(c *Config) { c.Tagger = &TaggerConfig{MaxQuestions: 1001} },
+		"unknown tagging mode":     func(c *Config) { c.Tagger = &TaggerConfig{Mode: "other"} },
 	}
 	for name, mutate := range cases {
 		cfg := validConfig()
@@ -52,9 +55,9 @@ func TestTaggingProvider(t *testing.T) {
 		cfg  Config
 		want string
 	}{
-		{"defaults to gemini", Config{}, TaggingProviderGemini},
-		{"follows the extractor provider", Config{ExtractorProvider: "openrouter"}, TaggingProviderOpenRouter},
-		{"own provider wins", Config{ExtractorProvider: "openrouter", Tagging: &TaggingConfig{Provider: "gemini"}}, TaggingProviderGemini},
+		{"defaults to gemini", Config{}, ProviderGemini},
+		{"follows the extractor provider", Config{Extractor: &ExtractorConfig{Provider: "openrouter"}}, ProviderOpenRouter},
+		{"own provider wins", Config{Extractor: &ExtractorConfig{Provider: "openrouter"}, Tagger: &TaggerConfig{Provider: "gemini"}}, ProviderGemini},
 	}
 	for _, tc := range cases {
 		if got := tc.cfg.TaggingProvider(); got != tc.want {
@@ -64,7 +67,7 @@ func TestTaggingProvider(t *testing.T) {
 }
 
 func TestTaggingDefaults(t *testing.T) {
-	var c *TaggingConfig
+	var c *TaggerConfig
 	if c.ThresholdOrDefault() != DefaultTaggingThreshold || c.MaxTagsOrDefault() != DefaultTaggingMaxTags ||
 		c.MaxQuestionsOrDefault() != DefaultTaggingMaxQuestions {
 		t.Errorf("nil config defaults = %v %v %v", c.ThresholdOrDefault(), c.MaxTagsOrDefault(), c.MaxQuestionsOrDefault())
@@ -72,5 +75,58 @@ func TestTaggingDefaults(t *testing.T) {
 	q, td, fd := c.QuestionTemplates()
 	if q == "" || td == "" || fd == "" {
 		t.Errorf("default templates are empty")
+	}
+}
+
+func TestTaggingChatModel(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  Config
+		want string
+	}{
+		{"none", Config{}, ""},
+		{"openrouter extractor's image model", Config{Extractor: &ExtractorConfig{Provider: "openrouter", OpenRouter: &ExtractorProviderConfig{ModelImage: "or-img"}}}, "or-img"},
+		{"gemini extractor's image model", Config{Extractor: &ExtractorConfig{Gemini: &ExtractorProviderConfig{ModelImage: "g-img"}}}, "g-img"},
+		{"same provider as the tagger", Config{
+			Extractor: &ExtractorConfig{Provider: "gemini", OpenRouter: &ExtractorProviderConfig{ModelImage: "or-img"}},
+			Tagger:    &TaggerConfig{Provider: "openrouter"},
+		}, "or-img"},
+		{"own model wins", Config{
+			Extractor: &ExtractorConfig{Gemini: &ExtractorProviderConfig{ModelImage: "g-img"}},
+			Tagger:    &TaggerConfig{Gemini: &TaggerProviderConfig{Model: "mine"}},
+		}, "mine"},
+	}
+	for _, tc := range cases {
+		if got := tc.cfg.TaggingChatModel(); got != tc.want {
+			t.Errorf("%s: TaggingChatModel() = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	if (&Config{}).TaggingMode() != TaggingModeDecision {
+		t.Errorf("default mode is not decision")
+	}
+	if got := (&TaggerConfig{Mode: TaggingModeChat}).MaxQuestionsOrDefault(); got != DefaultTaggingChatMaxQuestions {
+		t.Errorf("chat max questions = %d", got)
+	}
+}
+
+func TestProviderConfig(t *testing.T) {
+	or := &ExtractorProviderConfig{ApiKey: "or"}
+	if got := (&ExtractorConfig{Provider: "openrouter", OpenRouter: or}).ProviderConfig(); got != or {
+		t.Errorf("extractor ProviderConfig() = %+v", got)
+	}
+	var none *ExtractorConfig
+	if none.ProviderConfig() == nil || none.PromptsOrEmpty() == nil || none.ProviderName() != ProviderGemini {
+		t.Errorf("nil extractor config has no defaults")
+	}
+	g := &EmbedderProviderConfig{Model: "m"}
+	if got := (&EmbedderConfig{Gemini: g}).ProviderConfig(); got != g {
+		t.Errorf("embedder ProviderConfig() = %+v", got)
+	}
+	c := Config{Tagger: &TaggerConfig{Provider: "openrouter", OpenRouter: &TaggerProviderConfig{ApiKey: "k"}, Gemini: &TaggerProviderConfig{ApiKey: "g"}}}
+	if c.TaggingProviderConfig().ApiKey != "k" {
+		t.Errorf("TaggingProviderConfig() is not the openrouter one")
+	}
+	if (&Config{}).TaggingProviderConfig() == nil {
+		t.Errorf("TaggingProviderConfig() of no tagger is nil")
 	}
 }
