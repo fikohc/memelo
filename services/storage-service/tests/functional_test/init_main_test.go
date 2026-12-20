@@ -31,6 +31,7 @@ const (
 var (
 	testFfmpeg      = &localFfmpegSender{}
 	testReplies     = &recordingPublisher{}
+	testMusic       = &MockMusicRecognizer{}
 	testJobs        storage.JobStorage
 	testObjects     storage.JobObjectStorage
 	testEngine      job.Engine
@@ -193,6 +194,7 @@ func resetState(t *testing.T) {
 	testMockEmb.Reset()
 	testFfmpeg.Reset()
 	testReplies.Reset()
+	testMusic.Reset()
 }
 
 // testClient returns a ready-to-use TestClient pointed at the running test server.

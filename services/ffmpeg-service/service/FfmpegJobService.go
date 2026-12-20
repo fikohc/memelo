@@ -397,6 +397,21 @@ func (s *ffmpegJobServiceImpl) runAction(ctx context.Context, job *entity.Ffmpeg
 		}
 		return entity.JobResult{OutputS3Path: s3Path}, nil
 
+	case entity.ActionExtractAudio:
+		audio, err := ffmpeg.ExtractAudio(ctx, s.ffmpegCfg, input, s.log)
+		if err != nil {
+			return entity.JobResult{}, fmt.Errorf("extract audio: %w", err)
+		}
+		if audio == nil {
+			// No audio stream: done without an output.
+			return entity.JobResult{}, nil
+		}
+		s3Path, err := s.uploadOutput(ctx, "audio/mpeg", audio)
+		if err != nil {
+			return entity.JobResult{}, fmt.Errorf("upload audio: %w", err)
+		}
+		return entity.JobResult{OutputS3Path: s3Path}, nil
+
 	case entity.ActionSliceVideo:
 		interval := time.Duration(job.IntervalSeconds) * time.Second
 		overlap := time.Duration(job.OverlapSeconds) * time.Second

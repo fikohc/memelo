@@ -35,7 +35,12 @@ const (
 	JobStatusEmbedding     JobStatus = "embedding"
 	JobStatusDeduplicating JobStatus = "deduplicating"
 	JobStatusExtracting    JobStatus = "extracting"
-	JobStatusSaving        JobStatus = "saving"
+	// JobStatusAudioExtracting asks ffmpeg for the audio of the video slices
+	// with music that go to music recognition.
+	JobStatusAudioExtracting JobStatus = "audio_extracting"
+	// JobStatusRecognizingMusic recognizes songs in that audio.
+	JobStatusRecognizingMusic JobStatus = "recognizing_music"
+	JobStatusSaving           JobStatus = "saving"
 )
 
 // Statuses of recompute batches, in flow order after JobStatusNew.
@@ -127,6 +132,8 @@ type JobSlice struct {
 	Path      string
 	// FramePath is a frame of the slice, for embedders that embed frames.
 	FramePath string `json:",omitempty"`
+	// AudioPath is the audio of the slice (mp3), for music recognition.
+	AudioPath string `json:",omitempty"`
 }
 
 // JobData is the pipeline data a job persists between its statuses. S3 paths
@@ -216,6 +223,7 @@ const (
 	FfmpegActionConvertToMp4     FfmpegAction = "convert_to_mp4"
 	FfmpegActionSliceVideo       FfmpegAction = "slice_video"
 	FfmpegActionExtractThumbnail FfmpegAction = "extract_thumbnail"
+	FfmpegActionExtractAudio     FfmpegAction = "extract_audio"
 )
 
 // FfmpegRequest is the payload of a request to ffmpeg-service.

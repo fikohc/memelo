@@ -62,7 +62,7 @@ job:
   CleanupIntervalSeconds: 60
 
 kafka:{{ include "memelo.kafka.connection" . }}
-  GroupId: ffmpeg-service
+  GroupId: {{ .Values.kafka.groups.ffmpeg }}
   RequestTopic: {{ .Values.kafka.topics.ffmpegRequest }}
   ResponseTopic: {{ .Values.kafka.topics.ffmpegResponse }}
 {{- end }}
@@ -147,7 +147,7 @@ job:
   TtlSeconds: 604800
 
 kafka:{{ include "memelo.kafka.connection" . }}
-  GroupId: storage-service
+  GroupId: {{ .Values.kafka.groups.storage }}
   RequestTopic: {{ .Values.kafka.topics.storageRequest }}
   ResponseTopic: {{ .Values.kafka.topics.storageResponse }}
   FfmpegRequestTopic: {{ .Values.kafka.topics.ffmpegRequest }}
@@ -169,7 +169,7 @@ gemini-extractor:
   output-tool-transcription-desc: "Audio transcription or speech-to-text content from the media. Preserve original language. Capture speech and music lyrics."
   output-tool-on-screen-text-desc: "Any text visible on screen (OCR). Preserve original language"
   output-tool-caption-desc: "A small caption summarizing the media content. Must not be more than 2-3 words"
-  output-tool-audio-track-desc: "An audio track, song, that is at sound background. If it is not famous, or it to quiet, or you not sure, ignore it"
+  output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
   combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
   duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
 
@@ -190,13 +190,18 @@ openrouter-extractor:
   output-tool-transcription-desc: "Audio transcription or speech-to-text content from the media. Preserve original language. Capture speech and music lyrics."
   output-tool-on-screen-text-desc: "Any text visible on screen (OCR). Preserve original language"
   output-tool-caption-desc: "A small caption summarizing the media content. Must not be more than 2-3 words"
-  output-tool-audio-track-desc: "An audio track, song, that is at sound background. If it is not famous, or it to quiet, or you not sure, ignore it"
+  output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
   combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
   duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
 
 openrouter-embedding:
   apikey: {{ .Values.secrets.openrouterApiKey }}
   model: {{ .Values.openrouter.embeddingModel }}
+
+audd:
+  api-token: {{ .Values.secrets.auddApiToken | default "" | quote }}
+  return: {{ .Values.audd.return | quote }}
+  max-slices: {{ .Values.audd.maxSlices }}
 {{- end }}
 
 {{- define "memelo.config.telegram-service" -}}
@@ -235,7 +240,7 @@ webhook:
   ExternalUrl: "https://{{ .Values.ingress.webhookDomain }}"
 
 kafka:{{ include "memelo.kafka.connection" . }}
-  GroupId: telegram-service
+  GroupId: {{ .Values.kafka.groups.telegram }}
   StorageRequestTopic: {{ .Values.kafka.topics.storageRequest }}
   StorageResponseTopic: {{ .Values.kafka.topics.storageResponse }}
   YoutubeRequestTopic: {{ .Values.kafka.topics.youtubeRequest }}
@@ -317,7 +322,7 @@ youtube:
   MaxDuration: 10
 
 kafka:{{ include "memelo.kafka.connection" . }}
-  GroupId: youtube-service
+  GroupId: {{ .Values.kafka.groups.youtube }}
   RequestTopic: {{ .Values.kafka.topics.youtubeRequest }}
   ResponseTopic: {{ .Values.kafka.topics.youtubeResponse }}
 {{- end }}
@@ -352,7 +357,7 @@ postgres:
   Dsn: "postgres://{{ .Values.secrets.postgresUser }}:{{ .Values.secrets.postgresPassword }}@{{ .Values.secrets.postgresHost }}:{{ .Values.secrets.postgresPort }}/{{ .Values.postgres.webappDb }}?sslmode=disable"
 
 kafka:{{ include "memelo.kafka.connection" . }}
-  GroupId: webapp-service
+  GroupId: {{ .Values.kafka.groups.webapp }}
   StorageRequestTopic: {{ .Values.kafka.topics.storageRequest }}
   StorageResponseTopic: {{ .Values.kafka.topics.storageResponse }}
 

@@ -25,6 +25,8 @@ type Result struct {
 	AudioTranscript string
 	AudioTrack      string
 	Caption         string
+	// HasMusic: the LLM heard music. For a video, any of its slices.
+	HasMusic bool `json:",omitempty"`
 }
 
 type ResultPerVideoSlice struct {

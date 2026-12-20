@@ -24,12 +24,16 @@ message SubmitFfmpegJobRequest {
     ExtractThumbnailAction extract_thumbnail = 3;
     ConvertToMp4Action convert_to_mp4 = 4;
     SliceVideoAction slice_video = 5;
+    ExtractAudioAction extract_audio = 6;
   }
 }
 
 message ExtractThumbnailAction {}
 
 message ConvertToMp4Action {}
+
+// ExtractAudioAction extracts the audio track of a video as mp3.
+message ExtractAudioAction {}
 
 message SliceVideoAction {
   int32 interval_seconds = 1;
