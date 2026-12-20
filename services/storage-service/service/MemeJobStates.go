@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -432,6 +434,111 @@ func (s *extractingState) Run(ctx context.Context, jc *job.JobContext) (job.Outc
 	return job.Next(), err
 }
 
+// --- AUDIO_EXTRACTING: audio of slices with music, by ffmpeg -----------------
+
+const kindAudioPrefix = "audio-"
+
+// needsMusicRecognition: the extraction ran and heard music in a slice.
+func needsMusicRecognition(recognizer ocr.MusicRecognizer, j *entity.Job) bool {
+	if !recognizer.Enabled() || !(isCreate(j) || recomputeOptions(j).ComputeExtractor) {
+		return false
+	}
+	return len(musicSliceIndexes(j)) > 0
+}
+
+// musicSliceIndexes are the indexes in Data.Slices of the slices the LLM
+// heard music in, in order.
+func musicSliceIndexes(j *entity.Job) []int {
+	var idx []int
+	for i, sl := range j.Data.Slices {
+		for _, r := range j.Data.ResultPerVideoSlices {
+			if r.SliceNumber == sl.Number && r.Result.HasMusic {
+				idx = append(idx, i)
+				break
+			}
+		}
+	}
+	return idx
+}
+
+// pickEvenly picks at most n of items, evenly spaced, the first and the last
+// included; with n = 1 the middle one.
+func pickEvenly(items []int, n int) []int {
+	k := len(items)
+	if n <= 0 || k == 0 {
+		return nil
+	}
+	if k <= n {
+		return slices.Clone(items)
+	}
+	if n == 1 {
+		return []int{items[(k-1)/2]}
+	}
+	picked := make([]int, 0, n)
+	for j := range n {
+		pos := int(math.Round(float64(j*(k-1)) / float64(n-1)))
+		picked = append(picked, items[pos])
+	}
+	return picked
+}
+
+type audioExtractingState struct {
+	recognizer ocr.MusicRecognizer
+	cfg        *conf.AuddConfig
+}
+
+func (s *audioExtractingState) Spec() job.StateSpec {
+	return mediaSpec(entity.JobStatusAudioExtracting, videoOnly)
+}
+func (s *audioExtractingState) Applies(j *entity.Job) bool {
+	return needsMusicRecognition(s.recognizer, j)
+}
+func (s *audioExtractingState) Send(_ context.Context, jc *job.JobContext) ([]job.OutboundRequest, error) {
+	picked := pickEvenly(musicSliceIndexes(jc.Job), s.cfg.SlicesLimit())
+	reqs := make([]job.OutboundRequest, 0, len(picked))
+	for _, i := range picked {
+		reqs = append(reqs, job.OutboundRequest{
+			Kind:    kindAudioPrefix + strconv.Itoa(i),
+			Payload: entity.FfmpegRequest{Action: entity.FfmpegActionExtractAudio, InputS3Path: jc.Job.Data.Slices[i].Path},
+		})
+	}
+	return reqs, nil
+}
+func (s *audioExtractingState) OnResponse(_ context.Context, jc *job.JobContext, req *entity.JobRequest) error {
+	videoSlices := jc.Job.Data.Slices
+	i, err := strconv.Atoi(strings.TrimPrefix(req.Kind, kindAudioPrefix))
+	if err != nil || !strings.HasPrefix(req.Kind, kindAudioPrefix) || i < 0 || i >= len(videoSlices) {
+		return job.Permanentf("unexpected %s response in %s", req.Kind, jc.Job.Status)
+	}
+	// No output: the slice has no audio stream, so nothing to recognize.
+	// Owned by ffmpeg-service, kept for its retention: never in our ledger.
+	videoSlices[i].AudioPath = req.Response.OutputS3Path
+	return nil
+}
+func (s *audioExtractingState) Done(context.Context, *job.JobContext) (job.Outcome, error) {
+	return job.Next(), nil
+}
+
+// --- RECOGNIZING_MUSIC: EP54 -------------------------------------------------
+
+type recognizingMusicState struct {
+	p          *jobPipeline
+	recognizer ocr.MusicRecognizer
+	step       ExtractPipelineStep
+}
+
+func (s *recognizingMusicState) Spec() job.StateSpec {
+	return mediaSpec(entity.JobStatusRecognizingMusic, videoOnly)
+}
+func (s *recognizingMusicState) Applies(j *entity.Job) bool {
+	return needsMusicRecognition(s.recognizer, j) &&
+		slices.ContainsFunc(j.Data.Slices, func(sl entity.JobSlice) bool { return sl.AudioPath != "" })
+}
+func (s *recognizingMusicState) Run(ctx context.Context, jc *job.JobContext) (job.Outcome, error) {
+	_, err := s.p.runStep(ctx, jc, s.step)
+	return job.Next(), err
+}
+
 // --- SAVING ------------------------------------------------------------------
 
 type savingState struct {
@@ -617,6 +724,25 @@ func NewDeduplicatingJobState(
 
 func NewExtractingJobState(tmp commonservice.TmpDataService, extractor ocr.LlmMediaExtractor) job.State {
 	return &extractingState{p: newJobPipeline(tmp), image: NewImgLlmExtractPipelineStep(extractor), vid: NewVidLlmExtractPipelineStep(extractor)}
+}
+
+func NewAudioExtractingJobState(recognizer ocr.MusicRecognizer, cfg *conf.Config) job.State {
+	return &audioExtractingState{recognizer: recognizer, cfg: cfg.Audd}
+}
+
+func NewRecognizingMusicJobState(tmp commonservice.TmpDataService, recognizer ocr.MusicRecognizer) job.State {
+	return &recognizingMusicState{p: newJobPipeline(tmp), recognizer: recognizer, step: NewVidRecognizeMusicPipelineStep(recognizer)}
+}
+
+// NewImageAudioExtractingJobState fills AUDIO_EXTRACTING of image jobs:
+// images have no audio.
+func NewImageAudioExtractingJobState() job.State {
+	return &skipState{spec: mediaSpec(entity.JobStatusAudioExtracting, imageOnly)}
+}
+
+// NewImageRecognizingMusicJobState fills RECOGNIZING_MUSIC of image jobs.
+func NewImageRecognizingMusicJobState() job.State {
+	return &skipState{spec: mediaSpec(entity.JobStatusRecognizingMusic, imageOnly)}
 }
 
 func NewSavingJobState(

@@ -12,6 +12,7 @@ const (
 	ActionExtractThumbnail ActionType = "extract_thumbnail"
 	ActionConvertToMp4     ActionType = "convert_to_mp4"
 	ActionSliceVideo       ActionType = "slice_video"
+	ActionExtractAudio     ActionType = "extract_audio"
 )
 
 type JobRequest struct {
@@ -31,7 +32,8 @@ type SliceResult struct {
 }
 
 type JobResult struct {
-	// extract_thumbnail / convert_to_mp4
+	// extract_thumbnail / convert_to_mp4 / extract_audio; empty for
+	// extract_audio of a video without audio.
 	OutputS3Path string `json:",omitempty"`
 	// slice_video
 	Slices []SliceResult `json:",omitempty"`

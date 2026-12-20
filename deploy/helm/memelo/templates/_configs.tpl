@@ -170,6 +170,7 @@ gemini-extractor:
   output-tool-on-screen-text-desc: "Any text visible on screen (OCR). Preserve original language"
   output-tool-caption-desc: "A small caption summarizing the media content. Must not be more than 2-3 words"
   output-tool-audio-track-desc: "An audio track, song, that is at sound background. If it is not famous, or it to quiet, or you not sure, ignore it"
+  output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
   combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
   duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
 
@@ -191,12 +192,18 @@ openrouter-extractor:
   output-tool-on-screen-text-desc: "Any text visible on screen (OCR). Preserve original language"
   output-tool-caption-desc: "A small caption summarizing the media content. Must not be more than 2-3 words"
   output-tool-audio-track-desc: "An audio track, song, that is at sound background. If it is not famous, or it to quiet, or you not sure, ignore it"
+  output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
   combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
   duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
 
 openrouter-embedding:
   apikey: {{ .Values.secrets.openrouterApiKey }}
   model: {{ .Values.openrouter.embeddingModel }}
+
+audd:
+  api-token: {{ .Values.secrets.auddApiToken | default "" | quote }}
+  return: {{ .Values.audd.return | quote }}
+  max-slices: {{ .Values.audd.maxSlices }}
 {{- end }}
 
 {{- define "memelo.config.telegram-service" -}}

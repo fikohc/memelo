@@ -37,6 +37,7 @@ type FfmpegJobRequestEvent struct {
 	//	*FfmpegJobRequestEvent_ExtractThumbnail
 	//	*FfmpegJobRequestEvent_ConvertToMp4
 	//	*FfmpegJobRequestEvent_SliceVideo
+	//	*FfmpegJobRequestEvent_ExtractAudio
 	Action        isFfmpegJobRequestEvent_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -127,6 +128,15 @@ func (x *FfmpegJobRequestEvent) GetSliceVideo() *SliceVideoAction {
 	return nil
 }
 
+func (x *FfmpegJobRequestEvent) GetExtractAudio() *ExtractAudioAction {
+	if x != nil {
+		if x, ok := x.Action.(*FfmpegJobRequestEvent_ExtractAudio); ok {
+			return x.ExtractAudio
+		}
+	}
+	return nil
+}
+
 type isFfmpegJobRequestEvent_Action interface {
 	isFfmpegJobRequestEvent_Action()
 }
@@ -143,11 +153,17 @@ type FfmpegJobRequestEvent_SliceVideo struct {
 	SliceVideo *SliceVideoAction `protobuf:"bytes,6,opt,name=slice_video,json=sliceVideo,proto3,oneof"`
 }
 
+type FfmpegJobRequestEvent_ExtractAudio struct {
+	ExtractAudio *ExtractAudioAction `protobuf:"bytes,7,opt,name=extract_audio,json=extractAudio,proto3,oneof"`
+}
+
 func (*FfmpegJobRequestEvent_ExtractThumbnail) isFfmpegJobRequestEvent_Action() {}
 
 func (*FfmpegJobRequestEvent_ConvertToMp4) isFfmpegJobRequestEvent_Action() {}
 
 func (*FfmpegJobRequestEvent_SliceVideo) isFfmpegJobRequestEvent_Action() {}
+
+func (*FfmpegJobRequestEvent_ExtractAudio) isFfmpegJobRequestEvent_Action() {}
 
 // FfmpegJobResultEvent is published by ffmpeg-service to its response topic
 // once a job submitted via Kafka is finished. The record key is job_id.
@@ -157,7 +173,7 @@ type FfmpegJobResultEvent struct {
 	JobId string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
 	// DONE, FAILED or CLEANED.
 	State FfmpegJobState `protobuf:"varint,2,opt,name=state,proto3,enum=proto.memelo.v1.FfmpegJobState" json:"state,omitempty"`
-	// populated only for extract_thumbnail / convert_to_mp4 once DONE
+	// populated only for extract_thumbnail / convert_to_mp4 / extract_audio once DONE
 	OutputS3Path *string `protobuf:"bytes,3,opt,name=output_s3_path,json=outputS3Path,proto3,oneof" json:"output_s3_path,omitempty"`
 	// populated only for slice_video once DONE
 	Slices        []*VideoSliceResult `protobuf:"bytes,4,rep,name=slices,proto3" json:"slices,omitempty"`
@@ -235,7 +251,7 @@ var File_proto_v1_ffmpeg_events_proto protoreflect.FileDescriptor
 
 const file_proto_v1_ffmpeg_events_proto_rawDesc = "" +
 	"\n" +
-	"\x1cproto/v1/ffmpeg_events.proto\x12\x0fproto.memelo.v1\x1a\x1dproto/v1/ffmpeg_service.proto\"\xf4\x02\n" +
+	"\x1cproto/v1/ffmpeg_events.proto\x12\x0fproto.memelo.v1\x1a\x1dproto/v1/ffmpeg_service.proto\"\xc0\x03\n" +
 	"\x15FfmpegJobRequestEvent\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\"\n" +
 	"\rinput_s3_path\x18\x02 \x01(\tR\vinputS3Path\x12+\n" +
@@ -243,7 +259,8 @@ const file_proto_v1_ffmpeg_events_proto_rawDesc = "" +
 	"\x11extract_thumbnail\x18\x04 \x01(\v2'.proto.memelo.v1.ExtractThumbnailActionH\x00R\x10extractThumbnail\x12K\n" +
 	"\x0econvert_to_mp4\x18\x05 \x01(\v2#.proto.memelo.v1.ConvertToMp4ActionH\x00R\fconvertToMp4\x12D\n" +
 	"\vslice_video\x18\x06 \x01(\v2!.proto.memelo.v1.SliceVideoActionH\x00R\n" +
-	"sliceVideoB\b\n" +
+	"sliceVideo\x12J\n" +
+	"\rextract_audio\x18\a \x01(\v2#.proto.memelo.v1.ExtractAudioActionH\x00R\fextractAudioB\b\n" +
 	"\x06action\"\x82\x02\n" +
 	"\x14FfmpegJobResultEvent\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x125\n" +
@@ -274,20 +291,22 @@ var file_proto_v1_ffmpeg_events_proto_goTypes = []any{
 	(*ExtractThumbnailAction)(nil), // 2: proto.memelo.v1.ExtractThumbnailAction
 	(*ConvertToMp4Action)(nil),     // 3: proto.memelo.v1.ConvertToMp4Action
 	(*SliceVideoAction)(nil),       // 4: proto.memelo.v1.SliceVideoAction
-	(FfmpegJobState)(0),            // 5: proto.memelo.v1.FfmpegJobState
-	(*VideoSliceResult)(nil),       // 6: proto.memelo.v1.VideoSliceResult
+	(*ExtractAudioAction)(nil),     // 5: proto.memelo.v1.ExtractAudioAction
+	(FfmpegJobState)(0),            // 6: proto.memelo.v1.FfmpegJobState
+	(*VideoSliceResult)(nil),       // 7: proto.memelo.v1.VideoSliceResult
 }
 var file_proto_v1_ffmpeg_events_proto_depIdxs = []int32{
 	2, // 0: proto.memelo.v1.FfmpegJobRequestEvent.extract_thumbnail:type_name -> proto.memelo.v1.ExtractThumbnailAction
 	3, // 1: proto.memelo.v1.FfmpegJobRequestEvent.convert_to_mp4:type_name -> proto.memelo.v1.ConvertToMp4Action
 	4, // 2: proto.memelo.v1.FfmpegJobRequestEvent.slice_video:type_name -> proto.memelo.v1.SliceVideoAction
-	5, // 3: proto.memelo.v1.FfmpegJobResultEvent.state:type_name -> proto.memelo.v1.FfmpegJobState
-	6, // 4: proto.memelo.v1.FfmpegJobResultEvent.slices:type_name -> proto.memelo.v1.VideoSliceResult
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	5, // 3: proto.memelo.v1.FfmpegJobRequestEvent.extract_audio:type_name -> proto.memelo.v1.ExtractAudioAction
+	6, // 4: proto.memelo.v1.FfmpegJobResultEvent.state:type_name -> proto.memelo.v1.FfmpegJobState
+	7, // 5: proto.memelo.v1.FfmpegJobResultEvent.slices:type_name -> proto.memelo.v1.VideoSliceResult
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_ffmpeg_events_proto_init() }
@@ -300,6 +319,7 @@ func file_proto_v1_ffmpeg_events_proto_init() {
 		(*FfmpegJobRequestEvent_ExtractThumbnail)(nil),
 		(*FfmpegJobRequestEvent_ConvertToMp4)(nil),
 		(*FfmpegJobRequestEvent_SliceVideo)(nil),
+		(*FfmpegJobRequestEvent_ExtractAudio)(nil),
 	}
 	file_proto_v1_ffmpeg_events_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}

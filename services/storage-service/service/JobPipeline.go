@@ -83,6 +83,7 @@ func (p *jobPipeline) load(ctx context.Context, j *entity.Job) (*loaded, error) 
 			SliceEndTime:   s.EndTime,
 			Slice:          wrap(s.Path),
 			Frame:          wrap(s.FramePath),
+			Audio:          wrap(s.AudioPath),
 		})
 	}
 	if err := errors.Join(errs...); err != nil {

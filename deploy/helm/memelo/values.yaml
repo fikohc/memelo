@@ -129,6 +129,13 @@ openrouter:
   extractorModelVideo: "google/gemini-3-flash-preview"
   extractorModelAudio: "google/gemini-3-flash-preview"
 
+# Music recognition by AudD (storage-service); the token is secrets.auddApiToken.
+audd:
+  # Comma-separated metadata sources added to a match, e.g. "spotify".
+  return: ""
+  # Video slices with music sent to AudD per video, evenly spaced.
+  maxSlices: 2
+
 telegram:
   # Uncached inline media above this size (MB) is uploaded to the service chat
   # with priority instead of being sent by URL (Telegram URL limit is 20 MB).
