@@ -440,7 +440,7 @@ const kindAudioPrefix = "audio-"
 
 // needsMusicRecognition: the extraction ran and heard music in a slice.
 func needsMusicRecognition(recognizer ocr.MusicRecognizer, j *entity.Job) bool {
-	if !recognizer.Enabled() || !(isCreate(j) || recomputeOptions(j).ComputeExtractor) {
+	if !recognizer.Enabled() || (!isCreate(j) && !recomputeOptions(j).ComputeExtractor) {
 		return false
 	}
 	return len(musicSliceIndexes(j)) > 0
