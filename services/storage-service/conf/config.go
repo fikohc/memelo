@@ -75,8 +75,28 @@ type GeminiExtractorConfig struct {
 	OutputToolDescription       string `mapstructure:"output-tool-description"`
 	OutputToolTranscriptionDesc string `mapstructure:"output-tool-transcription-desc"`
 	OutputToolOnScreenTextDesc  string `mapstructure:"output-tool-on-screen-text-desc"`
-	OutputToolAudioTrackDesc    string `mapstructure:"output-tool-audio-track-desc"`
 	OutputToolCaptionDesc       string `mapstructure:"output-tool-caption-desc"`
+	OutputToolHasMusicDesc      string `mapstructure:"output-tool-has-music-desc"`
+}
+
+// AuddConfig configures music recognition by AudD (https://docs.audd.io).
+// Without an ApiToken music recognition is off.
+type AuddConfig struct {
+	ApiToken string `mapstructure:"api-token"`
+	// Return is the comma-separated metadata sources AudD adds to a match,
+	// e.g. "spotify,apple_music"; empty adds none.
+	Return string `mapstructure:"return"`
+	// MaxSlices caps the video slices with music sent to AudD, picked evenly
+	// spaced; 0 means 2.
+	MaxSlices int `mapstructure:"max-slices"`
+}
+
+// SlicesLimit is MaxSlices or its default.
+func (c *AuddConfig) SlicesLimit() int {
+	if c == nil || c.MaxSlices <= 0 {
+		return 2
+	}
+	return c.MaxSlices
 }
 
 type GeminiEmbeddingConfig struct {
@@ -98,8 +118,8 @@ type OpenRouterExtractorConfig struct {
 	OutputToolDescription       string `mapstructure:"output-tool-description"`
 	OutputToolTranscriptionDesc string `mapstructure:"output-tool-transcription-desc"`
 	OutputToolOnScreenTextDesc  string `mapstructure:"output-tool-on-screen-text-desc"`
-	OutputToolAudioTrackDesc    string `mapstructure:"output-tool-audio-track-desc"`
 	OutputToolCaptionDesc       string `mapstructure:"output-tool-caption-desc"`
+	OutputToolHasMusicDesc      string `mapstructure:"output-tool-has-music-desc"`
 }
 
 type OpenRouterEmbeddingConfig struct {
@@ -172,6 +192,7 @@ type Config struct {
 	EmbedderProvider    string                           `mapstructure:"embedder-provider"`
 	OpenRouterExtractor *OpenRouterExtractorConfig       `mapstructure:"openrouter-extractor"`
 	OpenRouterEmbedding *OpenRouterEmbeddingConfig       `mapstructure:"openrouter-embedding"`
+	Audd                *AuddConfig                      `mapstructure:"audd"`
 	Postgres            *PostgresConfig                  `mapstructure:"postgres"`
 	Job                 *JobConfig                       `mapstructure:"job"`
 	Kafka               *KafkaConfig                     `mapstructure:"kafka"`

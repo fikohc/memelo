@@ -220,3 +220,41 @@ func (m *MockEmbeddingExtractor) GetVideoEmbedding(_ context.Context, _ temp.Dat
 	}
 	return items, nil
 }
+
+// MockMusicRecognizer plays AudD: it recognizes every fragment as song,
+// or none when song is nil.
+type MockMusicRecognizer struct {
+	mu        sync.Mutex
+	song      *ocr.MusicRecognition
+	disabled  atomic.Bool
+	callCount atomic.Int32
+}
+
+func (m *MockMusicRecognizer) Enabled() bool { return !m.disabled.Load() }
+
+func (m *MockMusicRecognizer) Recognize(_ context.Context, _ temp.S3BackedData) (*ocr.MusicRecognition, error) {
+	m.callCount.Add(1)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.song == nil {
+		return nil, nil
+	}
+	song := *m.song
+	return &song, nil
+}
+
+func (m *MockMusicRecognizer) SetSong(song *ocr.MusicRecognition) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.song = song
+}
+
+func (m *MockMusicRecognizer) SetEnabled(on bool) { m.disabled.Store(!on) }
+
+func (m *MockMusicRecognizer) CallCount() int32 { return m.callCount.Load() }
+
+func (m *MockMusicRecognizer) Reset() {
+	m.callCount.Store(0)
+	m.disabled.Store(false)
+	m.SetSong(nil)
+}
