@@ -92,6 +92,14 @@ kafka:
     ffmpegResponse: ffmpeg.job.response
     youtubeRequest: youtube.download.request
     youtubeResponse: youtube.download.response
+  # Consumer groups, one per service. Environments sharing a Kafka cluster
+  # need their own groups as well as their own topics.
+  groups:
+    storage: storage-service
+    ffmpeg: ffmpeg-service
+    youtube: youtube-service
+    telegram: telegram-service
+    webapp: webapp-service
 
 ffmpeg:
   cpuLimit: 80

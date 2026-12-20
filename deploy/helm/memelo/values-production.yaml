@@ -14,6 +14,21 @@ postgres:
   storageDb: "melo-prod-storage"
   webappDb: "melo-prod-webapp"
 
+kafka:
+  topics:
+    storageRequest: melo.prod.storage.job.request
+    storageResponse: melo.prod.storage.job.response
+    ffmpegRequest: melo.prod.ffmpeg.job.request
+    ffmpegResponse: melo.prod.ffmpeg.job.response
+    youtubeRequest: melo.prod.youtube.download.request
+    youtubeResponse: melo.prod.youtube.download.response
+  groups:
+    storage: melo.prod.storage-service
+    ffmpeg: melo.prod.ffmpeg-service
+    youtube: melo.prod.youtube-service
+    telegram: melo.prod.telegram-service
+    webapp: melo.prod.webapp-service
+
 ingress:
   webappDomain: "webapp.prod.cluster.memelo.cloud"   # e.g. app.example.com
   webhookDomain: "tg-webhook.prod.cluster.memelo.cloud"  # e.g. hooks.example.com

@@ -62,7 +62,7 @@ job:
   CleanupIntervalSeconds: 60
 
 kafka:{{ include "memelo.kafka.connection" . }}
-  GroupId: ffmpeg-service
+  GroupId: {{ .Values.kafka.groups.ffmpeg }}
   RequestTopic: {{ .Values.kafka.topics.ffmpegRequest }}
   ResponseTopic: {{ .Values.kafka.topics.ffmpegResponse }}
 {{- end }}
@@ -147,7 +147,7 @@ job:
   TtlSeconds: 604800
 
 kafka:{{ include "memelo.kafka.connection" . }}
-  GroupId: storage-service
+  GroupId: {{ .Values.kafka.groups.storage }}
   RequestTopic: {{ .Values.kafka.topics.storageRequest }}
   ResponseTopic: {{ .Values.kafka.topics.storageResponse }}
   FfmpegRequestTopic: {{ .Values.kafka.topics.ffmpegRequest }}
@@ -235,7 +235,7 @@ webhook:
   ExternalUrl: "https://{{ .Values.ingress.webhookDomain }}"
 
 kafka:{{ include "memelo.kafka.connection" . }}
-  GroupId: telegram-service
+  GroupId: {{ .Values.kafka.groups.telegram }}
   StorageRequestTopic: {{ .Values.kafka.topics.storageRequest }}
   StorageResponseTopic: {{ .Values.kafka.topics.storageResponse }}
   YoutubeRequestTopic: {{ .Values.kafka.topics.youtubeRequest }}
@@ -317,7 +317,7 @@ youtube:
   MaxDuration: 10
 
 kafka:{{ include "memelo.kafka.connection" . }}
-  GroupId: youtube-service
+  GroupId: {{ .Values.kafka.groups.youtube }}
   RequestTopic: {{ .Values.kafka.topics.youtubeRequest }}
   ResponseTopic: {{ .Values.kafka.topics.youtubeResponse }}
 {{- end }}
@@ -352,7 +352,7 @@ postgres:
   Dsn: "postgres://{{ .Values.secrets.postgresUser }}:{{ .Values.secrets.postgresPassword }}@{{ .Values.secrets.postgresHost }}:{{ .Values.secrets.postgresPort }}/{{ .Values.postgres.webappDb }}?sslmode=disable"
 
 kafka:{{ include "memelo.kafka.connection" . }}
-  GroupId: webapp-service
+  GroupId: {{ .Values.kafka.groups.webapp }}
   StorageRequestTopic: {{ .Values.kafka.topics.storageRequest }}
   StorageResponseTopic: {{ .Values.kafka.topics.storageResponse }}
 
