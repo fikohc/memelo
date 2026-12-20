@@ -33,18 +33,20 @@ ingress:
   webappDomain: "webapp.prod.cluster.memelo.cloud"   # e.g. app.example.com
   webhookDomain: "tg-webhook.prod.cluster.memelo.cloud"  # e.g. hooks.example.com
 
-providers:
+extractor:
   # Native Gemini passes videos by presigned URL; OpenRouter needs base64 data URLs (OOM risk).
-  extractor: gemini
-  embedder: gemini
+  provider: gemini
+  gemini:
+    modelImage: "gemini-helium"
+    modelVideo: "gemini-helium"
+    modelAudio: "gemini-helium"
 
-gemini:
-  extractorModelImage: "gemini-helium"
-  extractorModelVideo: "gemini-helium"
-  extractorModelAudio: "gemini-helium"
+embedder:
+  provider: gemini
 
-tagging:
-  # openrouter | gemini; empty follows providers.extractor.
+tagger:
+  # openrouter | gemini; empty follows extractor.provider.
   provider: "gemini"
-  # Empty: google/gemini-decision-2 (openrouter) or gemini-decision-2 (gemini).
-  model: "gemini-decision-2"
+  gemini:
+    # Empty: decision: gemini-decision-2; chat: extractor.gemini.modelImage.
+    model: "gemini-decision-2"

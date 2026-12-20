@@ -15,6 +15,10 @@ The service uses [Connect RPC](https://connectrpc.com/) (not raw gRPC). Handler 
 
 Dependency injection is done with `go.uber.org/fx`. New providers go in `services/storage-service/app/module.go`. Do not use one Provide call when create more than one object - try to use Result/Param Tags.
 
+## LLM config (storage-service)
+
+`extractor:`, `embedder:` and `tagger:` each have `provider` (`gemini` | `openrouter`) and a `gemini-config` / `openrouter-config` (`apikey`, `apiendpoint`, models) of the same shape (`conf.ExtractorProviderConfig`, `EmbedderProviderConfig`, `TaggerProviderConfig`); `ProviderConfig()` picks the selected one. The extractor's prompts are one `extractor.prompts` block for both providers. Env overrides follow the path, e.g. `EXTRACTOR_OPENROUTER_CONFIG_APIKEY`.
+
 ## Layering rule
 
 **Proto/API types must not leak into the service layer.** The `api/` package owns all proto↔service mapping. Services define their own input/output structs (e.g. `RecomputeParams`, `RecomputeState`).
@@ -50,11 +54,12 @@ Steps live in `services/storage-service/service/EP*.go` (`EP00` hash, `EP10` dup
 
 - The tag vocabulary is global, in Postgres (`tag`: lowercase unique `name`, `description` for the model, optional per-tag `threshold`), managed by the `TagService` RPCs (`api/TagGrpcApi.go` → `service/TagService.go` → `storage/TagStorage.go`). Renaming or deleting a tag rewrites the memes' `Tags` in ES (`_update_by_query`).
 - The decision model is Gemini Decision 2: one `noul` (yes/no) question per tag, answered with a calibrated probability. `ocr.LlmTagger` is implemented once by `ocr/decision.Tagger` (questions from templates, keyed `q%04d`, chunked by `max-questions`) over a provider `decision.Client`: `ocr/openrouter/OpenRouterDecisionClient.go` (`POST /api/v1/decisions`) or `ocr/gapi/GapiDecisionClient.go` (`POST /v1beta/decisions`). Both are plain `net/http`: neither Go SDK in use has a Decisions API.
-- Config `tagging:`: `provider` (empty follows `extractor-provider`); the key is `tagging.apikey` only (Helm: `secrets.taggingApiKey`); without it tagging is off (`ocr.DisabledTagger`). With an empty vocabulary no request is sent.
+- Chat mode (`tagger.mode: chat`): a chat model stands in for the decision model: `OpenRouterChatDecisionClient` / `GeminiChatDecisionClient` put the questions in a prompt (`tagger.prompts.chat-prompt`, `decision.ChatPrompt`) and get all probabilities from one forced `assign_tags` tool call. Model: `tagger.<provider>-config.model`, or `extractor.<provider>-config.model-image`. They are `decision.Client`s too, so templates, chunking (default 100 per request) and thresholds are the same; the probabilities are the model's estimates, not calibrated.
+- Config `tagger:`: `provider` (empty follows `extractor.provider`), `mode` (`decision` | `chat`), `gemini-config` / `openrouter-config` (`apikey`, `apiendpoint`, `model`; `resolution` / `providers`), `prompts`; the key is the provider config's `apikey` (Helm: `secrets.taggingApiKey`, put into the tagger's provider); without it tagging is off (`ocr.DisabledTagger`). With an empty vocabulary no request is sent.
 - Tags with probability ≥ their threshold (`tagging.threshold`, default 0.6, or the tag's own) are kept, at most `max-tags`. `ocr.ErrNoTags` (bad request, unknown model, safety block) saves the meme without tags; any other tagger error is retried by the engine.
 - `JobData.Tags` is `omitzero`: nil means tagging didn't run (SAVING keeps the meme's tags), empty means none matched.
 - Search: `SearchMemeRequest.tags` is an AND filter (`entity.SearchFilter`, applied to BM25, kNN and the all-searcher). The hybrid BM25 query also matches the query against `Tags.text`, boosted by `search.TagBoost`. `MemeDto.tags` carries the tags.
-- Live smoke tests: `OPENROUTER_API_KEY=… GEMINI_API_KEY=… go test ./ocr/decision -run Live -v`.
+- Live smoke tests: `OPENROUTER_API_KEY=… GEMINI_API_KEY=… go test ./ocr/decision -run Live -v` (decision and chat mode).
 
 ## telegram-service meme jobs
 

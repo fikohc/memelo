@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -43,10 +44,10 @@ func Module() fx.Option {
 		fx.Provide(func(c *conf.Config) *conf.CommonExtractingConfig { return c.Extracting }),
 
 		fx.Provide(ocr.NewImageConverter),
-		// LLM provider implementations — selected by extractor-provider / embedder-provider config.
+		// LLM provider implementations — selected by extractor.provider / embedder.provider.
 		// Override with fx.Decorate in tests.
 		fx.Provide(func(cfg *conf.Config) (ocr.LlmMediaExtractor, error) {
-			if cfg.ExtractorProvider == "openrouter" {
+			if cfg.Extractor.ProviderName() == conf.ProviderOpenRouter {
 				return openrouterpkg.NewOpenRouterExtractor(cfg)
 			}
 			return gapi.NewGeminiExtractor(cfg)
@@ -54,7 +55,7 @@ func Module() fx.Option {
 		fx.Provide(
 			fx.Annotate(
 				func(cfg *conf.Config) (ocr.LlmEmbeddingExtractor, error) {
-					if cfg.EmbedderProvider == "openrouter" {
+					if cfg.Embedder.ProviderName() == conf.ProviderOpenRouter {
 						return openrouterpkg.NewOpenRouterEmbedder(cfg)
 					}
 					return gapi.NewImageEmbeddingExtractorGenai(cfg)
@@ -214,25 +215,40 @@ func startup(
 	})
 }
 
-// newTagger is the tagger of tagging.provider: a decision model via
-// OpenRouter or the Gemini API. Without an API key tagging is off.
-func newTagger(cfg *conf.Config) ocr.LlmTagger {
-	tc := cfg.Tagging
-	if tc == nil || tc.ApiKey == "" {
-		slog.Info("tagging is off: no tagging.apikey")
-		return ocr.DisabledTagger{}
+// newTagger is the tagger of tagger.provider and tagger.mode: a decision
+// model or a chat model, via OpenRouter or the Gemini API. Without the API
+// key of the provider tagging is off.
+func newTagger(cfg *conf.Config) (ocr.LlmTagger, error) {
+	tc, provider, mode := cfg.Tagger, cfg.TaggingProvider(), cfg.TaggingMode()
+	pc := cfg.TaggingProviderConfig()
+	if pc.ApiKey == "" {
+		slog.Info("tagging is off: no tagger api key", "provider", provider)
+		return ocr.DisabledTagger{}, nil
 	}
-	apiKey := tc.ApiKey
 	httpClient := &http.Client{Timeout: tc.TimeoutOrDefault()}
 
 	var client decision.Client
-	switch provider := cfg.TaggingProvider(); provider {
-	case conf.TaggingProviderOpenRouter:
-		client = openrouterpkg.NewOpenRouterDecisionClient(httpClient, tc.BaseUrl, apiKey, tc.Model, tc.Providers)
+	switch {
+	case mode == conf.TaggingModeChat:
+		model := cfg.TaggingChatModel()
+		if model == "" {
+			return nil, fmt.Errorf("tagger.mode chat needs tagger.%s-config.model or extractor.%s-config.model-image", provider, provider)
+		}
+		if provider == conf.ProviderOpenRouter {
+			client = openrouterpkg.NewOpenRouterChatDecisionClient(httpClient, pc.ApiEndpoint, pc.ApiKey, model, tc.ChatPrompt())
+		} else {
+			c, err := gapi.NewGeminiChatDecisionClient(httpClient, pc.ApiEndpoint, pc.ApiKey, model, tc.ChatPrompt())
+			if err != nil {
+				return nil, err
+			}
+			client = c
+		}
+	case provider == conf.ProviderOpenRouter:
+		client = openrouterpkg.NewOpenRouterDecisionClient(httpClient, pc.ApiEndpoint, pc.ApiKey, pc.Model, pc.Providers)
 	default:
-		client = gapi.NewGeminiDecisionClient(httpClient, tc.BaseUrl, apiKey, tc.Model, tc.Resolution)
+		client = gapi.NewGeminiDecisionClient(httpClient, pc.ApiEndpoint, pc.ApiKey, pc.Model, pc.Resolution)
 	}
 	question, trueDesc, falseDesc := tc.QuestionTemplates()
-	slog.Info("tagging is on", "provider", cfg.TaggingProvider())
-	return decision.NewTagger(client, decision.Templates{Question: question, TrueDesc: trueDesc, FalseDesc: falseDesc}, tc.MaxQuestionsOrDefault())
+	slog.Info("tagging is on", "provider", provider, "mode", mode)
+	return decision.NewTagger(client, decision.Templates{Question: question, TrueDesc: trueDesc, FalseDesc: falseDesc}, tc.MaxQuestionsOrDefault()), nil
 }

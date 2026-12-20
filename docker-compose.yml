@@ -124,11 +124,11 @@ services:
       # GCP project or ADC file needed either way.
       EXTRACTOR_PROVIDER: ${EXTRACTOR_PROVIDER:-openrouter}
       EMBEDDER_PROVIDER: ${EMBEDDER_PROVIDER:-openrouter}
-      OPENROUTER_EXTRACTOR_APIKEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_EMBEDDING_APIKEY: ${OPENROUTER_API_KEY:-}
+      EXTRACTOR_OPENROUTER_CONFIG_APIKEY: ${OPENROUTER_API_KEY:-}
+      EMBEDDER_OPENROUTER_CONFIG_APIKEY: ${OPENROUTER_API_KEY:-}
 
-      GEMINI_EXTRACTOR_APIKEY: ${GEMINI_API_KEY:-}
-      GEMINI_EMBEDDING_APIKEY: ${GEMINI_API_KEY:-}
+      EXTRACTOR_GEMINI_CONFIG_APIKEY: ${GEMINI_API_KEY:-}
+      EMBEDDER_GEMINI_CONFIG_APIKEY: ${GEMINI_API_KEY:-}
       # Music recognition is off without a token. AudD downloads the audio by
       # its presigned temp-bucket URL, which must be reachable from the internet.
       AUDD_API_TOKEN: ${AUDD_API_TOKEN:-}

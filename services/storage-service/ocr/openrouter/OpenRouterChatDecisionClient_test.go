@@ -1,0 +1,68 @@
+package openrouter
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/fikohc/memelo/storage-service/ocr/decision"
+)
+
+func TestOpenRouterChatDecide(t *testing.T) {
+	var got map[string]any
+	var path, auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, auth = r.URL.Path, r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		args, _ := json.Marshal(map[string]any{"answers": []any{
+			map[string]any{"key": "q0000", "probability": 0.8},
+			map[string]any{"key": "q0002", "probability": 0.1},
+		}})
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": "c1", "object": "chat.completion", "created": 1, "model": "m",
+			"choices": []any{map[string]any{
+				"index": 0, "finish_reason": "tool_calls",
+				"message": map[string]any{"role": "assistant", "content": nil, "tool_calls": []any{map[string]any{
+					"id": "t1", "type": "function",
+					"function": map[string]any{"name": decision.ChatToolName, "arguments": string(args)},
+				}}},
+			}},
+		})
+	}))
+	defer srv.Close()
+
+	c := NewOpenRouterChatDecisionClient(srv.Client(), srv.URL, "or-key", "google/gemini-3-flash-preview", "")
+	answers, err := c.Decide(context.Background(), decision.Image{Base64: "QUJD", MimeType: "image/jpeg"}, "Caption: cat", testQuestions)
+	if err != nil {
+		t.Fatalf("Decide() error = %v", err)
+	}
+	if path != "/chat/completions" || auth != "Bearer or-key" || got["model"] != "google/gemini-3-flash-preview" {
+		t.Errorf("request path %q auth %q model %v", path, auth, got["model"])
+	}
+	body, _ := json.Marshal(got)
+	for _, want := range []string{decision.ChatToolName, "data:image/jpeg;base64,QUJD", "q0001: is it a dog?", "Caption: cat"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("request lacks %q", want)
+		}
+	}
+	if len(answers) != 2 || answers["q0000"].Probability != 0.8 || answers["q0002"].Probability != 0.1 {
+		t.Errorf("answers = %v", answers)
+	}
+}
+
+func TestOpenRouterChatDecideNoToolCall(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"c1","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"hi"}}]}`)
+	}))
+	defer srv.Close()
+	c := NewOpenRouterChatDecisionClient(srv.Client(), srv.URL, "k", "m", "")
+	if _, err := c.Decide(context.Background(), decision.Image{Base64: "QUJD", MimeType: "image/jpeg"}, "", testQuestions); err == nil {
+		t.Error("Decide() without a tool call: error = nil")
+	}
+}

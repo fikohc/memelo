@@ -37,18 +37,32 @@ telegram:
   # Telegram fetches photos by URL only up to 5 MB, so upload anything bigger.
   largeMediaThresholdMb: 5
 
-providers:
+extractor:
   # Native Gemini passes videos by presigned URL; OpenRouter needs base64 data URLs (OOM risk).
-  extractor: gemini
-  embedder: gemini
+  provider: gemini
+  gemini:
+    modelImage: "gemini-helium"
+    modelVideo: "gemini-helium"
+    modelAudio: "gemini-helium"
 
-gemini:
-  extractorModelImage: "gemini-helium"
-  extractorModelVideo: "gemini-helium"
-  extractorModelAudio: "gemini-helium"
+embedder:
+  provider: gemini
 
-tagging:
-  # openrouter | gemini; empty follows providers.extractor.
+tagger:
+  # openrouter | gemini; empty follows extractor.provider.
   provider: "gemini"
-  # Empty: google/gemini-decision-2 (openrouter) or gemini-decision-2 (gemini).
-  model: "gemini-decision-2"
+  # decision (Gemini Decision model) | chat (a chat model).
+  mode: chat
+  gemini:
+    # Empty: decision: gemini-decision-2; chat: extractor.gemini.modelImage.
+    model: "gemini-helium"
+  # The instruction before the tag questions (chat mode).
+  chatPrompt: >-
+    You tag memes for a meme search engine. Look at the image, its text and its joke,
+    and for every question below give the probability (0 to 1) that the tag fits.
+    Judge what the meme is about and what it shows, not single words: a word in
+    the text alone does not make a topic. Use the tag description as its meaning.
+    Give 0.8 or more only when the tag clearly fits, 0.4-0.7 when it partly fits,
+    and 0.1 or less when it does not. Most tags fit no meme, so most answers
+    should be low. Answer every question independently and call assign_tags once
+    with an answer for every question key.

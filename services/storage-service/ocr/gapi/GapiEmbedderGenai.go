@@ -160,7 +160,7 @@ func (i *GcloudImageEmbeddingExtractorGenaiImpl) embedContent(ctx context.Contex
 func (i *GcloudImageEmbeddingExtractorGenaiImpl) EmbedsVideoAsFrames() bool { return false }
 
 func NewImageEmbeddingExtractorGenai(cfg *conf.Config) (ocr.LlmEmbeddingExtractor, error) {
-	geminiConfig := cfg.GeminiEmbedding
+	geminiConfig := cfg.Embedder.ProviderConfig()
 	embeddingConfig := cfg.Extracting
 
 	clientCfg := &genai.ClientConfig{}

@@ -153,70 +153,72 @@ kafka:{{ include "memelo.kafka.connection" . }}
   FfmpegRequestTopic: {{ .Values.kafka.topics.ffmpegRequest }}
   FfmpegResponseTopic: {{ .Values.kafka.topics.ffmpegResponse }}
 
-extractor-provider: {{ .Values.providers.extractor }}
-embedder-provider: {{ .Values.providers.embedder }}
+extractor:
+  provider: {{ .Values.extractor.provider }}
+  gemini-config:
+    apikey: {{ .Values.secrets.geminiApiKey }}
+    apiendpoint: {{ .Values.extractor.gemini.apiEndpoint | quote }}
+    model-image: {{ .Values.extractor.gemini.modelImage }}
+    model-video: {{ .Values.extractor.gemini.modelVideo }}
+    model-audio: {{ .Values.extractor.gemini.modelAudio }}
+  openrouter-config:
+    apikey: {{ .Values.secrets.openrouterApiKey }}
+    apiendpoint: {{ .Values.extractor.openrouter.apiEndpoint | quote }}
+    model-image: {{ .Values.extractor.openrouter.modelImage }}
+    model-video: {{ .Values.extractor.openrouter.modelVideo }}
+    model-audio: {{ .Values.extractor.openrouter.modelAudio }}
+  prompts:
+    image-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
+    video-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
+    audio-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
+    output-tool-description: "Extract structured metadata from the media"
+    output-tool-transcription-desc: "Audio transcription or speech-to-text content from the media. Preserve original language. Capture speech and music lyrics."
+    output-tool-on-screen-text-desc: "Any text visible on screen (OCR). Preserve original language"
+    output-tool-caption-desc: "A small caption summarizing the media content. Must not be more than 2-3 words"
+    output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
+    combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
+    duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
 
-gemini-extractor:
-  apikey: {{ .Values.secrets.geminiApiKey }}
-  apiendpoint: {{ .Values.gemini.extractorApiEndpoint }}
-  model-image: {{ .Values.gemini.extractorModelImage }}
-  model-video: {{ .Values.gemini.extractorModelVideo }}
-  model-audio: {{ .Values.gemini.extractorModelAudio }}
-  image-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
-  video-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
-  audio-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
-  output-tool-description: "Extract structured metadata from the media"
-  output-tool-transcription-desc: "Audio transcription or speech-to-text content from the media. Preserve original language. Capture speech and music lyrics."
-  output-tool-on-screen-text-desc: "Any text visible on screen (OCR). Preserve original language"
-  output-tool-caption-desc: "A small caption summarizing the media content. Must not be more than 2-3 words"
-  output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
-  combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
-  duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
-
-gemini-embedding:
-  apikey: {{ .Values.secrets.geminiApiKey }}
-  apiendpoint: {{ .Values.gemini.embeddingApiEndpoint }}
-  model: {{ .Values.gemini.embeddingModel }}
-
-openrouter-extractor:
-  apikey: {{ .Values.secrets.openrouterApiKey }}
-  model-image: {{ .Values.openrouter.extractorModelImage }}
-  model-video: {{ .Values.openrouter.extractorModelVideo }}
-  model-audio: {{ .Values.openrouter.extractorModelAudio }}
-  image-extract-prompt: "You are combined media/audio to text extractor. Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin). Always return only text/words/lyrics that actually was in media - do not try to write full fragment, return only data that is actually inside media"
-  video-extract-prompt: "You are combined media/audio to text extractor. Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin). Always return only text/words/lyrics that actually was in media - do not try to write full fragment, return only data that is actually inside media"
-  audio-extract-prompt: "You are audio to text extractor. Analyze this audio and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin). Always return only text/words/lyrics that actually was in media - do not try to write full fragment, return only data that is actually inside media. If something is too quiet, ignore it."
-  output-tool-description: "Extract structured metadata from the media"
-  output-tool-transcription-desc: "Audio transcription or speech-to-text content from the media. Preserve original language. Capture speech and music lyrics."
-  output-tool-on-screen-text-desc: "Any text visible on screen (OCR). Preserve original language"
-  output-tool-caption-desc: "A small caption summarizing the media content. Must not be more than 2-3 words"
-  output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
-  combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
-  duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
-
-openrouter-embedding:
-  apikey: {{ .Values.secrets.openrouterApiKey }}
-  model: {{ .Values.openrouter.embeddingModel }}
+embedder:
+  provider: {{ .Values.embedder.provider }}
+  gemini-config:
+    apikey: {{ .Values.secrets.geminiApiKey }}
+    apiendpoint: {{ .Values.embedder.gemini.apiEndpoint | quote }}
+    model: {{ .Values.embedder.gemini.model | quote }}
+  openrouter-config:
+    apikey: {{ .Values.secrets.openrouterApiKey }}
+    apiendpoint: {{ .Values.embedder.openrouter.apiEndpoint | quote }}
+    model: {{ .Values.embedder.openrouter.model | quote }}
 
 audd:
   api-token: {{ .Values.secrets.auddApiToken | default "" | quote }}
   return: {{ .Values.audd.return | quote }}
   max-slices: {{ .Values.audd.maxSlices }}
 
-tagging:
-  provider: {{ .Values.tagging.provider | quote }}
-  # empty turns tagging off
-  apikey: {{ .Values.secrets.taggingApiKey | default "" | quote }}
-  model: {{ .Values.tagging.model | quote }}
-  {{- with .Values.tagging.providers }}
-  providers:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-  resolution: {{ .Values.tagging.resolution | quote }}
-  threshold: {{ .Values.tagging.threshold }}
-  max-tags: {{ .Values.tagging.maxTags }}
-  max-questions: {{ .Values.tagging.maxQuestions }}
-  timeout-seconds: {{ .Values.tagging.timeoutSeconds }}
+{{- $taggerProvider := .Values.tagger.provider | default .Values.extractor.provider }}
+tagger:
+  provider: {{ .Values.tagger.provider | quote }}
+  mode: {{ .Values.tagger.mode | default "decision" | quote }}
+  # secrets.taggingApiKey goes to the tagger's provider; empty turns tagging off
+  gemini-config:
+    apikey: {{ eq $taggerProvider "gemini" | ternary (.Values.secrets.taggingApiKey | default "") "" | quote }}
+    apiendpoint: {{ .Values.tagger.gemini.apiEndpoint | default "" | quote }}
+    model: {{ .Values.tagger.gemini.model | default "" | quote }}
+    resolution: {{ .Values.tagger.gemini.resolution | default "medium" | quote }}
+  openrouter-config:
+    apikey: {{ eq $taggerProvider "openrouter" | ternary (.Values.secrets.taggingApiKey | default "") "" | quote }}
+    apiendpoint: {{ .Values.tagger.openrouter.apiEndpoint | default "" | quote }}
+    model: {{ .Values.tagger.openrouter.model | default "" | quote }}
+    {{- with .Values.tagger.openrouter.providers }}
+    providers:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+  prompts:
+    chat-prompt: {{ .Values.tagger.chatPrompt | default "" | quote }}
+  threshold: {{ .Values.tagger.threshold }}
+  max-tags: {{ .Values.tagger.maxTags }}
+  max-questions: {{ .Values.tagger.maxQuestions }}
+  timeout-seconds: {{ .Values.tagger.timeoutSeconds }}
 {{- end }}
 
 {{- define "memelo.config.telegram-service" -}}

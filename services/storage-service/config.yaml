@@ -74,67 +74,71 @@ kafka:
   FfmpegRequestTopic: ffmpeg.job.request
   FfmpegResponseTopic: ffmpeg.job.response
 
-gemini-extractor:
-  apikey:
-  apiendpoint:
-  model-image: gemini-helium
-  model-video: gemini-helium
-  model-audio: gemini-helium
-  image-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
-  video-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
-  audio-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
-  output-tool-description: "Extract structured metadata from the media"
-  output-tool-transcription-desc: "Audio transcription or speech-to-text content from the media. Preserve original language. Capture speech and music lyrics."
-  output-tool-on-screen-text-desc: "Any text visible on screen (OCR). Preserve original language"
-  output-tool-caption-desc: "A small caption summarizing the media content. Must not be more than 2-3 words"
-  output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
-  combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
-  duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
+# The chat LLM that extracts text, captions and music from media and checks
+# duplicates. The prompts are the same for every provider.
+extractor:
+  provider: gemini      # gemini | openrouter
+  gemini-config:
+    apikey:
+    apiendpoint:        # empty: the Gemini API
+    model-image: gemini-helium
+    model-video: gemini-helium
+    model-audio: gemini-helium
+  openrouter-config:
+    apikey:
+    apiendpoint:        # empty: https://openrouter.ai/api/v1
+    model-image: google/gemini-3-flash-preview
+    model-video: google/gemini-3-flash-preview
+    model-audio: google/gemini-3-flash-preview
+  prompts:
+    image-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
+    video-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
+    audio-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
+    output-tool-description: "Extract structured metadata from the media"
+    output-tool-transcription-desc: "Audio transcription or speech-to-text content from the media. Preserve original language. Capture speech and music lyrics."
+    output-tool-on-screen-text-desc: "Any text visible on screen (OCR). Preserve original language"
+    output-tool-caption-desc: "A small caption summarizing the media content. Must not be more than 2-3 words"
+    output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
+    combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
+    duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
 
-gemini-embedding:
-  apikey:
-  apiendpoint:
-  model: "gemini-embedding-2-preview"
+# The model of the search vectors.
+embedder:
+  provider: gemini      # gemini | openrouter
+  gemini-config:
+    apikey:
+    apiendpoint:
+    model: "gemini-embedding-2-preview"
+  openrouter-config:
+    apikey:
+    apiendpoint:
+    model: nvidia/llama-nemotron-embed-vl-1b-v2
 
-extractor-provider: gemini   # gemini | openrouter
-embedder-provider: gemini    # gemini | openrouter
-
-openrouter-extractor:
-  apikey:
-  model-image: google/gemini-3-flash-preview
-  model-video: google/gemini-3-flash-preview
-  model-audio: google/gemini-3-flash-preview
-  image-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
-  video-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
-  audio-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
-  output-tool-description: "Extract structured metadata from the media"
-  output-tool-transcription-desc: "Audio transcription or speech-to-text content from the media. Preserve original language. Capture speech and music lyrics."
-  output-tool-on-screen-text-desc: "Any text visible on screen (OCR). Preserve original language"
-  output-tool-caption-desc: "A small caption summarizing the media content. Must not be more than 2-3 words"
-  output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
-  combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
-  duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
-
-openrouter-embedding:
-  apikey:
-  model: nvidia/llama-nemotron-embed-vl-1b-v2
-
-# Image tagging by the Gemini Decision model: one yes/no question per tag of
-# the vocabulary (TagService). Off without an API key; with no tags no call.
-tagging:
-  provider: ""          # openrouter | gemini; empty follows extractor-provider
-  apikey:               # empty turns tagging off
-  model: ""             # empty: google/gemini-decision-2 | gemini-decision-2
-  base-url: ""          # empty: the provider's endpoint
-  providers: []         # OpenRouter routing, e.g. [google-ai-studio]
-  resolution: medium    # gemini only: low | medium | high
+# Image tagging: one yes/no question per tag of the vocabulary (TagService),
+# asked a decision model (Gemini Decision) or a chat model. Off without the
+# apikey of the provider; with no tags no call.
+tagger:
+  provider: ""          # openrouter | gemini; empty follows extractor.provider
+  mode: decision        # decision | chat
+  gemini-config:
+    apikey:             # empty turns tagging off
+    apiendpoint:        # empty: the Gemini API
+    model: ""           # empty: decision: gemini-decision-2; chat: extractor's model-image
+    resolution: medium  # image sent to the decision API: low | medium | high
+  openrouter-config:
+    apikey:             # empty turns tagging off
+    apiendpoint:        # empty: https://openrouter.ai/api/v1
+    model: ""           # empty: decision: google/gemini-decision-2; chat: extractor's model-image
+    providers: []       # decision routing, e.g. [google-ai-studio]
+  prompts:
+    question-template: 'Does the tag "{name}" apply to this meme? The tag means: {description}'
+    true-description: 'The meme clearly shows or is about "{name}".'
+    false-description: '"{name}" is not in the meme or only loosely related to it.'
+    chat-prompt: ""     # chat mode: the instruction before the questions; empty is built-in
   threshold: 0.6        # probability from which a tag is applied (per tag: tag.threshold)
   max-tags: 10
-  max-questions: 500    # tags per request; at most 1000
+  max-questions: 0      # tags per request (at most 1000); 0: 500 decision, 100 chat
   timeout-seconds: 30
-  question-template: 'Does the tag "{name}" apply to this meme? The tag means: {description}'
-  true-description: 'The meme clearly shows or is about "{name}".'
-  false-description: '"{name}" is not in the meme or only loosely related to it.'
 
 # Music recognition by AudD; without api-token it is off.
 audd:

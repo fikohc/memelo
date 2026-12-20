@@ -111,23 +111,32 @@ extracting:
   # Must match the embedder model's output size and the ES index mapping (changing it needs a reindex).
   embeddingDimensions: 1408
 
-providers:
-  extractor: openrouter
-  embedder: gemini
+# The chat LLM that extracts text, captions and music (storage-service). Keys:
+# secrets.geminiApiKey / secrets.openrouterApiKey.
+extractor:
+  # gemini | openrouter
+  provider: openrouter
+  gemini:
+    apiEndpoint: ""
+    modelImage: "gemini-2.5-flash"
+    modelVideo: "gemini-2.5-flash"
+    modelAudio: "gemini-2.5-flash"
+  openrouter:
+    apiEndpoint: ""
+    modelImage: "google/gemini-3-flash-preview"
+    modelVideo: "google/gemini-3-flash-preview"
+    modelAudio: "google/gemini-3-flash-preview"
 
-gemini:
-  embeddingModel: "gemini-embedding-2-preview"
-  embeddingApiEndpoint: ""
-  extractorModelImage: "gemini-2.5-flash"
-  extractorModelVideo: "gemini-2.5-flash"
-  extractorModelAudio: "gemini-2.5-flash"
-  extractorApiEndpoint: ""
-
-openrouter:
-  embeddingModel: ""
-  extractorModelImage: "google/gemini-3-flash-preview"
-  extractorModelVideo: "google/gemini-3-flash-preview"
-  extractorModelAudio: "google/gemini-3-flash-preview"
+# The model of the search vectors (storage-service), with the same keys.
+embedder:
+  # gemini | openrouter
+  provider: gemini
+  gemini:
+    apiEndpoint: ""
+    model: "gemini-embedding-2-preview"
+  openrouter:
+    apiEndpoint: ""
+    model: ""
 
 # Music recognition by AudD (storage-service); the token is secrets.auddApiToken.
 audd:
@@ -136,21 +145,32 @@ audd:
   # Video slices with music sent to AudD per video, evenly spaced.
   maxSlices: 2
 
-# Image tagging by the Gemini Decision model. The API key is
-# secrets.taggingApiKey; without it tagging is off.
-tagging:
-  # openrouter | gemini; empty follows providers.extractor.
+# Image tagging. The API key is secrets.taggingApiKey, used for the tagger's
+# provider; without it tagging is off.
+tagger:
+  # openrouter | gemini; empty follows extractor.provider.
   provider: ""
-  # Empty: google/gemini-decision-2 (openrouter) or gemini-decision-2 (gemini).
-  model: ""
-  # OpenRouter routing, e.g. [google-ai-studio].
-  providers: []
-  # Gemini only: low | medium | high.
-  resolution: medium
+  # decision (Gemini Decision model) | chat (a chat model, like the extractor).
+  mode: decision
+  gemini:
+    apiEndpoint: ""
+    # Empty: decision: gemini-decision-2; chat: extractor.gemini.modelImage.
+    model: ""
+    # Image sent to the decision API: low | medium | high.
+    resolution: medium
+  openrouter:
+    apiEndpoint: ""
+    # Empty: decision: google/gemini-decision-2; chat: extractor.openrouter.modelImage.
+    model: ""
+    # Decision routing, e.g. [google-ai-studio].
+    providers: []
+  # Chat mode: the instruction before the questions; empty is a built-in prompt.
+  chatPrompt: ""
   # Probability from which a tag is applied; a tag can override it.
   threshold: 0.6
   maxTags: 10
-  maxQuestions: 500
+  # Tags per request (at most 1000); 0: 500 in decision mode, 100 in chat mode.
+  maxQuestions: 0
   timeoutSeconds: 30
 
 telegram:
