@@ -15,7 +15,6 @@ import (
 
 const onScreenTextProp = "on_screen_text"
 const audioTranscriptProp = "audio_transcript"
-const audioTrackProp = "audio_track"
 const captionProp = "caption"
 const hasMusicProp = "has_music"
 
@@ -58,7 +57,6 @@ func (g *GeminiExtractor) buildTool(kind ocr.ToolKind) *genai.Tool {
 
 	props := map[string]*genai.Schema{
 		audioTranscriptProp: {Type: genai.TypeString, Description: c.OutputToolTranscriptionDesc},
-		audioTrackProp:      {Type: genai.TypeString, Description: c.OutputToolAudioTrackDesc},
 		captionProp:         {Type: genai.TypeString, Description: c.OutputToolCaptionDesc},
 	}
 	var ordering []string
@@ -66,7 +64,7 @@ func (g *GeminiExtractor) buildTool(kind ocr.ToolKind) *genai.Tool {
 		props[onScreenTextProp] = &genai.Schema{Type: genai.TypeString, Description: c.OutputToolOnScreenTextDesc}
 		ordering = append(ordering, onScreenTextProp)
 	}
-	ordering = append(ordering, audioTranscriptProp, audioTrackProp)
+	ordering = append(ordering, audioTranscriptProp)
 	if kind.HasMusicFlag() {
 		props[hasMusicProp] = &genai.Schema{Type: genai.TypeBoolean, Description: c.OutputToolHasMusicDesc}
 		ordering = append(ordering, hasMusicProp)
@@ -91,7 +89,6 @@ func parseResult(args map[string]any) *ocr.MediaExtractResult {
 	return &ocr.MediaExtractResult{
 		OnScreenText:    stringArg(args, onScreenTextProp),
 		AudioTranscript: stringArg(args, audioTranscriptProp),
-		AudioTrack:      stringArg(args, audioTrackProp),
 		Caption:         stringArg(args, captionProp),
 		HasMusic:        boolArg(args, hasMusicProp),
 	}
@@ -191,8 +188,8 @@ func (g *GeminiExtractor) CombineResults(ctx context.Context, results []ocr.Medi
 	sb.WriteString(g.cfg.CombinePrompt)
 	sb.WriteString("\n\n")
 	for i, r := range results {
-		_, err := fmt.Fprintf(&sb, "Segment %d:\non_screen_text: %s\naudio_transcript: %s\naudio_track: %s\ncaption: %s\n\n",
-			i+1, r.OnScreenText, r.AudioTranscript, r.AudioTrack, r.Caption)
+		_, err := fmt.Fprintf(&sb, "Segment %d:\non_screen_text: %s\naudio_transcript: %s\ncaption: %s\n\n",
+			i+1, r.OnScreenText, r.AudioTranscript, r.Caption)
 		if err != nil {
 			return nil, fmt.Errorf("failed to fprintf prompt: %w", err)
 		}

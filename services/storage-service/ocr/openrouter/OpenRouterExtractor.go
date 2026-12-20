@@ -19,7 +19,6 @@ import (
 
 const orOnScreenTextProp = "on_screen_text"
 const orAudioTranscriptProp = "audio_transcript"
-const orAudioTrackProp = "audio_track"
 const orCaptionProp = "caption"
 const orHasMusicProp = "has_music"
 const orToolName = "extract_metadata"
@@ -54,7 +53,6 @@ func (e *OpenRouterExtractor) buildTool(kind ocr.ToolKind) components.ChatFuncti
 	desc := e.cfg.OutputToolDescription
 	props := map[string]any{
 		orAudioTranscriptProp: map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolTranscriptionDesc},
-		orAudioTrackProp:      map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolAudioTrackDesc},
 		orCaptionProp:         map[string]any{fieldType: stringTyp, fieldDescription: e.cfg.OutputToolCaptionDesc},
 	}
 	if kind.HasOnScreenText() {
@@ -196,7 +194,6 @@ func (e *OpenRouterExtractor) sendChat(ctx context.Context, messages []component
 	return &ocr.MediaExtractResult{
 		OnScreenText:    stringArg(args, orOnScreenTextProp),
 		AudioTranscript: stringArg(args, orAudioTranscriptProp),
-		AudioTrack:      stringArg(args, orAudioTrackProp),
 		Caption:         stringArg(args, orCaptionProp),
 		HasMusic:        boolArg(args, orHasMusicProp),
 	}, nil
@@ -253,8 +250,8 @@ func (e *OpenRouterExtractor) CombineResults(ctx context.Context, results []ocr.
 	sb.WriteString(e.cfg.CombinePrompt)
 	sb.WriteString("\n\n")
 	for i, r := range results {
-		_, err := fmt.Fprintf(&sb, "Segment %d:\non_screen_text: %s\naudio_transcript: %s\naudio_track: %s\ncaption: %s\n\n",
-			i+1, r.OnScreenText, r.AudioTranscript, r.AudioTrack, r.Caption)
+		_, err := fmt.Fprintf(&sb, "Segment %d:\non_screen_text: %s\naudio_transcript: %s\ncaption: %s\n\n",
+			i+1, r.OnScreenText, r.AudioTranscript, r.Caption)
 		if err != nil {
 			return nil, fmt.Errorf("CombineResults: build prompt: %w", err)
 		}

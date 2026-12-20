@@ -98,7 +98,6 @@ func (s *VidLlmExtractPipelineStep) Do(ctx context.Context, inputContext Metadat
 	pCtx.Result = &entity.Result{
 		OnScreenText:    combined.OnScreenText,
 		AudioTranscript: combined.AudioTranscript,
-		AudioTrack:      combined.AudioTrack,
 		Caption:         combined.Caption,
 		HasMusic:        hasMusic,
 	}
@@ -115,7 +114,6 @@ func (s *VidLlmExtractPipelineStep) Do(ctx context.Context, inputContext Metadat
 					OnScreenText:    result.Result.OnScreenText,
 					AudioTranscript: result.Result.AudioTranscript,
 					Caption:         result.Result.Caption,
-					AudioTrack:      result.Result.AudioTrack,
 					HasMusic:        result.Result.HasMusic,
 				},
 			}

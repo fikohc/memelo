@@ -24,7 +24,6 @@ func (s *ImgLlmExtractPipelineStep) Do(ctx context.Context, inputContext Metadat
 	pCtx.Result = &entity.Result{
 		OnScreenText:    result.OnScreenText,
 		AudioTranscript: result.AudioTranscript,
-		AudioTrack:      result.AudioTrack,
 		Caption:         result.Caption,
 	}
 	return nil

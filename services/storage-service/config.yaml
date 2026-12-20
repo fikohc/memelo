@@ -76,9 +76,9 @@ kafka:
 gemini-extractor:
   apikey:
   apiendpoint:
-  model-image: gemini-3-flash-preview
-  model-video: gemini-3-flash-preview
-  model-audio: gemini-3-flash-preview
+  model-image: gemini-helium
+  model-video: gemini-helium
+  model-audio: gemini-helium
   image-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
   video-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
   audio-extract-prompt: "Analyze this media and call the extract_metadata function with your findings. If you found nothing for parameter, leave parameter empty (except caption). Always preserve original language, and use correct alphabet (cyrillic, latin)"
@@ -86,7 +86,6 @@ gemini-extractor:
   output-tool-transcription-desc: "Audio transcription or speech-to-text content from the media. Preserve original language. Capture speech and music lyrics."
   output-tool-on-screen-text-desc: "Any text visible on screen (OCR). Preserve original language"
   output-tool-caption-desc: "A small caption summarizing the media content. Must not be more than 2-3 words"
-  output-tool-audio-track-desc: "An audio track, song, that is at sound background. If it is not famous, or it to quiet, or you not sure, ignore it"
   output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
   combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
   duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
@@ -111,7 +110,6 @@ openrouter-extractor:
   output-tool-transcription-desc: "Audio transcription or speech-to-text content from the media. Preserve original language. Capture speech and music lyrics."
   output-tool-on-screen-text-desc: "Any text visible on screen (OCR). Preserve original language"
   output-tool-caption-desc: "A small caption summarizing the media content. Must not be more than 2-3 words"
-  output-tool-audio-track-desc: "An audio track, song, that is at sound background. If it is not famous, or it to quiet, or you not sure, ignore it"
   output-tool-has-music-desc: "true if music (a song or instrumental music) plays in the media, even quietly in the background; false if there is only speech, noise or silence"
   combine-prompt: "Multiple extractions of video segments are provided below. Segments may overlap one another. Merge on-screen text and transcripts. Pick the most fitting caption. Synthesize them into a single portion of data and call extract_metadata."
   duplicate-prompt: "Are these two images is same, has same idea, same meaning, same characters, etc? Pass true to tool check_duplicate if images is same, or false otherwise."
