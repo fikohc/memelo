@@ -84,8 +84,10 @@ func TestMain(m *testing.M) {
 	defer testDb.Close()
 
 	cfg := &conf.Config{
-		Log:         &commonconfig.LoggingConfig{Level: "warn"},
-		Postgres:    &conf.PostgresConfig{Dsn: pgDsn},
+		Log:      &commonconfig.LoggingConfig{Level: "warn"},
+		Postgres: &conf.PostgresConfig{Dsn: pgDsn},
+		// Paced, but fast: the tests check what reaches the chat, not timing.
+		Telegram:    &conf.TelegramConfig{ChatSendIntervalMs: 1, GroupSendIntervalMs: 1, SendsPerSecond: 100000},
 		UserAccount: &conf.UserAccountConfig{StaticUuid: "00000000-0000-0000-0000-000000000000"},
 		TempStorage: &commonconfig.MediaStorageConfig{
 			Endpoint: minioEndpoint, AccessKey: minioContainer.Username, SecretKey: minioContainer.Password, Bucket: testTempBucket,

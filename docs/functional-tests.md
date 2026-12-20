@@ -121,7 +121,7 @@ The tests run the job engine and job storage, with fake Telegram, storage and yo
 
 | test | summary |
 |---|---|
-| `TestImageJob_ShowsEachStateAndCleansUp` | An image goes NEW → DONE. The progress message shows each state in order and ends with the result, the file id is cached, and the upload (under the job's prefix) is deleted with its ledger row. |
+| `TestImageJob_ShowsEachStateAndCleansUp` | An image goes NEW → DONE. The progress message is a reply; its id is stored on the job, later states edit it in order (a state shorter than an edit may be skipped) and it ends with the result. The file id is cached, and the upload (under the job's prefix) is deleted with its ledger row. |
 | `TestYoutubeJob_DownloadsThenStores` | A YouTube link sends one download request, then a storage request, then replies. |
 | `TestDuplicate_RepliesWithDuplicateStatus_NoCache` | A meme storage reports as a duplicate is replied as such, and its file id is not cached. |
 | `TestStorageFailed_JobFailsShowsErrorDeletesUpload` | A storage failure fails the job, shows the error to the user, and deletes the upload. |

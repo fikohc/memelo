@@ -14,6 +14,13 @@ type TelegramConfig struct {
 	// ServiceChatId is the private channel (-100…) videos are uploaded to
 	// so inline results can reference them by Telegram file_id.
 	ServiceChatId int64
+	// Pacing of messages and edits (see service.BotSender); 0 is Telegram's
+	// default: 1000 ms per chat, 3000 ms per group, 25 per second in all,
+	// 5 retries of a request answered 429.
+	ChatSendIntervalMs  int
+	GroupSendIntervalMs int
+	SendsPerSecond      int
+	SendRetries         int
 }
 
 type MtprotoConfig struct {

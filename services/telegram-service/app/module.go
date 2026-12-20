@@ -37,6 +37,8 @@ func tickInterval(cfg *conf.Config) job.TickInterval {
 
 func jobProgress(p *service.JobProgress) job.Progress { return p }
 
+func progressMessageStore(st tgstorage.JobStorage) service.ProgressMessageStore { return st }
+
 // JobModule is the meme job engine, its states and its scheduler. It needs a
 // *gorm.DB, a job.RequestSender, a service.BotMessenger and the services the
 // states use; Module provides them, tests provide fakes.
@@ -49,6 +51,10 @@ func JobModule() fx.Option {
 		fx.Provide(job.NewRegistry),
 		fx.Provide(jobConfig),
 		fx.Provide(tickInterval),
+		// Created before the engine, the sender stops after it and sends what
+		// the jobs queued.
+		fx.Provide(service.NewBotSender),
+		fx.Provide(progressMessageStore),
 		fx.Provide(service.NewJobProgress),
 		fx.Provide(jobProgress),
 		fx.Provide(job.NewEngine),

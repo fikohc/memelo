@@ -77,6 +77,28 @@ func (b *fakeBot) Calls(chat int64) []botCall {
 	return append([]botCall(nil), b.calls[chat]...)
 }
 
+// waitChat waits until the chat's last call satisfies done: messages and
+// edits are sent asynchronously, after the job's writes.
+func waitChat(t *testing.T, chat int64, what string, done func(last botCall) bool) []botCall {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		calls := testBot.Calls(chat)
+		if len(calls) > 0 && done(calls[len(calls)-1]) {
+			return calls
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("chat %d never showed %s: texts = %q", chat, what, testBot.Texts(chat))
+		}
+	}
+}
+
+// waitLastText waits until the chat's last text satisfies ok and returns it.
+func waitLastText(t *testing.T, chat int64, what string, ok func(string) bool) string {
+	t.Helper()
+	calls := waitChat(t, chat, what, func(last botCall) bool { return ok(last.Text) })
+	return calls[len(calls)-1].Text
+}
+
 // Texts are the texts the user saw in chat, in order.
 func (b *fakeBot) Texts(chat int64) []string {
 	var texts []string
