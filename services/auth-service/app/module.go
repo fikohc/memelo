@@ -10,8 +10,6 @@ import (
 	"connectrpc.com/connect"
 	"github.com/fikohc/memelo/gen/proto/v1/v1connect"
 	"go.uber.org/fx"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 
 	"github.com/fikohc/memelo/auth-service/api"
 	"github.com/fikohc/memelo/auth-service/conf"
@@ -63,8 +61,13 @@ func startup(
 		w.WriteHeader(http.StatusOK)
 	})
 
+	// Connect clients speak HTTP/2 without TLS (h2c) inside the cluster.
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
 	srv := &http.Server{
-		Handler:      h2c.NewHandler(mux, &http2.Server{}),
+		Handler:      mux,
+		Protocols:    protocols,
 		WriteTimeout: time.Second * 30,
 	}
 

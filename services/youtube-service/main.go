@@ -14,8 +14,6 @@ import (
 	ytstorage "github.com/fikohc/memelo/youtube-service/storage"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxevent"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 )
 
 func Startup(lc fx.Lifecycle, cfg *conf.Config) {
@@ -27,9 +25,14 @@ func Startup(lc fx.Lifecycle, cfg *conf.Config) {
 				w.WriteHeader(http.StatusOK)
 			})
 
+			// Connect clients speak HTTP/2 without TLS (h2c) inside the cluster.
+			protocols := new(http.Protocols)
+			protocols.SetHTTP1(true)
+			protocols.SetUnencryptedHTTP2(true)
 			srv = &http.Server{
-				Addr:    cfg.Server.ListenAddress,
-				Handler: h2c.NewHandler(mux, &http2.Server{}),
+				Addr:      cfg.Server.ListenAddress,
+				Handler:   mux,
+				Protocols: protocols,
 			}
 
 			ln, err := net.Listen("tcp", cfg.Server.ListenAddress)
