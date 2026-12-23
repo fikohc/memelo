@@ -145,6 +145,7 @@ job:
   SchedulerIntervalSeconds: 5
   ClaimLimit: 20
   TtlSeconds: 604800
+  ActionMaxInFlight: 10
 
 kafka:{{ include "memelo.kafka.connection" . }}
   GroupId: {{ .Values.kafka.groups.storage }}

@@ -21,7 +21,11 @@ func allStates() []State {
 	var states []State
 	for typ, flow := range flows {
 		for _, status := range flow {
-			states = append(states, fakeLocal{spec: StateSpec{Status: status, Types: []entity.JobType{typ}, Media: mediaTypes}})
+			media := mediaTypes
+			if typ == entity.JobTypeAction {
+				media = nil // no media
+			}
+			states = append(states, fakeLocal{spec: StateSpec{Status: status, Types: []entity.JobType{typ}, Media: media}})
 		}
 	}
 	return states
@@ -78,5 +82,23 @@ func TestRequestId_DeterministicPerAttempt(t *testing.T) {
 	}
 	if a == requestId(j.Id, entity.JobStatusEncoding, "convert", 2) {
 		t.Fatal("a retry reused the id of the failed attempt")
+	}
+}
+
+func TestRegistry_ActionFlowHasNoMedia(t *testing.T) {
+	r, err := NewRegistry(allStates())
+	if err != nil {
+		t.Fatalf("registry: %v", err)
+	}
+	j := &entity.Job{Type: entity.JobTypeAction, Status: entity.JobStatusSpawning}
+	if st := r.Lookup(j); st == nil || st.Spec().Status != entity.JobStatusSpawning {
+		t.Fatalf("lookup = %v, want the spawning state", st)
+	}
+	if next := r.Next(j); next != entity.JobStatusWaitingChildren {
+		t.Fatalf("next = %s, want waiting_children", next)
+	}
+	j.Status = entity.JobStatusWaitingChildren
+	if next := r.Next(j); next != entity.JobStatusDone {
+		t.Fatalf("next = %s, want done", next)
 	}
 }

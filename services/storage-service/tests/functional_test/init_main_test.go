@@ -174,6 +174,7 @@ func buildTestConfig(esAddr, minioEndpoint, minioUser, minioPass string) *conf.C
 			SchedulerIntervalSeconds: 1,
 			ClaimLimit:               20,
 			TtlSeconds:               3600,
+			ActionMaxInFlight:        testActionWindow,
 		},
 	}
 }

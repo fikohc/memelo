@@ -32,6 +32,10 @@ type JobWrite struct {
 	RequestStates map[uuid.UUID]entity.JobRequestState
 	// ReleaseMedia hands the job's reserved media-bucket objects over (DONE).
 	ReleaseMedia bool
+	// Children are inserted with their params; existing ids are kept as they are.
+	Children []entity.Job
+	// WakeParent wakes the job's parent (a child finished).
+	WakeParent bool
 }
 
 // JobStorage stores jobs, their requests and their owned objects. A lease is
@@ -93,6 +97,9 @@ type JobStorage interface {
 	// MarkReplySent records a published result and releases owner's lease;
 	// false means another pod holds the lease and nothing was changed.
 	MarkReplySent(ctx context.Context, id uuid.UUID, owner string) (bool, error)
+
+	// CountChildren counts the children of a job by status.
+	CountChildren(ctx context.Context, parentId uuid.UUID) (map[entity.JobStatus]int, error)
 }
 
 const tryLeaseSql = `
@@ -141,6 +148,8 @@ WHERE id = @id AND locked_by = @owner AND version = @version
 const releaseOwnedSql = `UPDATE job SET locked_by = NULL, locked_until = NULL WHERE locked_by = @owner`
 
 const wakeSql = `UPDATE job SET waiting = false, wake_seq = wake_seq + 1 WHERE id = @id`
+
+const countChildrenSql = `SELECT status, count(*) AS count FROM job WHERE parent_id = @parent GROUP BY status`
 
 const receiveSql = `
 UPDATE job_request SET response = CAST(@response AS jsonb), state = @received, received_at = now()
@@ -326,6 +335,12 @@ func (s *JobStorageImpl) Write(ctx context.Context, w JobWrite) (bool, error) {
 		return false, fmt.Errorf("job: marshal result failed: id=%s: %w", job.Id, err)
 	}
 
+	for i := range w.Children {
+		if err := checkParams(&w.Children[i]); err != nil {
+			return false, err
+		}
+	}
+
 	ok := false
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var errWrite error
@@ -345,6 +360,19 @@ func (s *JobStorageImpl) Write(ctx context.Context, w JobWrite) (bool, error) {
 		if errWrite != nil || !ok {
 			// Without the lease nothing else may be written.
 			return errWrite
+		}
+		if len(w.Children) > 0 {
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&w.Children).Error; err != nil {
+				return fmt.Errorf("insert children: %w", err)
+			}
+			if err := insertParams(tx, w.Children); err != nil {
+				return err
+			}
+		}
+		if w.WakeParent && job.ParentId != nil {
+			if _, err := s.exec(ctx, tx, "wake parent", wakeSql, map[string]any{argId: *job.ParentId}); err != nil {
+				return err
+			}
 		}
 		if len(w.NewRequests) > 0 {
 			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&w.NewRequests).Error; err != nil {
@@ -467,6 +495,21 @@ func (s *JobStorageImpl) RequestReply(ctx context.Context, id uuid.UUID) (bool, 
 	return s.exec(ctx, s.db, "request reply", requestReplySql, map[string]any{argId: id, argTerminal: entity.TerminalStatuses})
 }
 
+func (s *JobStorageImpl) CountChildren(ctx context.Context, parentId uuid.UUID) (map[entity.JobStatus]int, error) {
+	var rows []struct {
+		Status entity.JobStatus
+		Count  int
+	}
+	if err := s.db.WithContext(ctx).Raw(countChildrenSql, map[string]any{"parent": parentId}).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("job: count children failed: parent=%s: %w", parentId, err)
+	}
+	counts := make(map[entity.JobStatus]int, len(rows))
+	for _, r := range rows {
+		counts[r.Status] = r.Count
+	}
+	return counts, nil
+}
+
 func (s *JobStorageImpl) MarkReplySent(ctx context.Context, id uuid.UUID, owner string) (bool, error) {
 	return s.exec(ctx, s.db, "mark reply sent", markReplySentSql, map[string]any{argId: id, argOwner: owner, argTerminal: entity.TerminalStatuses})
 }
@@ -484,14 +527,23 @@ func (s *JobStorageImpl) exec(ctx context.Context, db *gorm.DB, op string, sql s
 func checkParams(j *entity.Job) error {
 	p := j.Params
 	var ok bool
+	set := 0
+	for _, s := range []bool{p.CreateMeme != nil, p.UpdateMedia != nil, p.Recompute != nil, p.Action != nil} {
+		if s {
+			set++
+		}
+	}
 	switch j.Type {
 	case entity.JobTypeCreateMeme:
-		ok = p.CreateMeme != nil && p.UpdateMedia == nil && p.Recompute == nil
+		ok = p.CreateMeme != nil
 	case entity.JobTypeUpdateMedia:
-		ok = p.UpdateMedia != nil && p.CreateMeme == nil && p.Recompute == nil
+		ok = p.UpdateMedia != nil
 	case entity.JobTypeRecomputeItem:
-		ok = p.Recompute != nil && p.CreateMeme == nil && p.UpdateMedia == nil
+		ok = p.Recompute != nil
+	case entity.JobTypeAction:
+		ok = p.Action != nil && p.Action.Name != ""
 	}
+	ok = ok && set == 1
 	if !ok {
 		return fmt.Errorf("%w: id=%s type=%s", ErrInvalidJobParams, j.Id, j.Type)
 	}
@@ -504,6 +556,7 @@ func insertParams(tx *gorm.DB, jobs []entity.Job) error {
 	var creates []entity.CreateMemeParams
 	var updates []entity.UpdateMediaParams
 	var recomputes []entity.RecomputeParams
+	var actions []entity.ActionParams
 	for _, j := range jobs {
 		switch p := j.Params; {
 		case p.CreateMeme != nil:
@@ -518,6 +571,10 @@ func insertParams(tx *gorm.DB, jobs []entity.Job) error {
 			r := *p.Recompute
 			r.JobId = j.Id
 			recomputes = append(recomputes, r)
+		case p.Action != nil:
+			a := *p.Action
+			a.JobId = j.Id
+			actions = append(actions, a)
 		}
 	}
 	if err := insertAll(tx, "create_meme", creates); err != nil {
@@ -526,7 +583,10 @@ func insertParams(tx *gorm.DB, jobs []entity.Job) error {
 	if err := insertAll(tx, "update_media", updates); err != nil {
 		return err
 	}
-	return insertAll(tx, "recompute", recomputes)
+	if err := insertAll(tx, "recompute", recomputes); err != nil {
+		return err
+	}
+	return insertAll(tx, "action", actions)
 }
 
 func insertAll[T any](tx *gorm.DB, kind string, rows []T) error {
@@ -546,7 +606,7 @@ func (s *JobStorageImpl) loadParams(ctx context.Context, jobs []entity.Job) erro
 		return nil
 	}
 	byId := make(map[uuid.UUID]*entity.Job, len(jobs))
-	var creates, updates, recomputes []uuid.UUID
+	var creates, updates, recomputes, actions []uuid.UUID
 	for i := range jobs {
 		j := &jobs[i]
 		byId[j.Id] = j
@@ -557,6 +617,8 @@ func (s *JobStorageImpl) loadParams(ctx context.Context, jobs []entity.Job) erro
 			updates = append(updates, j.Id)
 		case entity.JobTypeRecomputeItem:
 			recomputes = append(recomputes, j.Id)
+		case entity.JobTypeAction:
+			actions = append(actions, j.Id)
 		}
 	}
 	db := s.db.WithContext(ctx)
@@ -566,6 +628,9 @@ func (s *JobStorageImpl) loadParams(ctx context.Context, jobs []entity.Job) erro
 	}
 	if err == nil {
 		err = loadAll(db, "recompute", recomputes, func(p *entity.RecomputeParams) { byId[p.JobId].Params.Recompute = p })
+	}
+	if err == nil {
+		err = loadAll(db, "action", actions, func(p *entity.ActionParams) { byId[p.JobId].Params.Action = p })
 	}
 	return err
 }

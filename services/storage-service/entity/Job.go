@@ -1,6 +1,7 @@
 package entity
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +16,9 @@ const (
 	JobTypeRecomputeItem JobType = "recompute_item"
 	// JobTypeUpdateMedia replaces the original or the thumbnail of a meme.
 	JobTypeUpdateMedia JobType = "update_media"
+	// JobTypeAction is the root job of an action: it creates child jobs and
+	// waits for them (package service/action).
+	JobTypeAction JobType = "action"
 )
 
 type JobStatus string
@@ -46,6 +50,14 @@ const (
 	JobStatusSaving           JobStatus = "saving"
 )
 
+// Statuses of action jobs.
+const (
+	// JobStatusSpawning creates the next child jobs of an action.
+	JobStatusSpawning JobStatus = "spawning"
+	// JobStatusWaitingChildren waits for children to finish.
+	JobStatusWaitingChildren JobStatus = "waiting_children"
+)
+
 // Terminal statuses.
 const (
 	JobStatusDone      JobStatus = "done"
@@ -68,6 +80,27 @@ type JobParams struct {
 	UpdateMedia *UpdateMediaParams
 	// Recompute holds the params of recompute items.
 	Recompute *RecomputeParams
+	Action    *ActionParams
+}
+
+// ActionParams are the inputs of an action job: the action's name and its
+// own params, as the action validated them.
+type ActionParams struct {
+	JobId  uuid.UUID       `gorm:"type:uuid;primaryKey"`
+	Name   string
+	Params json.RawMessage `gorm:"type:jsonb"`
+}
+
+func (ActionParams) TableName() string { return "action_params" }
+
+// ActionData is the progress of an action job's listing.
+type ActionData struct {
+	// Cursor is the action's position after the children created so far.
+	Cursor string `json:",omitempty"`
+	// Listed counts the children created.
+	Listed int `json:",omitempty"`
+	// Exhausted: the action has no more children to create.
+	Exhausted bool `json:",omitempty"`
 }
 
 // CreateMemeParams are the inputs of a create_meme job.
@@ -191,6 +224,9 @@ type JobData struct {
 	// duplicate, recorded before its document is deleted, so a retry still
 	// deletes them once the document is gone.
 	DeletingMedia *DeletingMedia `json:",omitempty"`
+
+	// Action is the listing progress of an action job.
+	Action *ActionData `json:",omitempty"`
 }
 
 // DeletingMedia names the stored objects of a deleted meme.
@@ -226,6 +262,8 @@ type Job struct {
 	MediaType MetadataType
 	Status    JobStatus
 	AccountId uuid.UUID  `gorm:"type:uuid"`
+	// ParentId is the action job that created this job, if any.
+	ParentId *uuid.UUID `gorm:"type:uuid"`
 	// Params are stored in the params table of the job's type.
 	Params JobParams `gorm:"-"`
 	Data   JobData   `gorm:"column:context;serializer:json"`

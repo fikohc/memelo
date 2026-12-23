@@ -105,6 +105,14 @@ type MetadataStorageService interface {
 		pageSize int,
 	) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error)
 
+	// List pages through the memes matching filter, ordered by ImageId.
+	List(
+		ctx context.Context,
+		filter entity.ListFilter,
+		sortKey entity.ElasticSortKey,
+		pageSize int,
+	) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error)
+
 	GetById(ctx context.Context, accountIds []uuid.UUID, id uuid.UUID) (*entity.ElasticImageMetaData, error)
 
 	GetByAccountIdOrderByCreated(
@@ -252,6 +260,43 @@ func (e *ElasticMetadataStorageServiceImpl) GetAll(
 	}
 
 	e.slogger.InfoContext(ctx, "ElasticMetadataStorageServiceImpl.GetAll end", "count", len(results))
+	return results, extractSortKey(result), nil
+}
+
+func (e *ElasticMetadataStorageServiceImpl) List(
+	ctx context.Context,
+	filter entity.ListFilter,
+	sortKey entity.ElasticSortKey,
+	pageSize int,
+) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
+	boolQuery := types.NewBoolQuery()
+	if tq := e.typeQuery(filter.Type); tq != nil {
+		boolQuery.Filter = append(boolQuery.Filter, *tq)
+	}
+	if filter.AccountId != nil {
+		boolQuery.Filter = append(boolQuery.Filter, *e.accountIdsQuery([]uuid.UUID{*filter.AccountId}))
+	}
+	if filter.Untagged {
+		boolQuery.MustNot = append(boolQuery.MustNot, types.Query{Exists: &types.ExistsQuery{Field: tagsField}})
+	}
+
+	searchRequest := e.client.Search().
+		Index(e.indexName).
+		Query(&types.Query{Bool: boolQuery}).
+		Sort(buildSortOptions(sortFieldsImageId, sortorder.Asc)...).
+		Size(pageSize)
+	if vals := searchAfterValues(sortKey); len(vals) > 0 {
+		searchRequest = searchRequest.SearchAfter(vals...)
+	}
+
+	result, err := searchRequest.Do(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("List query failed: response=%s : %w", render.Render(result), err)
+	}
+	results, err := e.unmarshalResults(result)
+	if err != nil {
+		return nil, nil, fmt.Errorf("List unmarshall failed: %w", err)
+	}
 	return results, extractSortKey(result), nil
 }
 

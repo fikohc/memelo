@@ -35,9 +35,23 @@ var flows = map[entity.JobType][]entity.JobStatus{
 		entity.JobStatusProcessing,
 		entity.JobStatusSaving,
 	},
+	entity.JobTypeAction: {
+		entity.JobStatusNew,
+		entity.JobStatusSpawning,
+		entity.JobStatusWaitingChildren,
+	},
 }
 
 var mediaTypes = []entity.MetadataType{entity.ImageMetadataType, entity.VideoMetadataType}
+
+// flowMedia are the media types a job type's states are registered for:
+// none ("") for action jobs.
+func flowMedia(typ entity.JobType) []entity.MetadataType {
+	if typ == entity.JobTypeAction {
+		return []entity.MetadataType{""}
+	}
+	return mediaTypes
+}
 
 type stateKey struct {
 	typ    entity.JobType
@@ -77,7 +91,7 @@ func NewRegistry(states []State) (*Registry, error) {
 	}
 
 	for typ, flow := range flows {
-		for _, m := range mediaTypes {
+		for _, m := range flowMedia(typ) {
 			for _, status := range flow {
 				if _, ok := r.states[stateKey{typ: typ, media: m, status: status}]; !ok {
 					return nil, fmt.Errorf("job registry: no state for %s/%s/%s", typ, m, status)
