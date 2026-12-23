@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -46,9 +48,24 @@ func (s *skipState) Run(context.Context, *job.JobContext) (job.Outcome, error) {
 	return job.Next(), nil
 }
 
-// encodesOriginal: an update_media job encodes only a replaced original.
+// encodesOriginal: an update_media job encodes only a replaced original; a
+// recompute reads the stored original, which is encoded already.
 func encodesOriginal(j *entity.Job) bool {
+	if isRecompute(j) {
+		return false
+	}
 	return !isUpdate(j) || updatedField(j) == entity.MediaFieldOriginal
+}
+
+// runsExtractor: the LLM extraction runs and its text is saved. A recompute
+// of a guarded (manually edited) meme leaves the edited text alone.
+func runsExtractor(j *entity.Job) bool {
+	return isCreate(j) || (recomputeOptions(j).ComputeExtractor && !j.Data.Guarded)
+}
+
+// checksDuplicates: create always; a recompute when asked.
+func checksDuplicates(j *entity.Job) bool {
+	return isCreate(j) || recomputeOptions(j).CheckDuplicates
 }
 
 func mimeOf(typ entity.MetadataType) string {
@@ -95,37 +112,64 @@ func (s *newMediaState) Run(ctx context.Context, jc *job.JobContext) (job.Outcom
 	if doc == nil {
 		return job.Outcome{}, job.Permanentf("meme %s not found", target)
 	}
-	if doc.Edited && !recomputeOptions(j).IncludeManualEdited {
+	if doc.Type != j.MediaType {
+		return job.Outcome{}, job.Permanentf("meme %s is a %s, not a %s", target, doc.Type, j.MediaType)
+	}
+	opts := recomputeOptions(j)
+	// The edit flag guards every editable field: a guarded meme still gets
+	// what nobody edits (embedding, tags, duplicates).
+	d.Guarded = doc.Edited && !opts.IncludeManualEdited
+	if d.Guarded && !opts.WritesOther() {
 		s.log.InfoContext(ctx, "recompute: skipping manually edited meme", "imageId", doc.ImageId)
 		j.Result.Skipped = true
 		return job.Goto(entity.JobStatusDone), nil
 	}
 	d.ImageId, d.S3Id = doc.ImageId, doc.S3Id
-	// Seeded, so a recompute without embeddings still checks duplicates.
+	d.MemeCreated = doc.Created
+	// Seeded: a recompute keeps the stored hash, size and embedding unless
+	// it computes them, and checks duplicates with them.
+	d.Hash = doc.Hash
 	d.Embedding = doc.EmbeddingList
+	if doc.ImageSize != nil {
+		d.OriginalSize = *doc.ImageSize
+	}
 
 	if d.InputPath == "" {
-		// ffmpeg-service reads the temp bucket only: copy the stored original
-		// there; the copy is owned by the job.
-		raw, err := s.media.Read(ctx, doc.S3Id, storageMediaType(doc.Type, SavedOriginal))
+		path, err := copyStoredOriginal(ctx, s.media, s.tmp, doc, s.log)
 		if err != nil {
-			return job.Outcome{}, fmt.Errorf("read stored original: %w", err)
-		}
-		defer helper.QuietClose(raw, s.log)
-		reader, err := raw.Reader()
-		if err != nil {
-			return job.Outcome{}, fmt.Errorf("read stored original: %w", err)
-		}
-		defer helper.QuietClose(reader, s.log)
-		copied, err := s.tmp.ByReaderUpload(ctx, mimeOf(doc.Type), reader)
-		if err != nil {
-			return job.Outcome{}, fmt.Errorf("copy stored original: %w", err)
-		}
-		if d.InputPath, err = copied.GetS3Path(ctx); err != nil {
 			return job.Outcome{}, err
 		}
+		d.InputPath = path
 	}
+	// Nothing is re-encoded: the copy is the original.
+	d.OriginalPath = d.InputPath
 	return job.Next(), nil
+}
+
+// copyStoredOriginal copies a meme's stored original to the temp bucket,
+// which ffmpeg-service reads; inside a job scope the copy is the job's.
+func copyStoredOriginal(
+	ctx context.Context,
+	media storage.MediaStorageService,
+	tmp commonservice.TmpDataService,
+	doc *entity.ElasticImageMetaData,
+	log *slog.Logger,
+) (string, error) {
+	raw, err := media.Read(ctx, doc.S3Id, storageMediaType(doc.Type, SavedOriginal))
+	if err != nil {
+		return "", fmt.Errorf("read stored original of %s: %w", doc.ImageId, err)
+	}
+	defer helper.QuietClose(raw, log)
+	reader, err := raw.Reader()
+	if err != nil {
+		return "", fmt.Errorf("read stored original of %s: %w", doc.ImageId, err)
+	}
+	defer helper.QuietClose(reader, log)
+	copied, err := tmp.ByReaderUpload(ctx, mimeOf(doc.Type), reader)
+	if err != nil {
+		return "", fmt.Errorf("copy stored original of %s: %w", doc.ImageId, err)
+	}
+	return copied.GetS3Path(ctx)
 }
 
 // --- HASHING: EP00 hash, EP10 duplicate by hash ----------------------------
@@ -134,34 +178,98 @@ type hashingState struct {
 	p         *jobPipeline
 	hash      ExtractPipelineStep
 	dupByHash ExtractPipelineStep
+	log       *slog.Logger
 }
 
 func (s *hashingState) Spec() job.StateSpec      { return mediaSpec(entity.JobStatusHashing, bothMedia) }
 func (s *hashingState) Applies(*entity.Job) bool { return true }
 func (s *hashingState) Run(ctx context.Context, jc *job.JobContext) (job.Outcome, error) {
 	j := jc.Job
+	// The hash step keeps a stored hash: a recompute hashes only a meme
+	// that has none.
 	if _, err := s.p.runStep(ctx, jc, s.hash); err != nil {
 		return job.Outcome{}, err
 	}
-	if !isCreate(j) && !recomputeOptions(j).CheckDuplicates {
+	if !checksDuplicates(j) {
 		return job.Next(), nil
 	}
 	pc, err := s.p.runStep(ctx, jc, s.dupByHash)
 	if err != nil {
 		return job.Outcome{}, err
 	}
-	return duplicateOutcome(j, pc), nil
+	if pc.Duplicate == nil {
+		return job.Next(), nil
+	}
+	if isCreate(j) {
+		return createDuplicate(j, pc), nil
+	}
+	// Same bytes: the older meme goes.
+	return decideDuplicate(ctx, j, pc.Duplicate, olderLoses(j, pc.Duplicate), s.log), nil
 }
 
-// duplicateOutcome ends a create_meme job whose media is a duplicate; a
-// recompute item goes on and deletes the duplicate when saving.
-func duplicateOutcome(j *entity.Job, pc *MetadataPipelineContext) job.Outcome {
-	if pc.Duplicate == nil || !isCreate(j) {
-		return job.Next()
-	}
+// createDuplicate ends a create_meme job whose media is a duplicate: the
+// existing meme wins.
+func createDuplicate(j *entity.Job, pc *MetadataPipelineContext) job.Outcome {
 	dupId := pc.Duplicate.ImageId
 	j.Result.MemeId = &dupId
 	return job.Goto(entity.JobStatusDuplicate)
+}
+
+// olderLoses names the older meme of the pair, by creation time and then by
+// id, so the two memes' recomputes always agree.
+func olderLoses(j *entity.Job, other *entity.ElasticImageMetaData) entity.DuplicateLoser {
+	if j.Data.MemeCreated != other.Created {
+		if j.Data.MemeCreated < other.Created {
+			return entity.DuplicateLoserSelf
+		}
+		return entity.DuplicateLoserOther
+	}
+	if bytes.Compare(j.Data.ImageId[:], other.ImageId[:]) < 0 {
+		return entity.DuplicateLoserSelf
+	}
+	return entity.DuplicateLoserOther
+}
+
+// smallerLoses names the meme of lower resolution; for equal ones the older.
+func smallerLoses(j *entity.Job, self, other entity.Sizes, otherDoc *entity.ElasticImageMetaData) entity.DuplicateLoser {
+	sp, op := self.Width*self.Height, other.Width*other.Height
+	switch {
+	case sp < op:
+		return entity.DuplicateLoserSelf
+	case sp > op:
+		return entity.DuplicateLoserOther
+	default:
+		return olderLoses(j, otherDoc)
+	}
+}
+
+// decideDuplicate records which meme of a recompute's duplicate pair is
+// deleted. A manually edited loser is kept unless the recompute includes
+// edited memes; then both stay. If the recomputed meme loses, nothing more
+// is computed for it: SAVING deletes it.
+func decideDuplicate(
+	ctx context.Context,
+	j *entity.Job,
+	other *entity.ElasticImageMetaData,
+	loser entity.DuplicateLoser,
+	log *slog.Logger,
+) job.Outcome {
+	d := &j.Data
+	keepEdited := !recomputeOptions(j).IncludeManualEdited
+	if (loser == entity.DuplicateLoserSelf && d.Guarded) || (loser == entity.DuplicateLoserOther && other.Edited && keepEdited) {
+		log.InfoContext(ctx, "recompute: duplicate kept, the meme to delete is manually edited",
+			"imageId", d.ImageId, "duplicateImageId", other.ImageId, "loser", loser)
+		d.DuplicateId, d.DuplicateLoser = nil, ""
+		return job.Next()
+	}
+	log.InfoContext(ctx, "recompute: duplicate found",
+		"imageId", d.ImageId, "duplicateImageId", other.ImageId, "loser", loser)
+	dupId := other.ImageId
+	d.DuplicateId, d.DuplicateLoser = &dupId, loser
+	if loser == entity.DuplicateLoserSelf {
+		return job.Goto(entity.JobStatusSaving)
+	}
+	return job.Next()
 }
 
 // --- ENCODING: image locally (EP20), video by ffmpeg ------------------------
@@ -215,15 +323,15 @@ func (s *videoEncodingState) Done(context.Context, *job.JobContext) (job.Outcome
 
 // --- PROCESSING: thumbnail (and video slices) -------------------------------
 
-// needsThumbnail: a recompute that doesn't update the stored items needs none.
+// needsThumbnail: a recompute that doesn't update the stored items needs
+// none, nor one of a guarded meme (the thumbnail is editable).
 func needsThumbnail(j *entity.Job) bool {
-	return isCreate(j) || recomputeOptions(j).UpdateStorageItems
+	return isCreate(j) || (recomputeOptions(j).UpdateStorageItems && !j.Data.Guarded)
 }
 
 // needsSlices: embeddings and the LLM extraction of videos run per slice.
 func needsSlices(j *entity.Job) bool {
-	o := recomputeOptions(j)
-	return isCreate(j) || o.ComputeEmbedding || o.ComputeExtractor
+	return runsExtractor(j) || needsEmbedding(j)
 }
 
 type imageProcessingState struct {
@@ -372,8 +480,11 @@ func (s *framingState) Done(context.Context, *job.JobContext) (job.Outcome, erro
 
 // --- EMBEDDING: EP30 ---------------------------------------------------------
 
+// needsEmbedding: create, a recompute asked to, or one that checks
+// duplicates of a meme without a stored embedding.
 func needsEmbedding(j *entity.Job) bool {
-	return isCreate(j) || recomputeOptions(j).ComputeEmbedding
+	o := recomputeOptions(j)
+	return isCreate(j) || o.ComputeEmbedding || (o.CheckDuplicates && len(j.Data.Embedding) == 0)
 }
 
 type embeddingState struct {
@@ -400,20 +511,153 @@ func byMedia(j *entity.Job, image, video ExtractPipelineStep) ExtractPipelineSte
 type deduplicatingState struct {
 	p          *jobPipeline
 	image, vid ExtractPipelineStep
+	media      storage.MediaStorageService
+	tmp        commonservice.TmpDataService
+	log        *slog.Logger
 }
 
 func (s *deduplicatingState) Spec() job.StateSpec {
 	return mediaSpec(entity.JobStatusDeduplicating, bothMedia)
 }
 func (s *deduplicatingState) Applies(j *entity.Job) bool {
-	return (isCreate(j) || recomputeOptions(j).CheckDuplicates) && j.Data.DuplicateId == nil
+	return checksDuplicates(j) && j.Data.DuplicateId == nil
 }
+
+// Run finds a duplicate by embedding. A create ends as DUPLICATE; for a
+// recompute COMPARING decides which meme goes. ffmpeg probes a video in the
+// temp bucket only, so the duplicate's original is copied there.
 func (s *deduplicatingState) Run(ctx context.Context, jc *job.JobContext) (job.Outcome, error) {
-	pc, err := s.p.runStep(ctx, jc, byMedia(jc.Job, s.image, s.vid))
+	j := jc.Job
+	pc, err := s.p.runStep(ctx, jc, byMedia(j, s.image, s.vid))
 	if err != nil {
 		return job.Outcome{}, err
 	}
-	return duplicateOutcome(jc.Job, pc), nil
+	if pc.Duplicate == nil {
+		return job.Next(), nil
+	}
+	if isCreate(j) {
+		return createDuplicate(j, pc), nil
+	}
+	if j.MediaType == entity.VideoMetadataType && j.Data.DuplicateInputPath == "" {
+		path, err := copyStoredOriginal(ctx, s.media, s.tmp, pc.Duplicate, s.log)
+		if err != nil {
+			return job.Outcome{}, err
+		}
+		j.Data.DuplicateInputPath = path
+	}
+	return job.Next(), nil
+}
+
+// --- COMPARING: which meme of a recompute's duplicate pair goes --------------
+
+// comparing applies to a recompute that found a duplicate by embedding:
+// one found by hash is decided at HASHING.
+func comparing(j *entity.Job) bool {
+	return isRecompute(j) && j.Data.DuplicateId != nil && j.Data.DuplicateLoser == ""
+}
+
+// getDuplicate reads the duplicate found; nil if it is gone meanwhile, and
+// then the job forgets it.
+func getDuplicate(ctx context.Context, metadata storage.MetadataStorageService, j *entity.Job) (*entity.ElasticImageMetaData, error) {
+	other, err := metadata.GetById(ctx, []uuid.UUID{j.AccountId}, *j.Data.DuplicateId)
+	if err != nil {
+		return nil, fmt.Errorf("get duplicate %s: %w", *j.Data.DuplicateId, err)
+	}
+	if other == nil {
+		j.Data.DuplicateId, j.Data.DuplicateInputPath = nil, ""
+	}
+	return other, nil
+}
+
+type imageComparingState struct {
+	p         *jobPipeline
+	metadata  storage.MetadataStorageService
+	media     storage.MediaStorageService
+	converter ocr.ImageConveter
+	log       *slog.Logger
+}
+
+func (s *imageComparingState) Spec() job.StateSpec {
+	return mediaSpec(entity.JobStatusComparing, imageOnly)
+}
+func (s *imageComparingState) Applies(j *entity.Job) bool { return comparing(j) }
+func (s *imageComparingState) Run(ctx context.Context, jc *job.JobContext) (job.Outcome, error) {
+	j := jc.Job
+	other, err := getDuplicate(ctx, s.metadata, j)
+	if err != nil || other == nil {
+		return job.Next(), err
+	}
+
+	self, err := s.p.wrap(ctx, j.Data.OriginalPath)
+	if err != nil {
+		return job.Outcome{}, err
+	}
+	defer helper.QuietClose(self, s.log)
+	sw, sh, err := s.converter.GetSize(ctx, self)
+	if err != nil {
+		return job.Outcome{}, fmt.Errorf("get size of %s: %w", j.Data.ImageId, err)
+	}
+
+	otherData, err := s.media.GetS3BackedData(ctx, other.S3Id, storageMediaType(other.Type, SavedOriginal))
+	if err != nil {
+		return job.Outcome{}, fmt.Errorf("read original of duplicate %s: %w", other.ImageId, err)
+	}
+	defer helper.QuietClose(otherData, s.log)
+	ow, oh, err := s.converter.GetSize(ctx, otherData)
+	if err != nil {
+		return job.Outcome{}, fmt.Errorf("get size of duplicate %s: %w", other.ImageId, err)
+	}
+
+	loser := smallerLoses(j, entity.Sizes{Width: sw, Height: sh}, entity.Sizes{Width: ow, Height: oh}, other)
+	return decideDuplicate(ctx, j, other, loser, s.log), nil
+}
+
+const (
+	kindProbeSelf  = "probe-self"
+	kindProbeOther = "probe-other"
+)
+
+type videoComparingState struct {
+	metadata storage.MetadataStorageService
+	log      *slog.Logger
+}
+
+func (s *videoComparingState) Spec() job.StateSpec {
+	return mediaSpec(entity.JobStatusComparing, videoOnly)
+}
+func (s *videoComparingState) Applies(j *entity.Job) bool {
+	return comparing(j) && j.Data.DuplicateInputPath != ""
+}
+func (s *videoComparingState) Send(_ context.Context, jc *job.JobContext) ([]job.OutboundRequest, error) {
+	d := &jc.Job.Data
+	return []job.OutboundRequest{
+		{Kind: kindProbeSelf, Payload: entity.FfmpegRequest{Action: entity.FfmpegActionProbe, InputS3Path: d.OriginalPath}},
+		{Kind: kindProbeOther, Payload: entity.FfmpegRequest{Action: entity.FfmpegActionProbe, InputS3Path: d.DuplicateInputPath}},
+	}, nil
+}
+func (s *videoComparingState) OnResponse(_ context.Context, jc *job.JobContext, req *entity.JobRequest) error {
+	size := entity.Sizes{Width: req.Response.Width, Height: req.Response.Height}
+	if size.Width <= 0 || size.Height <= 0 {
+		return job.Permanentf("ffmpeg probe returned no size for %s", req.Kind)
+	}
+	switch req.Kind {
+	case kindProbeSelf:
+		jc.Job.Data.SelfSize = size
+	case kindProbeOther:
+		jc.Job.Data.DuplicateSize = size
+	default:
+		return job.Permanentf("unexpected %s response in %s", req.Kind, jc.Job.Status)
+	}
+	return nil
+}
+func (s *videoComparingState) Done(ctx context.Context, jc *job.JobContext) (job.Outcome, error) {
+	j := jc.Job
+	other, err := getDuplicate(ctx, s.metadata, j)
+	if err != nil || other == nil {
+		return job.Next(), err
+	}
+	loser := smallerLoses(j, j.Data.SelfSize, j.Data.DuplicateSize, other)
+	return decideDuplicate(ctx, j, other, loser, s.log), nil
 }
 
 // --- EXTRACTING: EP52 --------------------------------------------------------
@@ -426,9 +670,7 @@ type extractingState struct {
 func (s *extractingState) Spec() job.StateSpec {
 	return mediaSpec(entity.JobStatusExtracting, bothMedia)
 }
-func (s *extractingState) Applies(j *entity.Job) bool {
-	return isCreate(j) || recomputeOptions(j).ComputeExtractor
-}
+func (s *extractingState) Applies(j *entity.Job) bool { return runsExtractor(j) }
 func (s *extractingState) Run(ctx context.Context, jc *job.JobContext) (job.Outcome, error) {
 	_, err := s.p.runStep(ctx, jc, byMedia(jc.Job, s.image, s.vid))
 	return job.Next(), err
@@ -457,7 +699,7 @@ const kindAudioPrefix = "audio-"
 
 // needsMusicRecognition: the extraction ran and heard music in a slice.
 func needsMusicRecognition(recognizer ocr.MusicRecognizer, j *entity.Job) bool {
-	if !recognizer.Enabled() || (!isCreate(j) && !recomputeOptions(j).ComputeExtractor) {
+	if !recognizer.Enabled() || !runsExtractor(j) {
 		return false
 	}
 	return len(musicSliceIndexes(j)) > 0
@@ -581,6 +823,10 @@ func (s *savingState) Run(ctx context.Context, jc *job.JobContext) (job.Outcome,
 		typ  SavedArtifactType
 		path string
 	}{{SavedOriginal, d.OriginalPath}, {SavedThumb, d.ThumbnailPath}}
+	if isRecompute(j) {
+		// The stored original is never rewritten by a recompute.
+		artifacts = artifacts[1:]
+	}
 	for _, a := range artifacts {
 		if a.path == "" {
 			continue
@@ -595,7 +841,7 @@ func (s *savingState) Run(ctx context.Context, jc *job.JobContext) (job.Outcome,
 	if isCreate(j) {
 		return s.saveNew(ctx, j, l.pc)
 	}
-	return s.saveRecomputed(ctx, j, l.pc)
+	return s.saveRecomputed(ctx, jc, l.pc)
 }
 
 func (s *savingState) saveNew(ctx context.Context, j *entity.Job, pc *MetadataPipelineContext) (job.Outcome, error) {
@@ -627,59 +873,122 @@ func (s *savingState) saveNew(ctx context.Context, j *entity.Job, pc *MetadataPi
 	return job.Goto(entity.JobStatusDone), nil
 }
 
-func (s *savingState) saveRecomputed(ctx context.Context, j *entity.Job, pc *MetadataPipelineContext) (job.Outcome, error) {
-	d := &j.Data
+func (s *savingState) saveRecomputed(ctx context.Context, jc *job.JobContext, pc *MetadataPipelineContext) (job.Outcome, error) {
+	j, d := jc.Job, &jc.Job.Data
 	accounts := []uuid.UUID{j.AccountId}
 	opts := recomputeOptions(j)
 
-	if d.DuplicateId != nil {
-		if err := s.deleteDuplicate(ctx, accounts, *d.DuplicateId); err != nil {
-			return job.Outcome{}, err
-		}
+	// A duplicate deleted by an earlier attempt may have left its objects.
+	if err := s.finishDeleting(ctx, jc); err != nil {
+		return job.Outcome{}, err
 	}
 
-	doc, err := s.metadata.GetById(ctx, accounts, d.ImageId)
+	self, err := s.metadata.GetById(ctx, accounts, d.ImageId)
 	if err != nil {
 		return job.Outcome{}, fmt.Errorf("get meme %s: %w", d.ImageId, err)
 	}
-	if doc == nil {
+	memeId := d.ImageId
+	if self == nil {
+		if d.DuplicateLoser == entity.DuplicateLoserSelf && j.Result.MemeId != nil {
+			// Deleted as a duplicate by an earlier attempt.
+			return job.Goto(entity.JobStatusDuplicate), nil
+		}
 		return job.Outcome{}, job.Permanentf("meme %s was deleted during recompute", d.ImageId)
 	}
-	doc.Edited = false
-	err = s.save.Save(ctx, doc, pc, PipelineSaveConfig{
-		SaveHash:      true,
-		SaveExtractor: opts.ComputeExtractor,
-		SaveArtifacts: opts.UpdateStorageItems,
-		SaveEmbedding: opts.ComputeEmbedding,
+	// Edited meanwhile: the editable fields are left alone too.
+	guarded := self.Edited && !opts.IncludeManualEdited
+
+	if d.DuplicateId != nil && d.DuplicateLoser != "" {
+		other, err := s.metadata.GetById(ctx, accounts, *d.DuplicateId)
+		if err != nil {
+			return job.Outcome{}, fmt.Errorf("get duplicate %s: %w", *d.DuplicateId, err)
+		}
+		switch {
+		case other == nil && d.DuplicateLoser == entity.DuplicateLoserSelf:
+			// The meme it duplicates is gone: keep this one. Nothing else
+			// was computed for it, so nothing is saved.
+			s.log.InfoContext(ctx, "recompute: duplicate gone, meme kept", "imageId", d.ImageId, "duplicateImageId", *d.DuplicateId)
+			j.Result.MemeId, j.Result.Skipped = &memeId, true
+			return job.Goto(entity.JobStatusDone), nil
+		case other == nil:
+			// Deleted already, by this job or by the other meme's recompute.
+		case d.DuplicateLoser == entity.DuplicateLoserSelf:
+			if guarded {
+				s.log.InfoContext(ctx, "recompute: meme edited meanwhile, duplicate kept", "imageId", d.ImageId)
+				j.Result.MemeId, j.Result.Skipped = &memeId, true
+				return job.Goto(entity.JobStatusDone), nil
+			}
+			keptId := other.ImageId
+			j.Result.MemeId = &keptId
+			if err := s.deleteMeme(ctx, jc, self); err != nil {
+				return job.Outcome{}, err
+			}
+			return job.Goto(entity.JobStatusDuplicate), nil
+		case other.Edited && !opts.IncludeManualEdited:
+			s.log.InfoContext(ctx, "recompute: duplicate edited meanwhile, kept", "duplicateImageId", other.ImageId)
+		default:
+			deletedId := other.ImageId
+			j.Result.DeletedMemeId = &deletedId
+			if err := s.deleteMeme(ctx, jc, other); err != nil {
+				return job.Outcome{}, err
+			}
+		}
+	}
+
+	cfg := PipelineSaveConfig{
+		// The stored hash, original and embedding are kept unless missing
+		// or asked for.
+		SaveHash:      self.Hash == "",
+		SaveExtractor: opts.ComputeExtractor && !guarded,
+		SaveArtifacts: opts.UpdateStorageItems && !guarded,
+		SaveEmbedding: opts.ComputeEmbedding || len(self.EmbeddingList) == 0,
 		SaveTags:      opts.ComputeTags,
-	})
+		IfUnchanged:   true,
+	}
+	if cfg.SaveExtractor || cfg.SaveArtifacts {
+		// The edited fields were recomputed.
+		self.Edited = false
+	}
+	err = s.save.Save(ctx, self, pc, cfg)
+	if errors.Is(err, storage.ErrDocumentChanged) {
+		// Changed (e.g. edited) since read: SAVING runs again on a fresh read.
+		return job.Outcome{}, fmt.Errorf("recompute: meme %s changed while saving, retrying: %w", d.ImageId, err)
+	}
 	if err != nil {
 		return job.Outcome{}, fmt.Errorf("pipeline save failed: %w", err)
 	}
-	memeId := d.ImageId
 	j.Result.MemeId = &memeId
 	return job.Goto(entity.JobStatusDone), nil
 }
 
-// deleteDuplicate removes the meme the recomputed one duplicates, with its
-// objects. A duplicate deleted before (e.g. by a retry) is skipped.
-func (s *savingState) deleteDuplicate(ctx context.Context, accounts []uuid.UUID, dupId uuid.UUID) error {
-	dup, err := s.metadata.GetById(ctx, accounts, dupId)
-	if err != nil {
-		return fmt.Errorf("get duplicate %s: %w", dupId, err)
+// deleteMeme deletes a meme a recompute found to be a duplicate: its
+// document first, so it leaves search at once, then its objects. The objects
+// are recorded in the job before, so a retry finds them once the document
+// is gone.
+func (s *savingState) deleteMeme(ctx context.Context, jc *job.JobContext, m *entity.ElasticImageMetaData) error {
+	s.log.InfoContext(ctx, "recompute: deleting duplicate meme", "imageId", jc.Job.Data.ImageId, "deletedImageId", m.ImageId)
+	jc.Job.Data.DeletingMedia = &entity.DeletingMedia{S3Id: m.S3Id, Type: m.Type}
+	if err := jc.Checkpoint(ctx); err != nil {
+		return err
 	}
-	if dup == nil {
+	if err := s.metadata.DeleteById(ctx, []uuid.UUID{jc.Job.AccountId}, m.ImageId); err != nil {
+		return fmt.Errorf("delete meme %s: %w", m.ImageId, err)
+	}
+	return s.finishDeleting(ctx, jc)
+}
+
+// finishDeleting deletes the objects of a meme deleted as a duplicate.
+func (s *savingState) finishDeleting(ctx context.Context, jc *job.JobContext) error {
+	dm := jc.Job.Data.DeletingMedia
+	if dm == nil {
 		return nil
 	}
-	s.log.InfoContext(ctx, "recompute: deleting duplicate meme", "duplicateImageId", dupId)
 	for _, t := range []SavedArtifactType{SavedOriginal, SavedThumb} {
-		if err := s.media.Delete(ctx, dup.S3Id, storageMediaType(dup.Type, t)); err != nil {
-			return fmt.Errorf("delete duplicate %s objects: %w", dupId, err)
+		if err := s.media.Delete(ctx, dm.S3Id, storageMediaType(dm.Type, t)); err != nil {
+			return fmt.Errorf("delete objects of %s: %w", dm.S3Id, err)
 		}
 	}
-	if err := s.metadata.DeleteById(ctx, accounts, dupId); err != nil {
-		return fmt.Errorf("delete duplicate %s: %w", dupId, err)
-	}
+	jc.Job.Data.DeletingMedia = nil
 	return nil
 }
 
@@ -694,7 +1003,7 @@ func NewNewMediaJobState(metadata storage.MetadataStorageService, media storage.
 }
 
 func NewHashingJobState(tmp commonservice.TmpDataService, metadata storage.MetadataStorageService) job.State {
-	return &hashingState{p: newJobPipeline(tmp), hash: NewCalcHashPipelineStep(), dupByHash: NewImageCheckDuplicateByHashPipelineStep(metadata)}
+	return &hashingState{p: newJobPipeline(tmp), hash: NewCalcHashPipelineStep(), dupByHash: NewImageCheckDuplicateByHashPipelineStep(metadata), log: slog.With("state", "hashing")}
 }
 
 func NewImageEncodingJobState(tmp commonservice.TmpDataService, encoder MediaEncoderService) job.State {
@@ -737,7 +1046,23 @@ func NewDeduplicatingJobState(
 		p:     newJobPipeline(tmp),
 		image: NewCheckDuplicateByEmbeddingImgPipelineStep(metadata, media, extractor, cfg),
 		vid:   NewCheckDuplicateByEmbeddingVidPipelineStep(metadata, cfg),
+		media: media,
+		tmp:   tmp,
+		log:   slog.With("state", "deduplicating"),
 	}
+}
+
+func NewImageComparingJobState(
+	tmp commonservice.TmpDataService,
+	metadata storage.MetadataStorageService,
+	media storage.MediaStorageService,
+	converter ocr.ImageConveter,
+) job.State {
+	return &imageComparingState{p: newJobPipeline(tmp), metadata: metadata, media: media, converter: converter, log: slog.With("state", "comparing")}
+}
+
+func NewVideoComparingJobState(metadata storage.MetadataStorageService) job.State {
+	return &videoComparingState{metadata: metadata, log: slog.With("state", "comparing")}
 }
 
 func NewExtractingJobState(tmp commonservice.TmpDataService, extractor ocr.LlmMediaExtractor) job.State {

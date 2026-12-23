@@ -11,7 +11,16 @@ import (
 
 var errNoRequest = errors.New("job has no outstanding request")
 
-// toStorageRequest is the create_meme or update_media request of a job in STORING.
+// recomputeOptions are what the web app's recompute button asks for: the
+// user asked, so manually edited fields are recomputed too.
+var recomputeOptions = &v1.RecomputeOptions{
+	ComputeExtractor:    true,
+	ComputeEmbedding:    true,
+	UpdateStorageItems:  true,
+	IncludeManualEdited: true,
+}
+
+// toStorageRequest is the storage request of a job in STORING.
 func toStorageRequest(j *entity.Job) (*v1.StorageJobRequestEvent, error) {
 	if j.RequestId == nil {
 		return nil, errNoRequest
@@ -50,6 +59,15 @@ func toStorageRequest(j *entity.Job) (*v1.StorageJobRequestEvent, error) {
 			MediaType:   media,
 			Field:       field,
 			InputS3Path: j.InputS3Path,
+		}}
+	case entity.JobTypeRecompute:
+		if j.MemeId == nil {
+			return nil, errors.New("recompute job without a meme id")
+		}
+		ev.Request = &v1.StorageJobRequestEvent_Recompute{Recompute: &v1.Recompute{
+			MemeId:    j.MemeId.String(),
+			MediaType: media,
+			Options:   recomputeOptions,
 		}}
 	default:
 		return nil, fmt.Errorf("unsupported job type %q", j.Type)

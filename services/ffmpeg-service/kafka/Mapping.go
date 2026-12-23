@@ -35,6 +35,8 @@ func toJobRequest(ev *v1.FfmpegJobRequestEvent) (uuid.UUID, entity.JobRequest, e
 		req.Action = entity.ActionConvertToMp4
 	case *v1.FfmpegJobRequestEvent_ExtractAudio:
 		req.Action = entity.ActionExtractAudio
+	case *v1.FfmpegJobRequestEvent_Probe:
+		req.Action = entity.ActionProbe
 	case *v1.FfmpegJobRequestEvent_SliceVideo:
 		if action.SliceVideo.IntervalSeconds <= action.SliceVideo.OverlapSeconds {
 			return jobId, entity.JobRequest{}, fmt.Errorf("interval_seconds (%d) must be greater than overlap_seconds (%d)",
@@ -58,6 +60,13 @@ func toResultEvent(job *entity.FfmpegJob) *v1.FfmpegJobResultEvent {
 	if job.Status == entity.JobStatusCompleted {
 		if job.Result.OutputS3Path != "" {
 			ev.OutputS3Path = &job.Result.OutputS3Path
+		}
+		if job.Result.Width > 0 && job.Result.Height > 0 {
+			ev.MediaInfo = &v1.MediaInfo{
+				Width:           int32(job.Result.Width),
+				Height:          int32(job.Result.Height),
+				DurationSeconds: job.Result.DurationSeconds,
+			}
 		}
 		for _, slice := range job.Result.Slices {
 			ev.Slices = append(ev.Slices, &v1.VideoSliceResult{

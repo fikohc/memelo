@@ -119,6 +119,12 @@ func (s *localFfmpegSender) run(ctx context.Context, p entity.FfmpegRequest) (*e
 		}
 		path, err := s.upload(ctx, "audio/mpeg", out)
 		return &entity.FfmpegResponse{State: entity.FfmpegResponseDone, OutputS3Path: path}, err
+	case entity.FfmpegActionProbe:
+		w, h, err := localProbe(ctx, input)
+		if err != nil {
+			return nil, err
+		}
+		return &entity.FfmpegResponse{State: entity.FfmpegResponseDone, Width: w, Height: h}, nil
 	case entity.FfmpegActionSliceVideo:
 		slices, err := localSliceVideo(ctx, input, time.Duration(p.IntervalSeconds)*time.Second, time.Duration(p.OverlapSeconds)*time.Second)
 		if err != nil {
@@ -283,6 +289,29 @@ func localSliceVideo(ctx context.Context, video temp.Data, interval, overlap tim
 		slices = append(slices, localSlice{Data: data, StartTime: int(start.Seconds()), EndTime: int(end.Seconds())})
 	}
 	return slices, nil
+}
+
+// localProbe reads the size of the first video stream with ffprobe.
+func localProbe(ctx context.Context, media temp.Data) (int, int, error) {
+	dir, err := os.MkdirTemp("", "probe-*")
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	in := filepath.Join(dir, "input")
+	if err := writeToFile(media, in); err != nil {
+		return 0, 0, err
+	}
+	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0",
+		"-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", in).Output()
+	if err != nil {
+		return 0, 0, fmt.Errorf("ffprobe: %w", err)
+	}
+	var w, h int
+	if _, err := fmt.Sscanf(strings.TrimSpace(string(out)), "%dx%d", &w, &h); err != nil {
+		return 0, 0, fmt.Errorf("parse ffprobe output %q: %w", out, err)
+	}
+	return w, h, nil
 }
 
 func writeToFile(video temp.Data, path string) error {

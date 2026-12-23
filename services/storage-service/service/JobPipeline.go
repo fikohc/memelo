@@ -159,6 +159,8 @@ func isCreate(j *entity.Job) bool { return j.Type == entity.JobTypeCreateMeme }
 
 func isUpdate(j *entity.Job) bool { return j.Type == entity.JobTypeUpdateMedia }
 
+func isRecompute(j *entity.Job) bool { return j.Type == entity.JobTypeRecomputeItem }
+
 // updatedField is the field an update_media job replaces.
 func updatedField(j *entity.Job) entity.MediaField {
 	if j.Params.UpdateMedia == nil {

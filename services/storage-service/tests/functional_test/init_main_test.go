@@ -34,6 +34,7 @@ var (
 	testMusic       = &MockMusicRecognizer{}
 	testTagger      = &MockLlmTagger{}
 	testJobs        storage.JobStorage
+	testMetadata    storage.MetadataStorageService
 	testObjects     storage.JobObjectStorage
 	testEngine      job.Engine
 	testDb          *sql.DB

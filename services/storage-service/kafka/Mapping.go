@@ -57,13 +57,40 @@ func toNewJob(ev *v1.StorageJobRequestEvent) (uuid.UUID, job.NewJob, error) {
 		}
 		input = u.GetInputS3Path()
 		j.Params.UpdateMedia = &entity.UpdateMediaParams{TargetImageId: memeId, Field: field, InputS3Path: input}
+	case *v1.StorageJobRequestEvent_Recompute:
+		rc := req.Recompute
+		j.Type = entity.JobTypeRecomputeItem
+		if j.MediaType, err = toMediaType(rc.GetMediaType()); err != nil {
+			return id, job.NewJob{}, err
+		}
+		memeId, err := uuid.Parse(rc.GetMemeId())
+		if err != nil {
+			return id, job.NewJob{}, fmt.Errorf("invalid meme id %q: %w", rc.GetMemeId(), err)
+		}
+		o := toRecomputeOptions(rc.GetOptions())
+		if !o.WritesEditable() && !o.WritesOther() {
+			return id, job.NewJob{}, errors.New("recompute: no option set")
+		}
+		j.Params.Recompute = &entity.RecomputeParams{RecomputeJobOptions: o, TargetImageId: &memeId}
+		return id, job.NewJob{Job: j}, nil
 	default:
-		return id, job.NewJob{}, errors.New("request is empty: create_meme or update_media is required")
+		return id, job.NewJob{}, errors.New("request is empty: create_meme, update_media or recompute is required")
 	}
 	if input == "" {
 		return id, job.NewJob{}, errors.New("input_s3_path is required")
 	}
 	return id, job.NewJob{Job: j}, nil
+}
+
+func toRecomputeOptions(o *v1.RecomputeOptions) entity.RecomputeJobOptions {
+	return entity.RecomputeJobOptions{
+		ComputeExtractor:    o.GetComputeExtractor(),
+		ComputeEmbedding:    o.GetComputeEmbedding(),
+		UpdateStorageItems:  o.GetUpdateStorageItems(),
+		CheckDuplicates:     o.GetCheckDuplicates(),
+		IncludeManualEdited: o.GetIncludeManualEdited(),
+		ComputeTags:         o.GetComputeTags(),
+	}
 }
 
 func toMediaType(t v1.MemeMediaType) (entity.MetadataType, error) {
@@ -111,6 +138,8 @@ func toFfmpegRequestEvent(req *entity.JobRequest, retention int32) (*v1.FfmpegJo
 		ev.Action = &v1.FfmpegJobRequestEvent_ExtractThumbnail{ExtractThumbnail: &v1.ExtractThumbnailAction{}}
 	case entity.FfmpegActionExtractAudio:
 		ev.Action = &v1.FfmpegJobRequestEvent_ExtractAudio{ExtractAudio: &v1.ExtractAudioAction{}}
+	case entity.FfmpegActionProbe:
+		ev.Action = &v1.FfmpegJobRequestEvent_Probe{Probe: &v1.ProbeAction{}}
 	case entity.FfmpegActionSliceVideo:
 		ev.Action = &v1.FfmpegJobRequestEvent_SliceVideo{SliceVideo: &v1.SliceVideoAction{
 			IntervalSeconds: int32(req.Payload.IntervalSeconds),
@@ -130,6 +159,9 @@ func fromFfmpegResultEvent(ev *v1.FfmpegJobResultEvent) (id uuid.UUID, resp *ent
 		return uuid.Nil, nil, false, fmt.Errorf("%w %q: %w", errInvalidJobId, ev.GetJobId(), err)
 	}
 	resp = &entity.FfmpegResponse{OutputS3Path: ev.GetOutputS3Path(), Error: ev.GetError()}
+	if mi := ev.GetMediaInfo(); mi != nil {
+		resp.Width, resp.Height = int(mi.GetWidth()), int(mi.GetHeight())
+	}
 	switch ev.GetState() {
 	case v1.FfmpegJobState_FFMPEG_JOB_STATE_DONE:
 		resp.State = entity.FfmpegResponseDone

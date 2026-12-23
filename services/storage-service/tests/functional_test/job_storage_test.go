@@ -30,8 +30,9 @@ func newHeldJob(t *testing.T) *entity.Job {
 	t.Helper()
 	j := &entity.Job{
 		Id:        uuid.New(),
-		Type:      entity.JobTypeRecomputeBatch,
-		Status:    entity.JobStatusWaitingChildren,
+		Type:      entity.JobTypeRecomputeItem,
+		MediaType: entity.ImageMetadataType,
+		Status:    entity.JobStatusSaving,
 		Waiting:   true,
 		RunAfter:  time.Now(),
 		AccountId: uuid.New(),

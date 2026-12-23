@@ -3,6 +3,8 @@ syntax = "proto3";
 option go_package = "github.com/fikohc/memelo/gen/proto/v1";
 package proto.memelo.v1;
 
+import "proto/v1/recompute_service.proto";
+
 enum MemeMediaType {
   MEME_MEDIA_TYPE_UNSPECIFIED = 0;
   MEME_MEDIA_TYPE_IMAGE = 1;
@@ -22,6 +24,7 @@ message StorageJobRequestEvent {
   oneof request {
     CreateMeme create_meme = 3;
     UpdateMedia update_media = 4;
+    Recompute recompute = 5;
   }
 }
 
@@ -52,11 +55,20 @@ message UpdateMedia {
   string input_s3_path = 4;
 }
 
+// Recompute recomputes a meme of the account from its stored original.
+message Recompute {
+  string meme_id = 1;
+  // media_type is the meme's type; a meme of another type fails the job.
+  MemeMediaType media_type = 2;
+  RecomputeOptions options = 3;
+}
+
 enum StorageJobState {
   STORAGE_JOB_STATE_UNSPECIFIED = 0;
   // The meme meme_id was created or updated.
   STORAGE_JOB_STATE_DONE = 1;
-  // CreateMeme only: the media is a duplicate of meme_id; nothing new was stored.
+  // CreateMeme: the media is a duplicate of meme_id; nothing new was stored.
+  // Recompute: the meme was a duplicate of meme_id and was deleted.
   STORAGE_JOB_STATE_DUPLICATE = 2;
   STORAGE_JOB_STATE_FAILED = 3;
 }

@@ -157,9 +157,9 @@ func (s *StorageConnectorImpl) GetRandomMeme(ctx context.Context, accountId uuid
 }
 
 func (s *StorageConnectorImpl) StartRecomputeById(ctx context.Context, accountId uuid.UUID, memeId uuid.UUID) error {
-	_, err := s.recomputeCl.StartRecomputeJobById(ctx, &v1.RecomputeOneRequest{
+	_, err := s.recomputeCl.StartRecompute(ctx, &v1.RecomputeRequest{
 		AccountId: accountId.String(),
-		MediaId:   memeId.String(),
+		MemeId:    memeId.String(),
 		Options: &v1.RecomputeOptions{
 			ComputeExtractor:   true,
 			ComputeEmbedding:   true,

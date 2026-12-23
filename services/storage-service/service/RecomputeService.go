@@ -7,11 +7,14 @@ import (
 
 	"github.com/fikohc/memelo/storage-service/entity"
 	"github.com/fikohc/memelo/storage-service/service/job"
-	storage2 "github.com/fikohc/memelo/storage-service/storage"
+	"github.com/fikohc/memelo/storage-service/storage"
 	"github.com/google/uuid"
 )
 
-var ErrRecomputeJobNotFound = errors.New("recompute job not found")
+var (
+	ErrRecomputeJobNotFound = errors.New("recompute job not found")
+	ErrNothingToRecompute   = errors.New("no recompute option set")
+)
 
 type RecomputeOptions struct {
 	ComputeExtractor   bool
@@ -30,76 +33,76 @@ const (
 	RecomputeStateRunning
 	RecomputeStateDone
 	RecomputeStateFailed
+	// RecomputeStateDuplicate: the meme was a duplicate and was deleted.
+	RecomputeStateDuplicate
+	// RecomputeStateSkipped: the meme is manually edited and every option
+	// writes an edited field.
+	RecomputeStateSkipped
 )
 
-type RecomputeJobError struct {
-	ObjectId  string
-	ErrorText string
-}
-
-// RecomputeJobStatus is a recompute batch with its children summed up.
+// RecomputeJobStatus is the status of the recompute of one meme.
 type RecomputeJobStatus struct {
-	JobId        string
-	State        RecomputeState
-	Processed    int32
-	Total        int32
-	Errors       []RecomputeJobError
-	ProcessedIds []string
+	JobId string
+	State RecomputeState
+	// MemeId is the meme kept: the recomputed one, or for a duplicate the
+	// one it duplicated.
+	MemeId        *uuid.UUID
+	DeletedMemeId *uuid.UUID
+	Error         string
 }
 
-// RecomputeService runs recomputes as persistent jobs: a recompute_batch
-// lists the memes of a query and creates one recompute_item per meme.
+// RecomputeService recomputes one meme as a persistent recompute_item job.
 type RecomputeService interface {
-	StartRecompute(ctx context.Context, query map[string]any, params RecomputeOptions) (string, error)
-	StartRecomputeById(ctx context.Context, accountId string, id string, params RecomputeOptions) (string, error)
+	Start(ctx context.Context, accountId, memeId uuid.UUID, opts RecomputeOptions) (string, error)
 	GetJobStatus(ctx context.Context, jobId string) (*RecomputeJobStatus, error)
 }
 
 type RecomputeServiceImpl struct {
-	engine job.Engine
-	jobs   storage2.JobStorage
+	engine   job.Engine
+	metadata storage.MetadataStorageService
 }
 
-func (r *RecomputeServiceImpl) StartRecompute(ctx context.Context, query map[string]any, params RecomputeOptions) (string, error) {
-	if query == nil {
-		query = map[string]any{"match_all": map[string]any{}}
+func (r *RecomputeServiceImpl) Start(ctx context.Context, accountId, memeId uuid.UUID, opts RecomputeOptions) (string, error) {
+	j, err := NewRecomputeJob(ctx, r.metadata, uuid.New(), accountId, memeId, opts)
+	if err != nil {
+		return "", err
 	}
-	return r.start(ctx, query, params)
-}
-
-func (r *RecomputeServiceImpl) StartRecomputeById(ctx context.Context, accountId string, id string, params RecomputeOptions) (string, error) {
-	query := map[string]any{
-		"bool": map[string]any{
-			"must": map[string]any{
-				"ids": map[string]any{
-					"values": []string{id},
-				},
-			},
-			"filter": []any{
-				map[string]any{
-					"term": map[string]any{
-						"AccountId": accountId,
-					},
-				},
-			},
-		},
-	}
-	return r.start(ctx, query, params)
-}
-
-func (r *RecomputeServiceImpl) start(ctx context.Context, query map[string]any, params RecomputeOptions) (string, error) {
-	j, _, err := r.engine.Submit(ctx, job.NewJob{Job: entity.Job{
-		Id:   uuid.New(),
-		Type: entity.JobTypeRecomputeBatch,
-		Params: entity.JobParams{Recompute: &entity.RecomputeParams{
-			RecomputeJobOptions: entity.RecomputeJobOptions(params),
-			Query:               query,
-		}},
-	}})
+	stored, _, err := r.engine.Submit(ctx, job.NewJob{Job: *j})
 	if err != nil {
 		return "", fmt.Errorf("submit recompute job: %w", err)
 	}
-	return j.Id.String(), nil
+	return stored.Id.String(), nil
+}
+
+// NewRecomputeJob builds the recompute_item job of a meme of the account;
+// the meme must exist (its type is the job's media type).
+func NewRecomputeJob(
+	ctx context.Context,
+	metadata storage.MetadataStorageService,
+	jobId, accountId, memeId uuid.UUID,
+	opts RecomputeOptions,
+) (*entity.Job, error) {
+	o := entity.RecomputeJobOptions(opts)
+	if !o.WritesEditable() && !o.WritesOther() {
+		return nil, ErrNothingToRecompute
+	}
+	doc, err := metadata.GetById(ctx, []uuid.UUID{accountId}, memeId)
+	if err != nil {
+		return nil, fmt.Errorf("get meme %s: %w", memeId, err)
+	}
+	if doc == nil {
+		return nil, fmt.Errorf("%w: %s", ErrMemeNotFound, memeId)
+	}
+	return &entity.Job{
+		Id:        jobId,
+		Type:      entity.JobTypeRecomputeItem,
+		MediaType: doc.Type,
+		AccountId: accountId,
+		Params: entity.JobParams{Recompute: &entity.RecomputeParams{
+			RecomputeJobOptions: o,
+			TargetImageId:       &memeId,
+		}},
+	}, nil
 }
 
 func (r *RecomputeServiceImpl) GetJobStatus(ctx context.Context, jobId string) (*RecomputeJobStatus, error) {
@@ -107,51 +110,33 @@ func (r *RecomputeServiceImpl) GetJobStatus(ctx context.Context, jobId string) (
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrRecomputeJobNotFound, jobId)
 	}
-	batch, err := r.engine.Get(ctx, id)
-	if errors.Is(err, job.ErrJobNotFound) || (err == nil && batch.Type != entity.JobTypeRecomputeBatch) {
+	j, err := r.engine.Get(ctx, id)
+	if errors.Is(err, job.ErrJobNotFound) || (err == nil && j.Type != entity.JobTypeRecomputeItem) {
 		return nil, fmt.Errorf("%w: %s", ErrRecomputeJobNotFound, jobId)
 	}
 	if err != nil {
 		return nil, err
 	}
-	children, err := r.jobs.ListChildren(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-
-	status := &RecomputeJobStatus{
-		JobId:        jobId,
-		State:        batchState(batch),
-		Total:        int32(len(children)),
-		Errors:       []RecomputeJobError{},
-		ProcessedIds: []string{},
-	}
-	if batch.Status == entity.JobStatusFailed {
-		status.Errors = append(status.Errors, RecomputeJobError{ErrorText: batch.Error})
-	}
-	for _, c := range children {
-		if !c.Status.Terminal() {
-			continue
-		}
-		target := ""
-		if p := c.Params.Recompute; p != nil && p.TargetImageId != nil {
-			target = p.TargetImageId.String()
-		}
-		status.Processed++
-		status.ProcessedIds = append(status.ProcessedIds, target)
-		if c.Status == entity.JobStatusFailed {
-			status.Errors = append(status.Errors, RecomputeJobError{ObjectId: target, ErrorText: c.Error})
-		}
-	}
-	return status, nil
+	return &RecomputeJobStatus{
+		JobId:         jobId,
+		State:         recomputeState(j),
+		MemeId:        j.Result.MemeId,
+		DeletedMemeId: j.Result.DeletedMemeId,
+		Error:         j.Error,
+	}, nil
 }
 
-func batchState(j *entity.Job) RecomputeState {
+func recomputeState(j *entity.Job) RecomputeState {
 	switch j.Status {
 	case entity.JobStatusNew:
 		return RecomputeStatePending
-	case entity.JobStatusDone, entity.JobStatusDuplicate:
+	case entity.JobStatusDone:
+		if j.Result.Skipped {
+			return RecomputeStateSkipped
+		}
 		return RecomputeStateDone
+	case entity.JobStatusDuplicate:
+		return RecomputeStateDuplicate
 	case entity.JobStatusFailed:
 		return RecomputeStateFailed
 	default:
@@ -159,6 +144,6 @@ func batchState(j *entity.Job) RecomputeState {
 	}
 }
 
-func NewRecomputeService(engine job.Engine, jobs storage2.JobStorage) RecomputeService {
-	return &RecomputeServiceImpl{engine: engine, jobs: jobs}
+func NewRecomputeService(engine job.Engine, metadata storage.MetadataStorageService) RecomputeService {
+	return &RecomputeServiceImpl{engine: engine, metadata: metadata}
 }

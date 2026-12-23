@@ -192,3 +192,35 @@ func TestExtractAudio_NoAudioStream(t *testing.T) {
 		t.Fatal("ExtractAudio returned audio for a video without an audio track")
 	}
 }
+
+func TestProbe(t *testing.T) {
+	video := minimalVideo(t, 2)
+	defer video.Close()
+
+	info, err := Probe(context.Background(), testCfg(), video, testLogger())
+	if err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+	if info.Width != 32 || info.Height != 32 {
+		t.Fatalf("size = %dx%d, want 32x32", info.Width, info.Height)
+	}
+	if info.DurationSeconds < 1.5 || info.DurationSeconds > 2.5 {
+		t.Fatalf("duration = %v, want about 2s", info.DurationSeconds)
+	}
+}
+
+func TestProbe_NotMedia(t *testing.T) {
+	if _, err := Probe(context.Background(), testCfg(), temp.DataBytes([]byte("not a video")), testLogger()); err == nil {
+		t.Fatal("Probe of a non-media file: want an error")
+	}
+}
+
+func TestParseProbe(t *testing.T) {
+	info, err := parseProbe([]byte(`{"streams":[{"width":1280,"height":720}],"format":{"duration":"3.500000"}}`))
+	if err != nil || info.Width != 1280 || info.Height != 720 || info.DurationSeconds != 3.5 {
+		t.Fatalf("parseProbe = %+v, %v", info, err)
+	}
+	if _, err := parseProbe([]byte(`{"streams":[],"format":{}}`)); err == nil {
+		t.Fatal("parseProbe without a video stream: want an error")
+	}
+}

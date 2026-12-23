@@ -119,11 +119,9 @@ func newEngine(
 	}
 }
 
-// deadlineOf bounds the jobs of callers waiting for a result event. Recompute
-// jobs may queue behind each other for long, so they have none; their
-// requests are still bounded by the request timeouts and attempts.
-func (e *engineImpl) deadlineOf(typ entity.JobType, now time.Time) *time.Time {
-	if (typ != entity.JobTypeCreateMeme && typ != entity.JobTypeUpdateMedia) || e.deadline <= 0 {
+// deadlineOf bounds every job: each is one meme a caller waits for.
+func (e *engineImpl) deadlineOf(_ entity.JobType, now time.Time) *time.Time {
+	if e.deadline <= 0 {
 		return nil
 	}
 	deadline := now.Add(e.deadline)
@@ -263,23 +261,13 @@ func (r *runner) jc() *JobContext {
 	return &JobContext{Job: r.job, checkpoint: r.checkpoint}
 }
 
-func (r *runner) checkpoint(ctx context.Context, children []entity.Job) error {
-	now := r.e.now()
-	for i := range children {
-		c := &children[i]
-		c.Status = entity.JobStatusNew
-		c.RunAfter = now
-		c.Deadline = r.e.deadlineOf(c.Type, now)
-	}
-	ok, err := r.e.storage.Write(ctx, storage.JobWrite{Job: r.job, Owner: r.e.owner, Children: children})
+func (r *runner) checkpoint(ctx context.Context) error {
+	ok, err := r.e.storage.Write(ctx, storage.JobWrite{Job: r.job, Owner: r.e.owner})
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return errLeaseLost
-	}
-	for _, c := range children {
-		r.e.kick(c.Id)
 	}
 	return nil
 }
@@ -611,7 +599,6 @@ func (e *engineImpl) terminate(ctx context.Context, j *entity.Job, status entity
 		Release:       true,
 		RequestStates: states,
 		ReleaseMedia:  status == entity.JobStatusDone,
-		WakeParent:    j.ParentId != nil,
 	})
 	if err != nil || !ok {
 		j.Status = prev
@@ -620,9 +607,6 @@ func (e *engineImpl) terminate(ctx context.Context, j *entity.Job, status entity
 	}
 	log.Info("Job finished", "status", status, "error", errMsg)
 
-	if j.ParentId != nil {
-		e.kick(*j.ParentId)
-	}
 	if j.Reply {
 		e.publishReply(ctx, j, "")
 	}

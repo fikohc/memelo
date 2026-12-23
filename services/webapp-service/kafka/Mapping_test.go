@@ -37,12 +37,30 @@ func TestToStorageRequest_UpdateMedia(t *testing.T) {
 	}
 }
 
+func TestToStorageRequest_Recompute(t *testing.T) {
+	req, meme := uuid.New(), uuid.New()
+	j := &entity.Job{Type: entity.JobTypeRecompute, MediaType: entity.MediaTypeVideo, AccountId: uuid.New(), MemeId: &meme, RequestId: &req}
+	ev, err := toStorageRequest(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := ev.GetRecompute()
+	if r == nil || r.GetMemeId() != meme.String() || r.GetMediaType() != v1.MemeMediaType_MEME_MEDIA_TYPE_VIDEO {
+		t.Fatalf("unexpected request %v", ev)
+	}
+	o := r.GetOptions()
+	if !o.GetComputeExtractor() || !o.GetComputeEmbedding() || !o.GetUpdateStorageItems() || !o.GetIncludeManualEdited() {
+		t.Errorf("options = %v, want extractor, embedding, storage items and edited memes", o)
+	}
+}
+
 func TestToStorageRequest_Rejects(t *testing.T) {
 	req := uuid.New()
 	cases := map[string]*entity.Job{
 		"no request":          {Type: entity.JobTypeCreateMeme, MediaType: entity.MediaTypeImage},
 		"bad media":           {Type: entity.JobTypeCreateMeme, MediaType: "gif", RequestId: &req},
-		"bad type":            {Type: "recompute", MediaType: entity.MediaTypeImage, RequestId: &req},
+		"bad type":            {Type: "rename", MediaType: entity.MediaTypeImage, RequestId: &req},
+		"recompute, no meme":  {Type: entity.JobTypeRecompute, MediaType: entity.MediaTypeImage, RequestId: &req},
 		"update without meme": {Type: entity.JobTypeUpdateMedia, MediaType: entity.MediaTypeImage, Field: entity.MediaFieldOriginal, RequestId: &req},
 		"update bad field":    {Type: entity.JobTypeUpdateMedia, MediaType: entity.MediaTypeImage, Field: "audio", MemeId: &req, RequestId: &req},
 	}

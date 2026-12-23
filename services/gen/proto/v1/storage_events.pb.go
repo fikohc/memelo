@@ -127,7 +127,8 @@ const (
 	StorageJobState_STORAGE_JOB_STATE_UNSPECIFIED StorageJobState = 0
 	// The meme meme_id was created or updated.
 	StorageJobState_STORAGE_JOB_STATE_DONE StorageJobState = 1
-	// CreateMeme only: the media is a duplicate of meme_id; nothing new was stored.
+	// CreateMeme: the media is a duplicate of meme_id; nothing new was stored.
+	// Recompute: the meme was a duplicate of meme_id and was deleted.
 	StorageJobState_STORAGE_JOB_STATE_DUPLICATE StorageJobState = 2
 	StorageJobState_STORAGE_JOB_STATE_FAILED    StorageJobState = 3
 )
@@ -190,6 +191,7 @@ type StorageJobRequestEvent struct {
 	//
 	//	*StorageJobRequestEvent_CreateMeme
 	//	*StorageJobRequestEvent_UpdateMedia
+	//	*StorageJobRequestEvent_Recompute
 	Request       isStorageJobRequestEvent_Request `protobuf_oneof:"request"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -264,6 +266,15 @@ func (x *StorageJobRequestEvent) GetUpdateMedia() *UpdateMedia {
 	return nil
 }
 
+func (x *StorageJobRequestEvent) GetRecompute() *Recompute {
+	if x != nil {
+		if x, ok := x.Request.(*StorageJobRequestEvent_Recompute); ok {
+			return x.Recompute
+		}
+	}
+	return nil
+}
+
 type isStorageJobRequestEvent_Request interface {
 	isStorageJobRequestEvent_Request()
 }
@@ -276,9 +287,15 @@ type StorageJobRequestEvent_UpdateMedia struct {
 	UpdateMedia *UpdateMedia `protobuf:"bytes,4,opt,name=update_media,json=updateMedia,proto3,oneof"`
 }
 
+type StorageJobRequestEvent_Recompute struct {
+	Recompute *Recompute `protobuf:"bytes,5,opt,name=recompute,proto3,oneof"`
+}
+
 func (*StorageJobRequestEvent_CreateMeme) isStorageJobRequestEvent_Request() {}
 
 func (*StorageJobRequestEvent_UpdateMedia) isStorageJobRequestEvent_Request() {}
+
+func (*StorageJobRequestEvent_Recompute) isStorageJobRequestEvent_Request() {}
 
 // CreateMeme stores a new meme, unless it duplicates an existing one.
 type CreateMeme struct {
@@ -407,6 +424,68 @@ func (x *UpdateMedia) GetInputS3Path() string {
 	return ""
 }
 
+// Recompute recomputes a meme of the account from its stored original.
+type Recompute struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	MemeId string                 `protobuf:"bytes,1,opt,name=meme_id,json=memeId,proto3" json:"meme_id,omitempty"`
+	// media_type is the meme's type; a meme of another type fails the job.
+	MediaType     MemeMediaType     `protobuf:"varint,2,opt,name=media_type,json=mediaType,proto3,enum=proto.memelo.v1.MemeMediaType" json:"media_type,omitempty"`
+	Options       *RecomputeOptions `protobuf:"bytes,3,opt,name=options,proto3" json:"options,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Recompute) Reset() {
+	*x = Recompute{}
+	mi := &file_proto_v1_storage_events_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Recompute) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Recompute) ProtoMessage() {}
+
+func (x *Recompute) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_storage_events_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Recompute.ProtoReflect.Descriptor instead.
+func (*Recompute) Descriptor() ([]byte, []int) {
+	return file_proto_v1_storage_events_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Recompute) GetMemeId() string {
+	if x != nil {
+		return x.MemeId
+	}
+	return ""
+}
+
+func (x *Recompute) GetMediaType() MemeMediaType {
+	if x != nil {
+		return x.MediaType
+	}
+	return MemeMediaType_MEME_MEDIA_TYPE_UNSPECIFIED
+}
+
+func (x *Recompute) GetOptions() *RecomputeOptions {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
 // StorageJobResultEvent is published by storage-service to its response topic
 // once a job is finished. The record key is job_id. It may be delivered more
 // than once; consumers dedupe by job_id.
@@ -422,7 +501,7 @@ type StorageJobResultEvent struct {
 
 func (x *StorageJobResultEvent) Reset() {
 	*x = StorageJobResultEvent{}
-	mi := &file_proto_v1_storage_events_proto_msgTypes[3]
+	mi := &file_proto_v1_storage_events_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -434,7 +513,7 @@ func (x *StorageJobResultEvent) String() string {
 func (*StorageJobResultEvent) ProtoMessage() {}
 
 func (x *StorageJobResultEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_storage_events_proto_msgTypes[3]
+	mi := &file_proto_v1_storage_events_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -447,7 +526,7 @@ func (x *StorageJobResultEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageJobResultEvent.ProtoReflect.Descriptor instead.
 func (*StorageJobResultEvent) Descriptor() ([]byte, []int) {
-	return file_proto_v1_storage_events_proto_rawDescGZIP(), []int{3}
+	return file_proto_v1_storage_events_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *StorageJobResultEvent) GetJobId() string {
@@ -482,14 +561,15 @@ var File_proto_v1_storage_events_proto protoreflect.FileDescriptor
 
 const file_proto_v1_storage_events_proto_rawDesc = "" +
 	"\n" +
-	"\x1dproto/v1/storage_events.proto\x12\x0fproto.memelo.v1\"\xdc\x01\n" +
+	"\x1dproto/v1/storage_events.proto\x12\x0fproto.memelo.v1\x1a proto/v1/recompute_service.proto\"\x98\x02\n" +
 	"\x16StorageJobRequestEvent\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x02 \x01(\tR\taccountId\x12>\n" +
 	"\vcreate_meme\x18\x03 \x01(\v2\x1b.proto.memelo.v1.CreateMemeH\x00R\n" +
 	"createMeme\x12A\n" +
-	"\fupdate_media\x18\x04 \x01(\v2\x1c.proto.memelo.v1.UpdateMediaH\x00R\vupdateMediaB\t\n" +
+	"\fupdate_media\x18\x04 \x01(\v2\x1c.proto.memelo.v1.UpdateMediaH\x00R\vupdateMedia\x12:\n" +
+	"\trecompute\x18\x05 \x01(\v2\x1a.proto.memelo.v1.RecomputeH\x00R\trecomputeB\t\n" +
 	"\arequest\"o\n" +
 	"\n" +
 	"CreateMeme\x12=\n" +
@@ -501,7 +581,12 @@ const file_proto_v1_storage_events_proto_rawDesc = "" +
 	"\n" +
 	"media_type\x18\x02 \x01(\x0e2\x1e.proto.memelo.v1.MemeMediaTypeR\tmediaType\x125\n" +
 	"\x05field\x18\x03 \x01(\x0e2\x1f.proto.memelo.v1.MemeMediaFieldR\x05field\x12\"\n" +
-	"\rinput_s3_path\x18\x04 \x01(\tR\vinputS3Path\"\xb5\x01\n" +
+	"\rinput_s3_path\x18\x04 \x01(\tR\vinputS3Path\"\xa0\x01\n" +
+	"\tRecompute\x12\x17\n" +
+	"\ameme_id\x18\x01 \x01(\tR\x06memeId\x12=\n" +
+	"\n" +
+	"media_type\x18\x02 \x01(\x0e2\x1e.proto.memelo.v1.MemeMediaTypeR\tmediaType\x12;\n" +
+	"\aoptions\x18\x03 \x01(\v2!.proto.memelo.v1.RecomputeOptionsR\aoptions\"\xb5\x01\n" +
 	"\x15StorageJobResultEvent\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x126\n" +
 	"\x05state\x18\x02 \x01(\x0e2 .proto.memelo.v1.StorageJobStateR\x05state\x12\x1c\n" +
@@ -538,7 +623,7 @@ func file_proto_v1_storage_events_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_v1_storage_events_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_proto_v1_storage_events_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_proto_v1_storage_events_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_proto_v1_storage_events_proto_goTypes = []any{
 	(MemeMediaType)(0),             // 0: proto.memelo.v1.MemeMediaType
 	(MemeMediaField)(0),            // 1: proto.memelo.v1.MemeMediaField
@@ -546,20 +631,25 @@ var file_proto_v1_storage_events_proto_goTypes = []any{
 	(*StorageJobRequestEvent)(nil), // 3: proto.memelo.v1.StorageJobRequestEvent
 	(*CreateMeme)(nil),             // 4: proto.memelo.v1.CreateMeme
 	(*UpdateMedia)(nil),            // 5: proto.memelo.v1.UpdateMedia
-	(*StorageJobResultEvent)(nil),  // 6: proto.memelo.v1.StorageJobResultEvent
+	(*Recompute)(nil),              // 6: proto.memelo.v1.Recompute
+	(*StorageJobResultEvent)(nil),  // 7: proto.memelo.v1.StorageJobResultEvent
+	(*RecomputeOptions)(nil),       // 8: proto.memelo.v1.RecomputeOptions
 }
 var file_proto_v1_storage_events_proto_depIdxs = []int32{
 	4, // 0: proto.memelo.v1.StorageJobRequestEvent.create_meme:type_name -> proto.memelo.v1.CreateMeme
 	5, // 1: proto.memelo.v1.StorageJobRequestEvent.update_media:type_name -> proto.memelo.v1.UpdateMedia
-	0, // 2: proto.memelo.v1.CreateMeme.media_type:type_name -> proto.memelo.v1.MemeMediaType
-	0, // 3: proto.memelo.v1.UpdateMedia.media_type:type_name -> proto.memelo.v1.MemeMediaType
-	1, // 4: proto.memelo.v1.UpdateMedia.field:type_name -> proto.memelo.v1.MemeMediaField
-	2, // 5: proto.memelo.v1.StorageJobResultEvent.state:type_name -> proto.memelo.v1.StorageJobState
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	6, // 2: proto.memelo.v1.StorageJobRequestEvent.recompute:type_name -> proto.memelo.v1.Recompute
+	0, // 3: proto.memelo.v1.CreateMeme.media_type:type_name -> proto.memelo.v1.MemeMediaType
+	0, // 4: proto.memelo.v1.UpdateMedia.media_type:type_name -> proto.memelo.v1.MemeMediaType
+	1, // 5: proto.memelo.v1.UpdateMedia.field:type_name -> proto.memelo.v1.MemeMediaField
+	0, // 6: proto.memelo.v1.Recompute.media_type:type_name -> proto.memelo.v1.MemeMediaType
+	8, // 7: proto.memelo.v1.Recompute.options:type_name -> proto.memelo.v1.RecomputeOptions
+	2, // 8: proto.memelo.v1.StorageJobResultEvent.state:type_name -> proto.memelo.v1.StorageJobState
+	9, // [9:9] is the sub-list for method output_type
+	9, // [9:9] is the sub-list for method input_type
+	9, // [9:9] is the sub-list for extension type_name
+	9, // [9:9] is the sub-list for extension extendee
+	0, // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_storage_events_proto_init() }
@@ -567,18 +657,20 @@ func file_proto_v1_storage_events_proto_init() {
 	if File_proto_v1_storage_events_proto != nil {
 		return
 	}
+	file_proto_v1_recompute_service_proto_init()
 	file_proto_v1_storage_events_proto_msgTypes[0].OneofWrappers = []any{
 		(*StorageJobRequestEvent_CreateMeme)(nil),
 		(*StorageJobRequestEvent_UpdateMedia)(nil),
+		(*StorageJobRequestEvent_Recompute)(nil),
 	}
-	file_proto_v1_storage_events_proto_msgTypes[3].OneofWrappers = []any{}
+	file_proto_v1_storage_events_proto_msgTypes[4].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_storage_events_proto_rawDesc), len(file_proto_v1_storage_events_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   4,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -11,9 +11,6 @@ type JobType string
 const (
 	// JobTypeCreateMeme stores one new media object.
 	JobTypeCreateMeme JobType = "create_meme"
-	// JobTypeRecomputeBatch lists the media objects of a query and creates
-	// one JobTypeRecomputeItem child per object.
-	JobTypeRecomputeBatch JobType = "recompute_batch"
 	// JobTypeRecomputeItem recomputes one stored media object.
 	JobTypeRecomputeItem JobType = "recompute_item"
 	// JobTypeUpdateMedia replaces the original or the thumbnail of a meme.
@@ -34,6 +31,9 @@ const (
 	JobStatusFraming       JobStatus = "framing"
 	JobStatusEmbedding     JobStatus = "embedding"
 	JobStatusDeduplicating JobStatus = "deduplicating"
+	// JobStatusComparing decides which meme of a duplicate pair found by a
+	// recompute is deleted: the one of lower resolution, else the older.
+	JobStatusComparing JobStatus = "comparing"
 	JobStatusExtracting    JobStatus = "extracting"
 	// JobStatusTagging scores the tag vocabulary against an image with the
 	// decision model.
@@ -44,12 +44,6 @@ const (
 	// JobStatusRecognizingMusic recognizes songs in that audio.
 	JobStatusRecognizingMusic JobStatus = "recognizing_music"
 	JobStatusSaving           JobStatus = "saving"
-)
-
-// Statuses of recompute batches, in flow order after JobStatusNew.
-const (
-	JobStatusListing         JobStatus = "listing"
-	JobStatusWaitingChildren JobStatus = "waiting_children"
 )
 
 // Terminal statuses.
@@ -72,7 +66,7 @@ var TerminalStatuses = []string{string(JobStatusDone), string(JobStatusDuplicate
 type JobParams struct {
 	CreateMeme  *CreateMemeParams
 	UpdateMedia *UpdateMediaParams
-	// Recompute holds the params of recompute batches and items.
+	// Recompute holds the params of recompute items.
 	Recompute *RecomputeParams
 }
 
@@ -114,16 +108,24 @@ type RecomputeJobOptions struct {
 	ComputeTags         bool
 }
 
-// RecomputeParams are the inputs of a recompute batch or item. An item
-// copies the options of its batch.
+// RecomputeParams are the inputs of a recompute item.
 type RecomputeParams struct {
 	RecomputeJobOptions `gorm:"embedded"`
 
 	JobId uuid.UUID `gorm:"type:uuid;primaryKey"`
-	// Query is the Elasticsearch query of a batch; nil recomputes all memes.
-	Query map[string]any `gorm:"serializer:json"`
-	// TargetImageId is the meme of an item.
+	// TargetImageId is the meme recomputed.
 	TargetImageId *uuid.UUID `gorm:"type:uuid"`
+}
+
+// WritesEditable: the options overwrite fields a user can edit (the
+// extracted text, the thumbnail).
+func (o RecomputeJobOptions) WritesEditable() bool {
+	return o.ComputeExtractor || o.UpdateStorageItems
+}
+
+// WritesOther: the options compute something a user can't edit.
+func (o RecomputeJobOptions) WritesOther() bool {
+	return o.ComputeEmbedding || o.CheckDuplicates || o.ComputeTags
 }
 
 func (RecomputeParams) TableName() string { return "recompute_params" }
@@ -150,8 +152,14 @@ type JobData struct {
 	S3Id    uuid.UUID `json:",omitzero"`
 	// InputPath is the media read by HASHING and ENCODING: the caller's input
 	// for create_meme and update_media, a job-owned copy of the stored
-	// original for recompute.
+	// original for recompute (also its OriginalPath: nothing is re-encoded).
 	InputPath string `json:",omitempty"`
+	// MemeCreated is the creation time of the recomputed meme (UnixMicro),
+	// for the "delete the older" rule of duplicates.
+	MemeCreated int64 `json:",omitempty"`
+	// Guarded: the recomputed meme is manually edited and the options don't
+	// include edited memes, so no editable field is written.
+	Guarded bool `json:",omitempty"`
 
 	Hash string `json:",omitempty"`
 	// OriginalPath is the encoded original: JPEG for images, MP4 for videos.
@@ -170,19 +178,46 @@ type JobData struct {
 	Tags []string `json:",omitzero"`
 	// DuplicateId is the meme found to be a duplicate of this media.
 	DuplicateId *uuid.UUID `json:",omitempty"`
-
-	// Recompute batch listing progress.
-	Cursor      ElasticSortKey `json:",omitempty"`
-	ListedCount int            `json:",omitempty"`
+	// DuplicateLoser is which meme of a recompute's duplicate pair is
+	// deleted; empty until decided.
+	DuplicateLoser DuplicateLoser `json:",omitempty"`
+	// DuplicateInputPath is a job-owned temp copy of the duplicate's
+	// original, for ffmpeg to probe (videos).
+	DuplicateInputPath string `json:",omitempty"`
+	// SelfSize and DuplicateSize are the probed sizes of the pair (videos).
+	SelfSize      Sizes `json:",omitzero"`
+	DuplicateSize Sizes `json:",omitzero"`
+	// DeletingMedia are the stored objects of a meme being deleted as a
+	// duplicate, recorded before its document is deleted, so a retry still
+	// deletes them once the document is gone.
+	DeletingMedia *DeletingMedia `json:",omitempty"`
 }
+
+// DeletingMedia names the stored objects of a deleted meme.
+type DeletingMedia struct {
+	S3Id uuid.UUID
+	Type MetadataType
+}
+
+// DuplicateLoser names the meme of a duplicate pair a recompute deletes.
+type DuplicateLoser string
+
+const (
+	// DuplicateLoserSelf deletes the recomputed meme.
+	DuplicateLoserSelf DuplicateLoser = "self"
+	// DuplicateLoserOther deletes the meme it duplicates.
+	DuplicateLoserOther DuplicateLoser = "other"
+)
 
 // JobResult is the outcome of a finished job.
 type JobResult struct {
 	// MemeId is the created or updated meme (DONE) or the meme it duplicates
-	// (DUPLICATE).
+	// (DUPLICATE; for a recompute, the recomputed meme was deleted).
 	MemeId *uuid.UUID `json:",omitempty"`
 	// Skipped marks a recompute item left unchanged, e.g. a manually edited meme.
 	Skipped bool `json:",omitempty"`
+	// DeletedMemeId is a duplicate a recompute deleted.
+	DeletedMemeId *uuid.UUID `json:",omitempty"`
 }
 
 type Job struct {
@@ -190,7 +225,6 @@ type Job struct {
 	Type      JobType
 	MediaType MetadataType
 	Status    JobStatus
-	ParentId  *uuid.UUID `gorm:"type:uuid"`
 	AccountId uuid.UUID  `gorm:"type:uuid"`
 	// Params are stored in the params table of the job's type.
 	Params JobParams `gorm:"-"`
@@ -202,8 +236,8 @@ type Job struct {
 	Deadline *time.Time
 	// RunAfter delays the next run after a failed attempt.
 	RunAfter time.Time
-	// Waiting marks a job with nothing to do until a response or a child
-	// wakes it; WakeSeq counts the wake-ups, so a release can't miss one.
+	// Waiting marks a job with nothing to do until a response wakes it;
+	// WakeSeq counts the wake-ups, so a release can't miss one.
 	Waiting bool
 	WakeSeq int64
 	// Version is the fencing token: every state write checks and increments it.
@@ -231,6 +265,8 @@ const (
 	FfmpegActionSliceVideo       FfmpegAction = "slice_video"
 	FfmpegActionExtractThumbnail FfmpegAction = "extract_thumbnail"
 	FfmpegActionExtractAudio     FfmpegAction = "extract_audio"
+	// FfmpegActionProbe reads the size of a media file; no output object.
+	FfmpegActionProbe FfmpegAction = "probe"
 )
 
 // FfmpegRequest is the payload of a request to ffmpeg-service.
@@ -255,7 +291,10 @@ type FfmpegResponse struct {
 	State        FfmpegResponseState
 	OutputS3Path string     `json:",omitempty"`
 	Slices       []JobSlice `json:",omitempty"`
-	Error        string     `json:",omitempty"`
+	// Width and Height are the result of a probe.
+	Width  int    `json:",omitempty"`
+	Height int    `json:",omitempty"`
+	Error  string `json:",omitempty"`
 }
 
 func (r *FfmpegResponse) Ok() bool { return r.State == FfmpegResponseDone }

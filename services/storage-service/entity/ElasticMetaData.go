@@ -30,4 +30,9 @@ type ElasticImageMetaData struct {
 	Tags []string
 
 	Edited bool
+
+	// SeqNo and PrimaryTerm are the document's version as GetById read it,
+	// for SaveIfUnchanged; not stored.
+	SeqNo       *int64 `json:"-"`
+	PrimaryTerm *int64 `json:"-"`
 }

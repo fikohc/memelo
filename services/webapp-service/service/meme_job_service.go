@@ -42,6 +42,8 @@ type JobResult struct {
 type MemeJobService interface {
 	SubmitCreate(ctx context.Context, accountId, token string) (jobId string, err error)
 	SubmitUpdateMedia(ctx context.Context, accountId, memeId, field, token string) (jobId string, err error)
+	// SubmitRecompute recomputes a meme; every call is a new job.
+	SubmitRecompute(ctx context.Context, accountId, memeId string) (jobId string, err error)
 	GetJob(ctx context.Context, accountId, id string) (*JobResult, error)
 }
 
@@ -107,6 +109,30 @@ func (s *memeJobService) SubmitUpdateMedia(ctx context.Context, accountId, memeI
 		MimeType:    mime,
 		Field:       f,
 		MemeId:      &meme,
+	}
+	return s.submit(ctx, j)
+}
+
+func (s *memeJobService) SubmitRecompute(ctx context.Context, accountId, memeId string) (string, error) {
+	account, err := uuid.Parse(accountId)
+	if err != nil {
+		return "", fmt.Errorf("%w: account id", ErrInvalidRequest)
+	}
+	meme, err := uuid.Parse(memeId)
+	if err != nil {
+		return "", fmt.Errorf("%w: meme id", ErrInvalidRequest)
+	}
+	// storage-service checks the job's media type against the meme's.
+	current, err := s.proxy.GetMeme(ctx, accountId, memeId)
+	if err != nil {
+		return "", err
+	}
+	j := &entity.Job{
+		Id:        uuid.New(),
+		Type:      entity.JobTypeRecompute,
+		MediaType: entity.MediaType(current.Type),
+		AccountId: account,
+		MemeId:    &meme,
 	}
 	return s.submit(ctx, j)
 }

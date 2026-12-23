@@ -50,10 +50,10 @@ func TestJobParams_StoredInTableOfType_LoadedOnEveryRead(t *testing.T) {
 	update := waitingJob(entity.JobTypeUpdateMedia, entity.JobParams{
 		UpdateMedia: &entity.UpdateMediaParams{TargetImageId: target, Field: entity.MediaFieldThumbnail, InputS3Path: "caller/thumb.png"},
 	})
-	recompute := waitingJob(entity.JobTypeRecomputeBatch, entity.JobParams{
+	recompute := waitingJob(entity.JobTypeRecomputeItem, entity.JobParams{
 		Recompute: &entity.RecomputeParams{
 			RecomputeJobOptions: entity.RecomputeJobOptions{ComputeEmbedding: true, IncludeManualEdited: true},
-			Query:               map[string]any{"term": map[string]any{"type": "image"}},
+			TargetImageId:       &target,
 		},
 	})
 	for _, j := range []*entity.Job{create, update, recompute} {
@@ -88,17 +88,17 @@ func TestJobParams_StoredInTableOfType_LoadedOnEveryRead(t *testing.T) {
 		t.Fatalf("get owned update = %+v, err = %v", owned, err)
 	}
 
-	again, created, err := testJobs.Create(ctx, waitingJob(entity.JobTypeRecomputeBatch, entity.JobParams{Recompute: &entity.RecomputeParams{}}))
+	again, created, err := testJobs.Create(ctx, waitingJob(entity.JobTypeRecomputeItem, entity.JobParams{Recompute: &entity.RecomputeParams{}}))
 	if err != nil || !created || again.Params.Recompute == nil {
-		t.Fatalf("create second batch: created = %v, err = %v", created, err)
+		t.Fatalf("create second recompute: created = %v, err = %v", created, err)
 	}
 	stored, err := testJobs.Get(ctx, recompute.Id)
 	if err != nil {
 		t.Fatalf("get recompute: %v", err)
 	}
 	r := stored.Params.Recompute
-	if r == nil || !r.ComputeEmbedding || !r.IncludeManualEdited || r.ComputeExtractor || r.TargetImageId != nil ||
-		r.Query["term"] == nil {
+	if r == nil || !r.ComputeEmbedding || !r.IncludeManualEdited || r.ComputeExtractor || r.TargetImageId == nil ||
+		*r.TargetImageId != target {
 		t.Fatalf("recompute params = %+v", r)
 	}
 }
@@ -137,54 +137,6 @@ func TestJobParams_MismatchedParams_Rejected(t *testing.T) {
 				t.Fatalf("job must not be stored: %v", err)
 			}
 		})
-	}
-}
-
-func TestJobParams_Children_GetOwnRowsAndAreListedWithTargets(t *testing.T) {
-	ctx := context.Background()
-	opts := entity.RecomputeJobOptions{ComputeExtractor: true}
-	batch := newHeldJob(t)
-	leased := lease(t, batch.Id, ownerA, held)
-
-	targets := []uuid.UUID{uuid.New(), uuid.New()}
-	children := make([]entity.Job, 0, len(targets))
-	for _, target := range targets {
-		children = append(children, entity.Job{
-			Id: uuid.NewSHA1(batch.Id, target[:]), Type: entity.JobTypeRecomputeItem, MediaType: entity.ImageMetadataType,
-			Status: entity.JobStatusNew, Waiting: true, RunAfter: time.Now(), ParentId: &batch.Id, AccountId: batch.AccountId,
-			Params: entity.JobParams{Recompute: &entity.RecomputeParams{RecomputeJobOptions: opts, TargetImageId: &target}},
-		})
-	}
-	if ok, err := testJobs.Write(ctx, storage.JobWrite{Job: leased, Owner: ownerA, Children: children}); err != nil || !ok {
-		t.Fatalf("write children: ok = %v, err = %v", ok, err)
-	}
-	// A crash after the checkpoint re-inserts the same page: nothing changes.
-	if ok, err := testJobs.Write(ctx, storage.JobWrite{Job: leased, Owner: ownerA, Children: children}); err != nil || !ok {
-		t.Fatalf("write children again: ok = %v, err = %v", ok, err)
-	}
-
-	listed, err := testJobs.ListChildren(ctx, batch.Id)
-	if err != nil || len(listed) != len(targets) {
-		t.Fatalf("list children: %d, err = %v", len(listed), err)
-	}
-	seen := map[uuid.UUID]bool{}
-	for _, c := range listed {
-		p := c.Params.Recompute
-		if p == nil || p.TargetImageId == nil || !p.ComputeExtractor || p.ComputeEmbedding {
-			t.Fatalf("child %s params = %+v, want the batch's options and a target", c.Id, p)
-		}
-		seen[*p.TargetImageId] = true
-		if paramsRows(t, "recompute_params", c.Id) != 1 {
-			t.Fatalf("child %s must have one params row", c.Id)
-		}
-	}
-	if len(seen) != len(targets) {
-		t.Fatalf("targets = %v, want %v", seen, targets)
-	}
-
-	bad := []entity.Job{{Id: uuid.New(), Type: entity.JobTypeRecomputeItem, ParentId: &batch.Id, Waiting: true, RunAfter: time.Now()}}
-	if _, err := testJobs.Write(ctx, storage.JobWrite{Job: leased, Owner: ownerA, Children: bad}); !errors.Is(err, storage.ErrInvalidJobParams) {
-		t.Fatalf("child without params: err = %v, want ErrInvalidJobParams", err)
 	}
 }
 

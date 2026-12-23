@@ -25,6 +25,7 @@ message SubmitFfmpegJobRequest {
     ConvertToMp4Action convert_to_mp4 = 4;
     SliceVideoAction slice_video = 5;
     ExtractAudioAction extract_audio = 6;
+    ProbeAction probe = 7;
   }
 }
 
@@ -34,6 +35,17 @@ message ConvertToMp4Action {}
 
 // ExtractAudioAction extracts the audio track of a video as mp3.
 message ExtractAudioAction {}
+
+// ProbeAction reads the size and duration of a media file (ffprobe). It
+// writes no output object; the result carries MediaInfo.
+message ProbeAction {}
+
+// MediaInfo is the result of a probe: the size of the first video stream.
+message MediaInfo {
+  int32 width = 1;
+  int32 height = 2;
+  double duration_seconds = 3;
+}
 
 message SliceVideoAction {
   int32 interval_seconds = 1;

@@ -16,6 +16,7 @@ var mediaFlow = []entity.JobStatus{
 	entity.JobStatusFraming,
 	entity.JobStatusEmbedding,
 	entity.JobStatusDeduplicating,
+	entity.JobStatusComparing,
 	entity.JobStatusExtracting,
 	entity.JobStatusTagging,
 	entity.JobStatusAudioExtracting,
@@ -33,11 +34,6 @@ var flows = map[entity.JobType][]entity.JobStatus{
 		entity.JobStatusFraming,
 		entity.JobStatusProcessing,
 		entity.JobStatusSaving,
-	},
-	entity.JobTypeRecomputeBatch: {
-		entity.JobStatusNew,
-		entity.JobStatusListing,
-		entity.JobStatusWaitingChildren,
 	},
 }
 
@@ -81,11 +77,7 @@ func NewRegistry(states []State) (*Registry, error) {
 	}
 
 	for typ, flow := range flows {
-		media := []entity.MetadataType{""}
-		if typ != entity.JobTypeRecomputeBatch {
-			media = mediaTypes
-		}
-		for _, m := range media {
+		for _, m := range mediaTypes {
 			for _, status := range flow {
 				if _, ok := r.states[stateKey{typ: typ, media: m, status: status}]; !ok {
 					return nil, fmt.Errorf("job registry: no state for %s/%s/%s", typ, m, status)
@@ -98,11 +90,7 @@ func NewRegistry(states []State) (*Registry, error) {
 
 // Lookup returns the state of the job's current status, nil if there is none.
 func (r *Registry) Lookup(job *entity.Job) State {
-	media := job.MediaType
-	if job.Type == entity.JobTypeRecomputeBatch {
-		media = ""
-	}
-	return r.states[stateKey{typ: job.Type, media: media, status: job.Status}]
+	return r.states[stateKey{typ: job.Type, media: job.MediaType, status: job.Status}]
 }
 
 // Next is the status after the job's current one: DONE after the last.

@@ -30,19 +30,8 @@ type JobWrite struct {
 	NewRequests []entity.JobRequest
 	// RequestStates moves requests of the job to a new state.
 	RequestStates map[uuid.UUID]entity.JobRequestState
-	// Children are inserted with their params; existing ids are kept as they are.
-	Children []entity.Job
 	// ReleaseMedia hands the job's reserved media-bucket objects over (DONE).
 	ReleaseMedia bool
-	// WakeParent wakes the job's parent (a child finished).
-	WakeParent bool
-}
-
-// ChildCounts summarizes the children of a recompute batch.
-type ChildCounts struct {
-	Total    int
-	Finished int
-	Failed   int
 }
 
 // JobStorage stores jobs, their requests and their owned objects. A lease is
@@ -87,9 +76,6 @@ type JobStorage interface {
 	// older than pendingBefore and sent ones past their deadline. Their
 	// deadline is moved to nextDeadline, so other pods skip them meanwhile.
 	ClaimResends(ctx context.Context, pendingBefore, nextDeadline time.Time, limit int) ([]entity.JobRequest, error)
-
-	CountChildren(ctx context.Context, parentId uuid.UUID) (ChildCounts, error)
-	ListChildren(ctx context.Context, parentId uuid.UUID) ([]entity.Job, error)
 
 	// ClaimUncleaned leases up to limit finished jobs whose objects were not cleaned yet.
 	ClaimUncleaned(ctx context.Context, owner string, lease time.Duration, limit int) ([]entity.Job, error)
@@ -176,12 +162,6 @@ WHERE id IN (
     FOR UPDATE SKIP LOCKED)
 RETURNING *`
 
-const countChildrenSql = `
-SELECT count(*) AS total,
-       count(*) FILTER (WHERE status IN @terminal) AS finished,
-       count(*) FILTER (WHERE status = @failed) AS failed
-FROM job WHERE parent_id = @parent`
-
 const claimUncleanedSql = `
 UPDATE job SET locked_by = @owner, locked_until = now() + @lease * interval '1 second', version = version + 1
 WHERE id IN (
@@ -195,11 +175,6 @@ RETURNING *`
 const markCleanedSql = `
 UPDATE job SET cleaned = true, locked_by = NULL, locked_until = NULL
 WHERE id = @id AND locked_by = @owner`
-
-const childRecomputeParamsSql = `
-SELECT p.* FROM recompute_params p
-JOIN job j ON j.id = p.job_id
-WHERE j.parent_id = @parent`
 
 const purgeSql = `DELETE FROM job WHERE status IN @terminal AND cleaned AND updated_at < @before`
 
@@ -351,12 +326,6 @@ func (s *JobStorageImpl) Write(ctx context.Context, w JobWrite) (bool, error) {
 		return false, fmt.Errorf("job: marshal result failed: id=%s: %w", job.Id, err)
 	}
 
-	for i := range w.Children {
-		if err := checkParams(&w.Children[i]); err != nil {
-			return false, err
-		}
-	}
-
 	ok := false
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var errWrite error
@@ -387,25 +356,12 @@ func (s *JobStorageImpl) Write(ctx context.Context, w JobWrite) (bool, error) {
 				return fmt.Errorf("update request %s: %w", id, err)
 			}
 		}
-		if len(w.Children) > 0 {
-			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&w.Children).Error; err != nil {
-				return fmt.Errorf("insert children: %w", err)
-			}
-			if err := insertParams(tx, w.Children); err != nil {
-				return err
-			}
-		}
 		if w.ReleaseMedia {
 			err := tx.Model(&entity.JobObject{}).
 				Where("job_id = ? AND bucket = ? AND state = ?", job.Id, entity.BucketMedia, entity.JobObjectReserved).
 				Update("state", entity.JobObjectReleased).Error
 			if err != nil {
 				return fmt.Errorf("release media objects: %w", err)
-			}
-		}
-		if w.WakeParent && job.ParentId != nil {
-			if _, err := s.exec(ctx, tx, "wake parent", wakeSql, map[string]any{argId: *job.ParentId}); err != nil {
-				return err
 			}
 		}
 		return nil
@@ -495,38 +451,6 @@ func (s *JobStorageImpl) ClaimResends(ctx context.Context, pendingBefore, nextDe
 	return reqs, nil
 }
 
-func (s *JobStorageImpl) CountChildren(ctx context.Context, parentId uuid.UUID) (ChildCounts, error) {
-	var counts ChildCounts
-	err := s.db.WithContext(ctx).Raw(countChildrenSql, map[string]any{
-		"parent": parentId, argTerminal: entity.TerminalStatuses, "failed": entity.JobStatusFailed,
-	}).Scan(&counts).Error
-	if err != nil {
-		return ChildCounts{}, fmt.Errorf("job: count children failed: parent=%s: %w", parentId, err)
-	}
-	return counts, nil
-}
-
-func (s *JobStorageImpl) ListChildren(ctx context.Context, parentId uuid.UUID) ([]entity.Job, error) {
-	var jobs []entity.Job
-	if err := s.db.WithContext(ctx).Where("parent_id = ?", parentId).Order("created_at, id").Find(&jobs).Error; err != nil {
-		return nil, fmt.Errorf("job: list children failed: parent=%s: %w", parentId, err)
-	}
-	// A batch may have more children than a query takes ids, so their
-	// params are joined by parent rather than listed by id.
-	var params []entity.RecomputeParams
-	if err := s.db.WithContext(ctx).Raw(childRecomputeParamsSql, map[string]any{"parent": parentId}).Scan(&params).Error; err != nil {
-		return nil, fmt.Errorf("job: list children params failed: parent=%s: %w", parentId, err)
-	}
-	byId := make(map[uuid.UUID]*entity.RecomputeParams, len(params))
-	for i := range params {
-		byId[params[i].JobId] = &params[i]
-	}
-	for i := range jobs {
-		jobs[i].Params.Recompute = byId[jobs[i].Id]
-	}
-	return jobs, nil
-}
-
 func (s *JobStorageImpl) MarkCleaned(ctx context.Context, id uuid.UUID, owner string) (bool, error) {
 	return s.exec(ctx, s.db, "mark cleaned", markCleanedSql, map[string]any{argId: id, argOwner: owner})
 }
@@ -565,7 +489,7 @@ func checkParams(j *entity.Job) error {
 		ok = p.CreateMeme != nil && p.UpdateMedia == nil && p.Recompute == nil
 	case entity.JobTypeUpdateMedia:
 		ok = p.UpdateMedia != nil && p.CreateMeme == nil && p.Recompute == nil
-	case entity.JobTypeRecomputeBatch, entity.JobTypeRecomputeItem:
+	case entity.JobTypeRecomputeItem:
 		ok = p.Recompute != nil && p.CreateMeme == nil && p.UpdateMedia == nil
 	}
 	if !ok {
@@ -631,7 +555,7 @@ func (s *JobStorageImpl) loadParams(ctx context.Context, jobs []entity.Job) erro
 			creates = append(creates, j.Id)
 		case entity.JobTypeUpdateMedia:
 			updates = append(updates, j.Id)
-		case entity.JobTypeRecomputeBatch, entity.JobTypeRecomputeItem:
+		case entity.JobTypeRecomputeItem:
 			recomputes = append(recomputes, j.Id)
 		}
 	}

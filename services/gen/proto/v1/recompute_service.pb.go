@@ -9,7 +9,6 @@ package v1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	structpb "google.golang.org/protobuf/types/known/structpb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -30,6 +29,11 @@ const (
 	RecomputeJobStatus_STATE_RUNNING     RecomputeJobStatus_State = 2
 	RecomputeJobStatus_STATE_DONE        RecomputeJobStatus_State = 3
 	RecomputeJobStatus_STATE_FAILED      RecomputeJobStatus_State = 4
+	// The meme was a duplicate of meme_id and was deleted.
+	RecomputeJobStatus_STATE_DUPLICATE RecomputeJobStatus_State = 5
+	// The meme is manually edited and every option asked writes an edited
+	// field; nothing was done (see include_manual_edited).
+	RecomputeJobStatus_STATE_SKIPPED RecomputeJobStatus_State = 6
 )
 
 // Enum value maps for RecomputeJobStatus_State.
@@ -40,6 +44,8 @@ var (
 		2: "STATE_RUNNING",
 		3: "STATE_DONE",
 		4: "STATE_FAILED",
+		5: "STATE_DUPLICATE",
+		6: "STATE_SKIPPED",
 	}
 	RecomputeJobStatus_State_value = map[string]int32{
 		"STATE_UNSPECIFIED": 0,
@@ -47,6 +53,8 @@ var (
 		"STATE_RUNNING":     2,
 		"STATE_DONE":        3,
 		"STATE_FAILED":      4,
+		"STATE_DUPLICATE":   5,
+		"STATE_SKIPPED":     6,
 	}
 )
 
@@ -74,7 +82,7 @@ func (x RecomputeJobStatus_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RecomputeJobStatus_State.Descriptor instead.
 func (RecomputeJobStatus_State) EnumDescriptor() ([]byte, []int) {
-	return file_proto_v1_recompute_service_proto_rawDescGZIP(), []int{4, 0}
+	return file_proto_v1_recompute_service_proto_rawDescGZIP(), []int{3, 0}
 }
 
 type RecomputeOptions struct {
@@ -162,10 +170,12 @@ func (x *RecomputeOptions) GetComputeTags() bool {
 	return false
 }
 
+// RecomputeRequest recomputes one meme of the account from its stored original.
 type RecomputeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Query         *structpb.Struct       `protobuf:"bytes,1,opt,name=query,proto3" json:"query,omitempty"`
-	Options       *RecomputeOptions      `protobuf:"bytes,2,opt,name=options,proto3" json:"options,omitempty"`
+	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	MemeId        string                 `protobuf:"bytes,2,opt,name=meme_id,json=memeId,proto3" json:"meme_id,omitempty"`
+	Options       *RecomputeOptions      `protobuf:"bytes,3,opt,name=options,proto3" json:"options,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -200,11 +210,18 @@ func (*RecomputeRequest) Descriptor() ([]byte, []int) {
 	return file_proto_v1_recompute_service_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *RecomputeRequest) GetQuery() *structpb.Struct {
+func (x *RecomputeRequest) GetAccountId() string {
 	if x != nil {
-		return x.Query
+		return x.AccountId
 	}
-	return nil
+	return ""
+}
+
+func (x *RecomputeRequest) GetMemeId() string {
+	if x != nil {
+		return x.MemeId
+	}
+	return ""
 }
 
 func (x *RecomputeRequest) GetOptions() *RecomputeOptions {
@@ -258,73 +275,22 @@ func (x *RecomputeJob) GetJobId() string {
 	return ""
 }
 
-type RecomputeError struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ObjectId      string                 `protobuf:"bytes,1,opt,name=object_id,json=objectId,proto3" json:"object_id,omitempty"`
-	ErrorText     string                 `protobuf:"bytes,2,opt,name=error_text,json=errorText,proto3" json:"error_text,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RecomputeError) Reset() {
-	*x = RecomputeError{}
-	mi := &file_proto_v1_recompute_service_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RecomputeError) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RecomputeError) ProtoMessage() {}
-
-func (x *RecomputeError) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_recompute_service_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RecomputeError.ProtoReflect.Descriptor instead.
-func (*RecomputeError) Descriptor() ([]byte, []int) {
-	return file_proto_v1_recompute_service_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *RecomputeError) GetObjectId() string {
-	if x != nil {
-		return x.ObjectId
-	}
-	return ""
-}
-
-func (x *RecomputeError) GetErrorText() string {
-	if x != nil {
-		return x.ErrorText
-	}
-	return ""
-}
-
 type RecomputeJobStatus struct {
-	state         protoimpl.MessageState   `protogen:"open.v1"`
-	JobId         string                   `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	State         RecomputeJobStatus_State `protobuf:"varint,2,opt,name=state,proto3,enum=proto.memelo.v1.RecomputeJobStatus_State" json:"state,omitempty"`
-	Processed     int32                    `protobuf:"varint,3,opt,name=processed,proto3" json:"processed,omitempty"`
-	Total         int32                    `protobuf:"varint,4,opt,name=total,proto3" json:"total,omitempty"`
-	Errors        []*RecomputeError        `protobuf:"bytes,5,rep,name=errors,proto3" json:"errors,omitempty"`
-	ProcessedIds  []string                 `protobuf:"bytes,6,rep,name=processed_ids,json=processedIds,proto3" json:"processed_ids,omitempty"`
+	state protoimpl.MessageState   `protogen:"open.v1"`
+	JobId string                   `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	State RecomputeJobStatus_State `protobuf:"varint,2,opt,name=state,proto3,enum=proto.memelo.v1.RecomputeJobStatus_State" json:"state,omitempty"`
+	// The meme kept: the recomputed one, or for DUPLICATE the one it duplicated.
+	MemeId *string `protobuf:"bytes,3,opt,name=meme_id,json=memeId,proto3,oneof" json:"meme_id,omitempty"`
+	Error  *string `protobuf:"bytes,4,opt,name=error,proto3,oneof" json:"error,omitempty"`
+	// A duplicate of the meme deleted by this recompute.
+	DeletedMemeId *string `protobuf:"bytes,5,opt,name=deleted_meme_id,json=deletedMemeId,proto3,oneof" json:"deleted_meme_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RecomputeJobStatus) Reset() {
 	*x = RecomputeJobStatus{}
-	mi := &file_proto_v1_recompute_service_proto_msgTypes[4]
+	mi := &file_proto_v1_recompute_service_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -336,7 +302,7 @@ func (x *RecomputeJobStatus) String() string {
 func (*RecomputeJobStatus) ProtoMessage() {}
 
 func (x *RecomputeJobStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_recompute_service_proto_msgTypes[4]
+	mi := &file_proto_v1_recompute_service_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -349,7 +315,7 @@ func (x *RecomputeJobStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecomputeJobStatus.ProtoReflect.Descriptor instead.
 func (*RecomputeJobStatus) Descriptor() ([]byte, []int) {
-	return file_proto_v1_recompute_service_proto_rawDescGZIP(), []int{4}
+	return file_proto_v1_recompute_service_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *RecomputeJobStatus) GetJobId() string {
@@ -366,183 +332,67 @@ func (x *RecomputeJobStatus) GetState() RecomputeJobStatus_State {
 	return RecomputeJobStatus_STATE_UNSPECIFIED
 }
 
-func (x *RecomputeJobStatus) GetProcessed() int32 {
-	if x != nil {
-		return x.Processed
-	}
-	return 0
-}
-
-func (x *RecomputeJobStatus) GetTotal() int32 {
-	if x != nil {
-		return x.Total
-	}
-	return 0
-}
-
-func (x *RecomputeJobStatus) GetErrors() []*RecomputeError {
-	if x != nil {
-		return x.Errors
-	}
-	return nil
-}
-
-func (x *RecomputeJobStatus) GetProcessedIds() []string {
-	if x != nil {
-		return x.ProcessedIds
-	}
-	return nil
-}
-
-type RecomputeOneRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	MediaId       string                 `protobuf:"bytes,1,opt,name=media_id,json=mediaId,proto3" json:"media_id,omitempty"`
-	AccountId     string                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	Options       *RecomputeOptions      `protobuf:"bytes,3,opt,name=options,proto3" json:"options,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RecomputeOneRequest) Reset() {
-	*x = RecomputeOneRequest{}
-	mi := &file_proto_v1_recompute_service_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RecomputeOneRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RecomputeOneRequest) ProtoMessage() {}
-
-func (x *RecomputeOneRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_recompute_service_proto_msgTypes[5]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RecomputeOneRequest.ProtoReflect.Descriptor instead.
-func (*RecomputeOneRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_recompute_service_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *RecomputeOneRequest) GetMediaId() string {
-	if x != nil {
-		return x.MediaId
+func (x *RecomputeJobStatus) GetMemeId() string {
+	if x != nil && x.MemeId != nil {
+		return *x.MemeId
 	}
 	return ""
 }
 
-func (x *RecomputeOneRequest) GetAccountId() string {
-	if x != nil {
-		return x.AccountId
+func (x *RecomputeJobStatus) GetError() string {
+	if x != nil && x.Error != nil {
+		return *x.Error
 	}
 	return ""
 }
 
-func (x *RecomputeOneRequest) GetOptions() *RecomputeOptions {
-	if x != nil {
-		return x.Options
+func (x *RecomputeJobStatus) GetDeletedMemeId() string {
+	if x != nil && x.DeletedMemeId != nil {
+		return *x.DeletedMemeId
 	}
-	return nil
-}
-
-type RecomputeOneResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *RecomputeOneResponse) Reset() {
-	*x = RecomputeOneResponse{}
-	mi := &file_proto_v1_recompute_service_proto_msgTypes[6]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *RecomputeOneResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*RecomputeOneResponse) ProtoMessage() {}
-
-func (x *RecomputeOneResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_recompute_service_proto_msgTypes[6]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use RecomputeOneResponse.ProtoReflect.Descriptor instead.
-func (*RecomputeOneResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_recompute_service_proto_rawDescGZIP(), []int{6}
-}
-
-func (x *RecomputeOneResponse) GetSuccess() bool {
-	if x != nil {
-		return x.Success
-	}
-	return false
+	return ""
 }
 
 var File_proto_v1_recompute_service_proto protoreflect.FileDescriptor
 
 const file_proto_v1_recompute_service_proto_rawDesc = "" +
 	"\n" +
-	" proto/v1/recompute_service.proto\x12\x0fproto.memelo.v1\x1a\x15proto/v1/common.proto\x1a\x1cgoogle/protobuf/struct.proto\"\xa0\x02\n" +
+	" proto/v1/recompute_service.proto\x12\x0fproto.memelo.v1\x1a\x15proto/v1/common.proto\"\xa0\x02\n" +
 	"\x10RecomputeOptions\x12+\n" +
 	"\x11compute_extractor\x18\x03 \x01(\bR\x10computeExtractor\x12+\n" +
 	"\x11compute_embedding\x18\x04 \x01(\bR\x10computeEmbedding\x12)\n" +
 	"\x10check_duplicates\x18\x05 \x01(\bR\x0fcheckDuplicates\x120\n" +
 	"\x14update_storage_items\x18\x06 \x01(\bR\x12updateStorageItems\x122\n" +
 	"\x15include_manual_edited\x18\a \x01(\bR\x13includeManualEdited\x12!\n" +
-	"\fcompute_tags\x18\b \x01(\bR\vcomputeTags\"~\n" +
-	"\x10RecomputeRequest\x12-\n" +
-	"\x05query\x18\x01 \x01(\v2\x17.google.protobuf.StructR\x05query\x12;\n" +
-	"\aoptions\x18\x02 \x01(\v2!.proto.memelo.v1.RecomputeOptionsR\aoptions\"%\n" +
-	"\fRecomputeJob\x12\x15\n" +
-	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"L\n" +
-	"\x0eRecomputeError\x12\x1b\n" +
-	"\tobject_id\x18\x01 \x01(\tR\bobjectId\x12\x1d\n" +
+	"\fcompute_tags\x18\b \x01(\bR\vcomputeTags\"\x87\x01\n" +
+	"\x10RecomputeRequest\x12\x1d\n" +
 	"\n" +
-	"error_text\x18\x02 \x01(\tR\terrorText\"\xe6\x02\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x17\n" +
+	"\ameme_id\x18\x02 \x01(\tR\x06memeId\x12;\n" +
+	"\aoptions\x18\x03 \x01(\v2!.proto.memelo.v1.RecomputeOptionsR\aoptions\"%\n" +
+	"\fRecomputeJob\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"\x8d\x03\n" +
 	"\x12RecomputeJobStatus\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12?\n" +
 	"\x05state\x18\x02 \x01(\x0e2).proto.memelo.v1.RecomputeJobStatus.StateR\x05state\x12\x1c\n" +
-	"\tprocessed\x18\x03 \x01(\x05R\tprocessed\x12\x14\n" +
-	"\x05total\x18\x04 \x01(\x05R\x05total\x127\n" +
-	"\x06errors\x18\x05 \x03(\v2\x1f.proto.memelo.v1.RecomputeErrorR\x06errors\x12#\n" +
-	"\rprocessed_ids\x18\x06 \x03(\tR\fprocessedIds\"f\n" +
+	"\ameme_id\x18\x03 \x01(\tH\x00R\x06memeId\x88\x01\x01\x12\x19\n" +
+	"\x05error\x18\x04 \x01(\tH\x01R\x05error\x88\x01\x01\x12+\n" +
+	"\x0fdeleted_meme_id\x18\x05 \x01(\tH\x02R\rdeletedMemeId\x88\x01\x01\"\x8e\x01\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSTATE_PENDING\x10\x01\x12\x11\n" +
 	"\rSTATE_RUNNING\x10\x02\x12\x0e\n" +
 	"\n" +
 	"STATE_DONE\x10\x03\x12\x10\n" +
-	"\fSTATE_FAILED\x10\x04\"\x8c\x01\n" +
-	"\x13RecomputeOneRequest\x12\x19\n" +
-	"\bmedia_id\x18\x01 \x01(\tR\amediaId\x12\x1d\n" +
+	"\fSTATE_FAILED\x10\x04\x12\x13\n" +
+	"\x0fSTATE_DUPLICATE\x10\x05\x12\x11\n" +
+	"\rSTATE_SKIPPED\x10\x06B\n" +
 	"\n" +
-	"account_id\x18\x02 \x01(\tR\taccountId\x12;\n" +
-	"\aoptions\x18\x03 \x01(\v2!.proto.memelo.v1.RecomputeOptionsR\aoptions\"0\n" +
-	"\x14RecomputeOneResponse\x12\x18\n" +
-	"\asuccess\x18\x01 \x01(\bR\asuccess2\xa4\x02\n" +
-	"\x10RecomputeService\x12U\n" +
-	"\x11StartRecomputeJob\x12!.proto.memelo.v1.RecomputeRequest\x1a\x1d.proto.memelo.v1.RecomputeJob\x12\\\n" +
-	"\x15StartRecomputeJobById\x12$.proto.memelo.v1.RecomputeOneRequest\x1a\x1d.proto.memelo.v1.RecomputeJob\x12[\n" +
+	"\b_meme_idB\b\n" +
+	"\x06_errorB\x12\n" +
+	"\x10_deleted_meme_id2\xc3\x01\n" +
+	"\x10RecomputeService\x12R\n" +
+	"\x0eStartRecompute\x12!.proto.memelo.v1.RecomputeRequest\x1a\x1d.proto.memelo.v1.RecomputeJob\x12[\n" +
 	"\x15GetRecomputeJobStatus\x12\x1d.proto.memelo.v1.RecomputeJob\x1a#.proto.memelo.v1.RecomputeJobStatusB\xb1\x01\n" +
 	"\x13com.proto.memelo.v1B\x15RecomputeServiceProtoP\x01Z%github.com/fikohc/memelo/gen/proto/v1\xa2\x02\x03PMX\xaa\x02\x0fProto.Memelo.V1\xca\x02\x0fProto\\Memelo\\V1\xe2\x02\x1bProto\\Memelo\\V1\\GPBMetadata\xea\x02\x11Proto::Memelo::V1b\x06proto3"
 
@@ -559,35 +409,26 @@ func file_proto_v1_recompute_service_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_v1_recompute_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_proto_v1_recompute_service_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_proto_v1_recompute_service_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_proto_v1_recompute_service_proto_goTypes = []any{
 	(RecomputeJobStatus_State)(0), // 0: proto.memelo.v1.RecomputeJobStatus.State
 	(*RecomputeOptions)(nil),      // 1: proto.memelo.v1.RecomputeOptions
 	(*RecomputeRequest)(nil),      // 2: proto.memelo.v1.RecomputeRequest
 	(*RecomputeJob)(nil),          // 3: proto.memelo.v1.RecomputeJob
-	(*RecomputeError)(nil),        // 4: proto.memelo.v1.RecomputeError
-	(*RecomputeJobStatus)(nil),    // 5: proto.memelo.v1.RecomputeJobStatus
-	(*RecomputeOneRequest)(nil),   // 6: proto.memelo.v1.RecomputeOneRequest
-	(*RecomputeOneResponse)(nil),  // 7: proto.memelo.v1.RecomputeOneResponse
-	(*structpb.Struct)(nil),       // 8: google.protobuf.Struct
+	(*RecomputeJobStatus)(nil),    // 4: proto.memelo.v1.RecomputeJobStatus
 }
 var file_proto_v1_recompute_service_proto_depIdxs = []int32{
-	8, // 0: proto.memelo.v1.RecomputeRequest.query:type_name -> google.protobuf.Struct
-	1, // 1: proto.memelo.v1.RecomputeRequest.options:type_name -> proto.memelo.v1.RecomputeOptions
-	0, // 2: proto.memelo.v1.RecomputeJobStatus.state:type_name -> proto.memelo.v1.RecomputeJobStatus.State
-	4, // 3: proto.memelo.v1.RecomputeJobStatus.errors:type_name -> proto.memelo.v1.RecomputeError
-	1, // 4: proto.memelo.v1.RecomputeOneRequest.options:type_name -> proto.memelo.v1.RecomputeOptions
-	2, // 5: proto.memelo.v1.RecomputeService.StartRecomputeJob:input_type -> proto.memelo.v1.RecomputeRequest
-	6, // 6: proto.memelo.v1.RecomputeService.StartRecomputeJobById:input_type -> proto.memelo.v1.RecomputeOneRequest
-	3, // 7: proto.memelo.v1.RecomputeService.GetRecomputeJobStatus:input_type -> proto.memelo.v1.RecomputeJob
-	3, // 8: proto.memelo.v1.RecomputeService.StartRecomputeJob:output_type -> proto.memelo.v1.RecomputeJob
-	3, // 9: proto.memelo.v1.RecomputeService.StartRecomputeJobById:output_type -> proto.memelo.v1.RecomputeJob
-	5, // 10: proto.memelo.v1.RecomputeService.GetRecomputeJobStatus:output_type -> proto.memelo.v1.RecomputeJobStatus
-	8, // [8:11] is the sub-list for method output_type
-	5, // [5:8] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	1, // 0: proto.memelo.v1.RecomputeRequest.options:type_name -> proto.memelo.v1.RecomputeOptions
+	0, // 1: proto.memelo.v1.RecomputeJobStatus.state:type_name -> proto.memelo.v1.RecomputeJobStatus.State
+	2, // 2: proto.memelo.v1.RecomputeService.StartRecompute:input_type -> proto.memelo.v1.RecomputeRequest
+	3, // 3: proto.memelo.v1.RecomputeService.GetRecomputeJobStatus:input_type -> proto.memelo.v1.RecomputeJob
+	3, // 4: proto.memelo.v1.RecomputeService.StartRecompute:output_type -> proto.memelo.v1.RecomputeJob
+	4, // 5: proto.memelo.v1.RecomputeService.GetRecomputeJobStatus:output_type -> proto.memelo.v1.RecomputeJobStatus
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_recompute_service_proto_init() }
@@ -596,13 +437,14 @@ func file_proto_v1_recompute_service_proto_init() {
 		return
 	}
 	file_proto_v1_common_proto_init()
+	file_proto_v1_recompute_service_proto_msgTypes[3].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_recompute_service_proto_rawDesc), len(file_proto_v1_recompute_service_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   7,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

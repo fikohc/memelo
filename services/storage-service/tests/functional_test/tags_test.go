@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	v1 "github.com/fikohc/memelo/gen/proto/v1"
@@ -251,8 +250,6 @@ func TestSearch_TagFilter(t *testing.T) {
 
 func TestRecompute_ComputeTags(t *testing.T) {
 	resetState(t)
-	ctx := context.Background()
-	c := testClient()
 	acct := accountID("fa008")
 	meme := createMemeWithScores(t, acct, 1, nil)
 	if len(meme.GetTags()) != 0 {
@@ -261,11 +258,9 @@ func TestRecompute_ComputeTags(t *testing.T) {
 
 	recompute := func(computeTags bool) {
 		t.Helper()
-		job, err := c.StartRecompute(ctx, &v1.RecomputeRequest{Options: &v1.RecomputeOptions{ComputeTags: computeTags}})
-		if err != nil {
-			t.Fatalf("start recompute: %v", err)
-		}
-		if st := waitForRecompute(t, ctx, c, job.GetJobId(), 30*time.Second); st.GetState() != v1.RecomputeJobStatus_STATE_DONE || len(st.GetErrors()) != 0 {
+		// Without tags, recompute the embedding: a recompute needs an option.
+		opts := &v1.RecomputeOptions{ComputeTags: computeTags, ComputeEmbedding: !computeTags}
+		if st := recomputeMeme(t, acct, meme.GetId(), opts); st.GetState() != v1.RecomputeJobStatus_STATE_DONE {
 			t.Fatalf("recompute = %v", st)
 		}
 	}

@@ -207,7 +207,7 @@ func (c *TestClient) DeleteMeme(ctx context.Context, accountID, memeID string) e
 }
 
 func (c *TestClient) StartRecompute(ctx context.Context, req *v1.RecomputeRequest) (*v1.RecomputeJob, error) {
-	return c.recompute.StartRecomputeJob(ctx, req)
+	return c.recompute.StartRecompute(ctx, req)
 }
 
 func (c *TestClient) GetRecomputeStatus(ctx context.Context, jobID string) (*v1.RecomputeJobStatus, error) {

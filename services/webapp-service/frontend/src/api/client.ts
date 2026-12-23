@@ -101,10 +101,10 @@ export interface JobSubmitted {
 
 export type JobStatus = 'new' | 'storing' | 'done' | 'failed'
 
-/** A meme job: creating a meme, or replacing a meme's media, from an upload. */
+/** A meme job: creating a meme or replacing a meme's media from an upload, or recomputing a meme. */
 export interface Job {
   id: string
-  type: 'create_meme' | 'update_media'
+  type: 'create_meme' | 'update_media' | 'recompute'
   status: JobStatus
   done: boolean
   failed: boolean
@@ -187,10 +187,20 @@ export async function deleteMeme(id: string): Promise<void> {
   if (!res.ok) throw new Error(`delete meme failed: ${res.status}`)
 }
 
-export async function recomputeMeme(id: string): Promise<Meme> {
+/**
+ * Recomputes a meme and waits for it. Resolves with the recomputed meme, or
+ * with null when it turned out a duplicate of another meme and was deleted.
+ */
+export async function recomputeMeme(id: string): Promise<Meme | null> {
   const res = await fetch(`${BASE}api/memes/${id}/recompute`, { method: 'POST' })
   if (!res.ok) throw new Error(`recompute meme failed: ${res.status}`)
-  return res.json()
+  const submitted: JobSubmitted = await res.json()
+  const job = await waitForJob(submitted.job_id)
+  if (job.failed) throw new Error(`recompute meme failed: ${job.error ?? 'unknown error'}`)
+  if (job.duplicate) return null
+  const meme = job.meme ?? (await getMeme(id))
+  if (!meme) throw new Error('recompute meme failed: the meme is gone')
+  return meme
 }
 
 /** Starts a job that replaces a meme's original or thumbnail; follow it with waitForJob. */

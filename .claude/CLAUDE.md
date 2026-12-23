@@ -27,24 +27,33 @@ Dependency injection is done with `go.uber.org/fx`. New providers go in `service
 
 ## Media jobs (state machine)
 
-Creating a meme, replacing a meme's media and recomputing memes run as persistent jobs in Postgres (`job`, `job_request`, `job_object` tables; migrations in `storage/pgmigrations/`), driven by the engine in `service/job/`.
+Creating a meme, replacing a meme's media and recomputing a meme run as persistent jobs in Postgres (`job`, `job_request`, `job_object` tables; migrations in `storage/pgmigrations/`), driven by the engine in `service/job/`.
 
-- A job's inputs live in a params table of its type, one row per job keyed by `job_id` (`create_meme_params`, `update_media_params`, `recompute_params`; `entity.JobParams`). They are written with the job (children too) and never change; `JobStorage` loads them on every read and rejects a job whose params don't match its type. A `recompute_item` copies its batch's options into its own row. `job` keeps only what the engine uses (type, media type, status, parent, account, lease/wake/version, data, result).
+- A job's inputs live in a params table of its type, one row per job keyed by `job_id` (`create_meme_params`, `update_media_params`, `recompute_params`; `entity.JobParams`). They are written with the job and never change; `JobStorage` loads them on every read and rejects a job whose params don't match its type. `job` keeps only what the engine uses (type, media type, status, account, lease/wake/version, data, result); jobs have no parents or children.
 
 - A job's `status` is its current state. Each (job type, media type, status) has one `job.State` registered with fx group tag `job_states`; `job.NewRegistry` fails at startup if a status of a flow has no state. Flows (`service/job/Registry.go`):
-  - `create_meme` / `recompute_item`: NEW → HASHING → ENCODING → PROCESSING → FRAMING → EMBEDDING → DEDUPLICATING → EXTRACTING → TAGGING → AUDIO_EXTRACTING → RECOGNIZING_MUSIC → SAVING → DONE (or DUPLICATE / FAILED)
+  - `create_meme` / `recompute_item`: NEW → HASHING → ENCODING → PROCESSING → FRAMING → EMBEDDING → DEDUPLICATING → COMPARING → EXTRACTING → TAGGING → AUDIO_EXTRACTING → RECOGNIZING_MUSIC → SAVING → DONE (or DUPLICATE / FAILED)
   - `update_media`: NEW → ENCODING → FRAMING → PROCESSING → SAVING → DONE (replaces the original or the thumbnail in place)
-  - `recompute_batch`: NEW → LISTING → WAITING_CHILDREN → DONE
+  - Recompute: see "Recompute" below.
   - FRAMING asks ffmpeg for video frames: one per slice when the embedder has no video input (`LlmEmbeddingExtractor.EmbedsVideoAsFrames`, OpenRouter), or one to size a replaced video. Image FRAMING is a skip state.
   - Tagging: TAGGING (EP53, images only; a skip state for videos) scores the tag vocabulary against the image, see "Tagging" below. It runs on create and on recompute with `ComputeTags`.
   - Music: EXTRACTING's LLM tool says per slice whether music plays (`has_music` → `Result.HasMusic`). If any slice has music and `ocr.MusicRecognizer` is enabled (AudD, `audd.api-token`), AUDIO_EXTRACTING asks ffmpeg for the audio (`extract_audio`, mp3) of at most `audd.max-slices` (default 2) of those slices, evenly spaced (`pickEvenly`). RECOGNIZING_MUSIC (EP54) sends them to AudD by presigned URL. The LLM is not asked for an audio track: a match sets the slice's and the meme's `AudioTrack`, which is otherwise empty. A slice without an audio stream gets no output and is skipped. Both are skip states for images.
 - `job.LocalState` runs in-process under the job's lease; `job.RemoteState` sends requests to ffmpeg-service over Kafka and the job waits **without a lease** until a response wakes it; nothing ever polls another service. `Applies` skips a status for a job (e.g. recompute options).
-- States live in `service/MemeJobStates.go` / `service/UpdateMediaJobStates.go` / `service/RecomputeJobStates.go` and reuse the `EP*` pipeline steps through `jobPipeline`, which rebuilds a `MetadataPipelineContext` from the job's persisted `JobData` and stores the outputs back. States hold no DB/Kafka logic.
+- States live in `service/MemeJobStates.go` / `service/UpdateMediaJobStates.go` and reuse the `EP*` pipeline steps through `jobPipeline`, which rebuilds a `MetadataPipelineContext` from the job's persisted `JobData` and stores the outputs back. States hold no DB/Kafka logic.
 - Locks: lease (`locked_by`/`locked_until`, heartbeat at lease/3); every state write is fenced by `version` (taking a lease increments it); a waiting job is released only if `wake_seq` didn't change, so a response arriving meanwhile is never missed.
 - Requests are an outbox + inbox (`job_request`); their id is `uuidv5(job, status, kind, attempt)` and is ffmpeg-service's job id, so a re-send runs once.
-- **Kafka in, Kafka out only.** Jobs are submitted as `StorageJobRequestEvent` (oneof `create_meme` / `update_media`) on `storage.job.request` and answered with `StorageJobResultEvent` on `storage.job.response` (`proto/v1/storage_events.proto`). gRPC `CreateMeme` returns Unimplemented and `UpdateMeme` takes text fields only. ffmpeg-service and youtube-service serve no job RPCs either; their HTTP servers keep only `/health`.
+- **Kafka in, Kafka out only.** Jobs are submitted as `StorageJobRequestEvent` (oneof `create_meme` / `update_media` / `recompute`) on `storage.job.request` and answered with `StorageJobResultEvent` on `storage.job.response` (`proto/v1/storage_events.proto`). gRPC `CreateMeme` returns Unimplemented and `UpdateMeme` takes text fields only. ffmpeg-service and youtube-service serve no job RPCs either; their HTTP servers keep only `/health`.
 - Kafka is required (no `Enabled` flag; `conf.Validate` fails without brokers). The client setup (TLS, SASL, auto topic creation) is the shared module `services/common/kafka` — a module of its own so services without Kafka don't depend on franz-go / Go 1.26.
 - `app.Module()` has no transport; `app.KafkaTransport()` adds the producer, the ffmpeg sender, the result publisher and the consumer. Functional tests provide a local ffmpeg `job.RequestSender` and a recording `job.ResultPublisher` instead, and submit jobs via `testEngine`.
+
+### Recompute
+
+- One meme per job (`recompute_item`; batches were removed): gRPC `StartRecompute(account_id, meme_id, options)` + `GetRecomputeJobStatus`, or Kafka `StorageJobRequestEvent.recompute` (the webapp). `RecomputeService.NewRecomputeJob` / the Kafka mapping reject a request with no compute option; gRPC answers InvalidArgument / NotFound. Every job has the media job deadline.
+- Nothing is re-encoded: NEW copies the stored original to temp (ffmpeg reads the temp bucket only) and uses it as `OriginalPath`; ENCODING doesn't apply, and SAVING never rewrites the stored original. NEW seeds the stored hash, embedding, size and creation time; the hash is computed (and saved) only for a meme without one.
+- The edit flag guards every editable field (the extracted text, the thumbnail): for an `Edited` meme without `include_manual_edited` (`JobData.Guarded`), EXTRACTING, music recognition and the thumbnail don't run and SAVING doesn't write them; embedding, tags and duplicates still run. Only editable options → the job is SKIPPED. `Edited` is cleared only when SAVING overwrote an editable field.
+- SAVING re-reads the meme, re-checks the edit flag and writes with `SaveIfUnchanged` (ES `if_seq_no`/`if_primary_term`); a concurrent change (`storage.ErrDocumentChanged`) makes the engine re-run SAVING on a fresh read.
+- `check_duplicates` without a stored embedding computes and saves one first (`needsEmbedding`).
+- Duplicates (`decideDuplicate`, deterministic, so the two memes' recomputes always agree and never delete both): a match by hash (HASHING) → the older meme goes (`olderLoses`: `Created`, then id); a match by embedding (DEDUPLICATING) → COMPARING: the lower resolution goes, equal → the older (`smallerLoses`). Image sizes are read locally (`ImageConveter.GetSize`); videos are sized by ffmpeg `probe` (the duplicate's original is copied to temp at DEDUPLICATING, `DuplicateInputPath`). An edited loser is kept (both stay) unless `include_manual_edited`. `JobData.DuplicateLoser` is `self` (the job jumps to SAVING, which deletes the meme; DUPLICATE with `MemeId` the meme kept) or `other` (SAVING deletes it; `Result.DeletedMemeId`). A deletion removes the ES doc first, then the objects (`DeletingMedia` is checkpointed before, so a retry finishes it).
 
 ### Pipeline steps
 
@@ -75,10 +84,11 @@ A meme sent to the bot (photo, video, document, YouTube link) is a job in telegr
 
 ## webapp-service meme jobs
 
-Uploading a meme and replacing a meme's original or thumbnail in the web app are jobs in webapp-service's Postgres (`webapp_job`), driven by a copy of telegram-service's engine in `services/webapp-service/service/job/` (no progress message, no sources). Text edits, delete, get, search and recompute stay gRPC calls to storage-service.
+Uploading a meme, replacing a meme's original or thumbnail, and recomputing a meme in the web app are jobs in webapp-service's Postgres (`webapp_job`), driven by a copy of telegram-service's engine in `services/webapp-service/service/job/` (no progress message, no sources). Text edits, delete, get and search stay gRPC calls to storage-service.
 
 - The browser uploads to the temp bucket with a presigned POST (`get-upload-url`), then posts the token: `parse-by-token` (create) or `:id/update-media/:field` answer `202 {job_id}`, and the browser polls `GET /api/jobs/:id` until `done` or `failed` (`meme` set when done). The job id is `uuidv5(op:path)`, so posting the same token again finds the same job.
-- Flow: NEW → STORING → DONE (or FAILED), one flow for both `type`s (`create_meme` | `update_media`). NEW takes the upload over in the job scope (`WrapInternalS3Path`, reserved internal in `job_object`); STORING sends `StorageJobRequestEvent` (`create_meme` or `update_media`) and waits for `storage.job.response`. States are in `service/JobStates.go`, fx group `webapp_job_states`.
+- `POST /api/memes/:id/recompute` answers `202 {job_id}` too (a new job each time, type `recompute`); the frontend's `recomputeMeme` waits with `waitForJob`. A recompute that found the meme a duplicate ends `duplicate`: storage-service deleted it and `meme_id` is the meme kept.
+- Flow: NEW → STORING → DONE (or FAILED), one flow for all `type`s (`create_meme` | `update_media` | `recompute`). NEW takes the upload over (a recompute has none) in the job scope (`WrapInternalS3Path`, reserved internal in `job_object`); STORING sends `StorageJobRequestEvent` (`create_meme`, `update_media` or `recompute`) and waits for `storage.job.response`. States are in `service/JobStates.go`, fx group `webapp_job_states`.
 - `app.JobModule()` is the engine and states; `app.Module()` the service and API; `app.KafkaTransport()` the producer and the consumer. Functional tests (`tests/functional_test`) run `JobModule` on real Postgres and MinIO with a fake storage-service.
 
 ## Owned S3 objects (job ledger)
@@ -92,13 +102,12 @@ Every service with jobs (storage, telegram, webapp, ffmpeg, youtube) tracks the 
 - **Cleanup** is a scheduler step in every service, the only thing that deletes job objects: `ClaimUncleaned` leases finished, uncleaned jobs whose objects are due (`FOR UPDATE SKIP LOCKED`), `CleanJobObjects` deletes them, `FinishCleanup` releases the lease and sets the job's `cleaned` flag once it owns no reserved object. The status keeps the job's outcome. On an error the lease lapses and a later tick goes on. A `Reserve` on a cleaned job (a late run) makes it uncleaned again, in the same SQL. ffmpeg and youtube answer a cleaned, not-failed job with `CLEANED`.
 - **Purge**: storage, telegram and webapp purge only `cleaned` jobs, since the cascade would drop the ledger rows of undeleted objects; ffmpeg and youtube purge no rows.
 - Caller inputs and other services' outputs are never in a ledger and never deleted by a job. The exception is webapp: the browser's upload is its own input, so its job takes it over and deletes it. A create job reserves the meme's media objects before saving; DONE releases them to the meme. `update_media` and recompute overwrite media in place and reserve nothing.
-- Recompute: `recompute_batch` creates one `recompute_item` per meme (id `uuidv5(batch, imageId)`); `GetRecomputeJobStatus` sums up the children.
 
 ## Elasticsearch / MetadataStorage
 
 - All paginated queries use search-after with `entity.ElasticSortKey`.
-- `QueryByRaw` accepts an arbitrary `map[string]interface{}` query and sends it as a raw JSON body to ES. Used by the recompute job to filter which objects to process.
-- The typed ES client (`elasticsearch8.TypedClient`) is used everywhere except `QueryByRaw`, which uses `.Raw(io.Reader)` on the search builder.
+- The typed ES client (`elasticsearch8.TypedClient`) is used everywhere.
+- `GetById` returns the document's `SeqNo` / `PrimaryTerm` (not stored), for `SaveIfUnchanged`.
 
 ## Resource closing
 

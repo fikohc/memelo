@@ -45,7 +45,7 @@ func startTestServer(cfg *conf.Config, extractor ocr.LlmMediaExtractor, embedder
 			return testFfmpeg
 		}),
 		fx.Provide(func() job.ResultPublisher { return testReplies }),
-		fx.Populate(&testJobs, &testObjects, &testEngine),
+		fx.Populate(&testJobs, &testObjects, &testEngine, &testMetadata),
 	)
 
 	if err := fxapp.Start(context.Background()); err != nil {

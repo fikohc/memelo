@@ -74,13 +74,12 @@ func Wait() Outcome { return Outcome{wait: true} }
 // Job.Result; the engine persists them with the transition.
 type JobContext struct {
 	Job        *entity.Job
-	checkpoint func(ctx context.Context, children []entity.Job) error
+	checkpoint func(ctx context.Context) error
 }
 
-// Checkpoint persists Job.Data now, together with new child jobs, in the
-// middle of a long state (e.g. a listing page by page).
-func (jc *JobContext) Checkpoint(ctx context.Context, children ...entity.Job) error {
-	return jc.checkpoint(ctx, children)
+// Checkpoint persists Job.Data now, in the middle of a long state.
+func (jc *JobContext) Checkpoint(ctx context.Context) error {
+	return jc.checkpoint(ctx)
 }
 
 type permanentError struct{ err error }

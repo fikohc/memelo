@@ -1,13 +1,14 @@
 package storage
 
 import (
-	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -28,6 +29,10 @@ import (
 
 //go:embed migrations/metadata
 var metadataMigrationFS embed.FS
+
+// ErrDocumentChanged: SaveIfUnchanged found the document changed since it
+// was read.
+var ErrDocumentChanged = errors.New("metadata document changed since it was read")
 
 const imageIdField = "ImageId"
 const createdField = "Created"
@@ -144,10 +149,12 @@ type MetadataStorageService interface {
 		pageSize int,
 	) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error)
 
+	// SaveIfUnchanged saves a document read by GetById only if nobody
+	// changed it since; otherwise it returns ErrDocumentChanged.
+	SaveIfUnchanged(ctx context.Context, file *entity.ElasticImageMetaData) error
+
 	DeleteById(ctx context.Context, accountIds []uuid.UUID, id uuid.UUID) error
 	DeleteByAccountId(ctx context.Context, accountIds []uuid.UUID) error
-
-	QueryByRaw(ctx context.Context, rawQuery map[string]interface{}, sortKey entity.ElasticSortKey, pageSize int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error)
 
 	GetRandom(ctx context.Context, accountIds []uuid.UUID, metadataType *entity.MetadataType) (*entity.ElasticImageMetaData, error)
 
@@ -365,6 +372,7 @@ func (e *ElasticMetadataStorageServiceImpl) GetById(ctx context.Context, account
 	result, err := e.client.Search().
 		Index(e.indexName).
 		Query(query).
+		SeqNoPrimaryTerm(true).
 		Do(ctx)
 
 	if err != nil {
@@ -379,6 +387,7 @@ func (e *ElasticMetadataStorageServiceImpl) GetById(ctx context.Context, account
 	if err != nil {
 		return nil, fmt.Errorf("GetById result unmarshall failed: id: %s error: %w", id.String(), err)
 	}
+	data.SeqNo, data.PrimaryTerm = result.Hits.Hits[0].SeqNo_, result.Hits.Hits[0].PrimaryTerm_
 
 	return data, e.validate.Struct(data)
 }
@@ -496,23 +505,33 @@ func (e *ElasticMetadataStorageServiceImpl) SearchHybridOrderByScore(
 }
 
 func (e *ElasticMetadataStorageServiceImpl) Save(ctx context.Context, file *entity.ElasticImageMetaData) error {
+	return e.save(ctx, file, false)
+}
 
+func (e *ElasticMetadataStorageServiceImpl) SaveIfUnchanged(ctx context.Context, file *entity.ElasticImageMetaData) error {
+	if file.SeqNo == nil || file.PrimaryTerm == nil {
+		return fmt.Errorf("save if unchanged: id=%s was not read with its version", file.ImageId)
+	}
+	return e.save(ctx, file, true)
+}
+
+func (e *ElasticMetadataStorageServiceImpl) save(ctx context.Context, file *entity.ElasticImageMetaData, ifUnchanged bool) error {
 	file.Updated = time.Now().UnixMicro()
 
-	buff := bytes.NewBuffer(nil)
-	jsonEncoder := json.NewEncoder(buff)
-	err := jsonEncoder.Encode(file)
-	if err != nil {
-		return fmt.Errorf("json encode failed: %w", err)
-	}
-
-	response, err := e.client.
+	req := e.client.
 		Index(e.indexName).
 		Document(file).
 		Id(file.ImageId.String()).
-		Refresh(refresh.True).
-		Do(ctx)
+		Refresh(refresh.True)
+	if ifUnchanged {
+		req = req.IfSeqNo(strconv.FormatInt(*file.SeqNo, 10)).IfPrimaryTerm(strconv.FormatInt(*file.PrimaryTerm, 10))
+	}
+	response, err := req.Do(ctx)
 
+	var esErr *types.ElasticsearchError
+	if ifUnchanged && errors.As(err, &esErr) && esErr.Status == http.StatusConflict {
+		return fmt.Errorf("%w: id=%s", ErrDocumentChanged, file.ImageId)
+	}
 	if err != nil {
 		return fmt.Errorf("save metadata document error: id=%s : %w", file.ImageId, err)
 	}
@@ -525,42 +544,6 @@ func (e *ElasticMetadataStorageServiceImpl) Save(ctx context.Context, file *enti
 		"response", render.Render(response))
 
 	return err
-}
-
-func (e *ElasticMetadataStorageServiceImpl) QueryByRaw(
-	ctx context.Context,
-	rawQuery map[string]interface{},
-	sortKey entity.ElasticSortKey,
-	pageSize int,
-) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
-	e.slogger.InfoContext(ctx, "QueryByRaw start", "pageSize", pageSize)
-
-	body := map[string]interface{}{
-		"query": rawQuery,
-		"sort":  []map[string]interface{}{{imageIdField: map[string]interface{}{"order": "asc"}}},
-		"size":  pageSize,
-	}
-	if sortKey != nil {
-		body["search_after"] = []interface{}{sortKey[0]}
-	}
-
-	jsonBytes, err := json.Marshal(body)
-	if err != nil {
-		return nil, nil, fmt.Errorf("QueryByRaw: marshal body failed: %w", err)
-	}
-
-	result, err := e.client.Search().Index(e.indexName).Raw(bytes.NewReader(jsonBytes)).Do(ctx)
-	if err != nil {
-		return nil, nil, fmt.Errorf("QueryByRaw: search failed: %w", err)
-	}
-
-	results, err := e.unmarshalResults(result)
-	if err != nil {
-		return nil, nil, fmt.Errorf("QueryByRaw: unmarshal failed: %w", err)
-	}
-
-	e.slogger.InfoContext(ctx, "QueryByRaw done", "count", len(results))
-	return results, extractSortKey(result), nil
 }
 
 func (e *ElasticMetadataStorageServiceImpl) embeddingV1KnnAllQuery(
