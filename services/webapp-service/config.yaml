@@ -16,6 +16,7 @@ temp-storage:
   SecretKey:
   Bucket:
   Secure:
+  PublicEndpoint: ""
 
 jwt:
   Secret: "change-me-in-production"

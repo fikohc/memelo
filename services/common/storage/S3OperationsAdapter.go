@@ -52,8 +52,11 @@ func WithContentType(contentType string) SaveOptions {
 }
 
 type S3OperationsAdapterService struct {
-	client  minio.Client
-	slogger *slog.Logger
+	client minio.Client
+	// presigner signs presigned URLs: client itself, or a client for the
+	// public endpoint.
+	presigner *minio.Client
+	slogger   *slog.Logger
 
 	BucketName string
 	Endpoint   string
@@ -81,13 +84,44 @@ func NewS3OperationsAdapter(cfg *config.MediaStorageConfig) (S3OperationsAdapter
 		}
 	}
 
+	presigner, err := newPresigner(cfg, minioClient)
+	if err != nil {
+		return nil, err
+	}
+
 	return &S3OperationsAdapterService{
 		client:     *minioClient,
+		presigner:  presigner,
 		BucketName: cfg.Bucket,
 		Endpoint:   cfg.Endpoint,
 		Secure:     cfg.Secure,
 		slogger:    slog.With("service", "S3OperationsAdapterService", "endpoint", cfg.Endpoint, "bucket", cfg.Bucket),
 	}, nil
+}
+
+const defaultRegion = "us-east-1"
+
+// newPresigner is the client that signs presigned URLs. For a public
+// endpoint it is a client of its own with a fixed region: minio-go signs
+// locally then, without asking the endpoint for the bucket's region (the
+// service may not reach the public address at all).
+func newPresigner(cfg *config.MediaStorageConfig, client *minio.Client) (*minio.Client, error) {
+	if cfg.PublicEndpoint == "" || cfg.PublicEndpoint == cfg.Endpoint {
+		return client, nil
+	}
+	region := cfg.Region
+	if region == "" {
+		region = defaultRegion
+	}
+	presigner, err := minio.New(cfg.PublicEndpoint, &minio.Options{
+		Creds:  credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
+		Secure: cfg.Secure,
+		Region: region,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create presigning client for %s: %w", cfg.PublicEndpoint, err)
+	}
+	return presigner, nil
 }
 
 func (m *S3OperationsAdapterService) IsGs() bool {
@@ -158,7 +192,7 @@ func (m *S3OperationsAdapterService) Read(ctx context.Context, path string) (tem
 
 func (m *S3OperationsAdapterService) GetPresignedUrl(ctx context.Context, path string) (string, error) {
 	m.slogger.InfoContext(ctx, "service PresignedGetObject", "object", path)
-	u, err := m.client.PresignedGetObject(
+	u, err := m.presigner.PresignedGetObject(
 		ctx,
 		m.BucketName,
 		path,
@@ -191,7 +225,7 @@ func (m *S3OperationsAdapterService) GetPresignedPostUrl(ctx context.Context, pa
 	_ = policy.SetExpires(time.Now().Add(time.Hour * 5))
 	_ = policy.SetContentType(mime)
 	_ = policy.SetContentLengthRange(size, size)
-	u, formData, err := m.client.PresignedPostPolicy(ctx, policy)
+	u, formData, err := m.presigner.PresignedPostPolicy(ctx, policy)
 	if err != nil {
 		m.slogger.ErrorContext(ctx, "service PresignedPostPolicy failed", "object", path, "error", err)
 		return PresignedPostData{}, err

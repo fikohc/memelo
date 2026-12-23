@@ -22,6 +22,7 @@ media-storage:
   SecretKey:
   Bucket:
   Secure:
+  PublicEndpoint: ""
 
 temp-storage:
   Endpoint:
@@ -29,6 +30,7 @@ temp-storage:
   SecretKey:
   Bucket:
   Secure:
+  PublicEndpoint: ""
 
 
 metadata-db:
