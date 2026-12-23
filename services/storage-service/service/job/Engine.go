@@ -308,6 +308,7 @@ func (r *runner) drive(ctx context.Context) {
 			return
 		}
 		if !st.Applies(j) {
+			r.log.InfoContext(ctx, "Status does not apply, skipped", "status", j.Status)
 			// Persisted with the next write; a crash just skips it again.
 			j.Status = r.e.registry.Next(j)
 			j.Attempts, j.Error = 0, ""

@@ -35,6 +35,7 @@ func (s *ImgTagPipelineStep) Do(ctx context.Context, _ MetadataInputContext, pCt
 		return fmt.Errorf("tagging: list tags: %w", err)
 	}
 	if len(vocabulary) == 0 {
+		s.log.InfoContext(ctx, "tagging skipped: no tags in the vocabulary")
 		pCtx.Tags = []string{}
 		return nil
 	}

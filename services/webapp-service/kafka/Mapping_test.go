@@ -49,7 +49,7 @@ func TestToStorageRequest_Recompute(t *testing.T) {
 		t.Fatalf("unexpected request %v", ev)
 	}
 	o := r.GetOptions()
-	if !o.GetComputeExtractor() || !o.GetComputeEmbedding() || !o.GetUpdateStorageItems() || !o.GetIncludeManualEdited() {
+	if !o.GetComputeExtractor() || !o.GetComputeEmbedding() || !o.GetUpdateStorageItems() || !o.GetComputeTags() || !o.GetIncludeManualEdited() {
 		t.Errorf("options = %v, want extractor, embedding, storage items and edited memes", o)
 	}
 }
