@@ -52,6 +52,29 @@ interface FieldRowProps {
   copyable?: boolean
 }
 
+// TagList shows the meme's tags as chips; they wrap on narrow screens.
+function TagList({ tags }: { tags: string[] }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">Tags</span>
+      {tags.length === 0 ? (
+        <span className="text-sm text-gray-500 italic">none</span>
+      ) : (
+        <ul className="flex flex-wrap gap-1.5">
+          {tags.map(tag => (
+            <li
+              key={tag}
+              className="px-2 py-0.5 rounded-full bg-purple-600/20 text-purple-300 text-xs sm:text-sm break-all"
+            >
+              {tag}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 function FieldRow({ label, value, fieldKey, onSave, readOnly, copyable }: FieldRowProps) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
@@ -337,6 +360,7 @@ export default function MemeModal({ index, onClose, onPrev, onNext, onRecompute,
             readOnly
             copyable
           />
+          <TagList tags={meme.tags ?? []} />
           {((['caption', 'on_screen_text', 'audio_transcript', 'audio_track'] as EditableField[])).map(key => (
             <FieldRow
               key={key}

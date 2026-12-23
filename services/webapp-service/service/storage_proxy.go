@@ -27,6 +27,8 @@ type MemeResult struct {
 	OriginalH       int32  `json:"original_h"`
 	Status          string `json:"status"`
 	Edited          bool   `json:"edited"`
+	// Tags are the meme's tags from the tag vocabulary.
+	Tags []string `json:"tags"`
 }
 
 type UpdateParams struct {
@@ -146,6 +148,7 @@ func dtoToResult(dto *v1.MemeDto) MemeResult {
 		OnScreenText:    dto.GetOnScreenText(),
 		AudioTranscript: dto.GetAudioTranscript(),
 		AudioTrack:      dto.GetAudioTrack(),
+		Tags:            dto.GetTags(),
 	}
 	if thumb := dto.GetImageThumbnail(); thumb != nil {
 		r.ThumbnailURL = thumb.GetUrl()
