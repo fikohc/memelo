@@ -1,0 +1,10 @@
+{
+  "method": "PUT",
+  "url": "/{index}/_mapping",
+  "body": {
+    "properties": {
+      "TagsEdited": { "type": "boolean" }
+    }
+  },
+  "timeout": "160s"
+}

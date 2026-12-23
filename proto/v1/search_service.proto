@@ -69,6 +69,14 @@ message UpdateMemeRequest {
   optional MediaDataDto original = 6;
   optional MediaDataDto thumbnail = 7;
   string account_id = 8;
+  // tags, when set, replace the meme's tags and mark them hand-edited, so
+  // automatic tagging keeps them. Added names must be in the vocabulary.
+  optional TagNames tags = 9;
+}
+
+// TagNames is a list of tag names; a message so it can be optional.
+message TagNames {
+  repeated string names = 1;
 }
 
 message UpdateMemeResponse {

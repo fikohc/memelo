@@ -14,6 +14,9 @@ import (
 
 var ErrMemeNotFound = errors.New("meme not found")
 
+// ErrUnknownTag: an update adds a tag that is not in the vocabulary.
+var ErrUnknownTag = errors.New("unknown tag")
+
 type MetadataWithUrls struct {
 	Metadata    *entity.ElasticImageMetaData
 	UrlThumb    string
@@ -34,6 +37,9 @@ type UpdateMemeInput struct {
 	AudioTranscript *string
 	Caption         *string
 	AudioTrack      *string
+	// Tags, when not nil, replace the meme's tags and mark them hand-edited.
+	// A tag the meme doesn't have yet must be in the vocabulary.
+	Tags *[]string
 }
 
 type MemeCrudService interface {
@@ -49,6 +55,7 @@ type MemeCrudServiceImpl struct {
 	imageStorageService    storage2.MediaStorageService
 	metadataStorageService storage2.MetadataStorageService
 	searchService          SearchService
+	tags                   storage2.TagStorage
 	slogger                *slog.Logger
 }
 
@@ -106,7 +113,18 @@ func (m *MemeCrudServiceImpl) UpdateMeme(ctx context.Context, input UpdateMemeIn
 			existing.ResultData.AudioTrack)
 	}
 
-	existing.Edited = true
+	textEdited := llmChanged || input.Caption != nil
+	if textEdited {
+		existing.Edited = true
+	}
+	if input.Tags != nil {
+		tags, err := m.editedTags(ctx, existing.Tags, *input.Tags)
+		if err != nil {
+			return nil, err
+		}
+		existing.Tags = tags
+		existing.TagsEdited = true
+	}
 
 	if err = m.metadataStorageService.Save(ctx, existing); err != nil {
 		return nil, fmt.Errorf("save metadata failed: %w", err)
@@ -241,11 +259,50 @@ func NewMemeCrudService(
 	imageStore storage2.MediaStorageService,
 	metadataStore storage2.MetadataStorageService,
 	searchService SearchService,
+	tags storage2.TagStorage,
 ) MemeCrudService {
 	return &MemeCrudServiceImpl{
 		imageStorageService:    imageStore,
 		metadataStorageService: metadataStore,
 		searchService:          searchService,
+		tags:                   tags,
 		slogger:                slog.With("service", "MemeCrudService"),
 	}
+}
+
+// editedTags normalizes and dedupes a hand-edited tag list. A tag the meme
+// has already is kept as it is, even if it left the vocabulary; a new one
+// must be in the vocabulary (ErrUnknownTag).
+func (m *MemeCrudServiceImpl) editedTags(ctx context.Context, current, edited []string) ([]string, error) {
+	has := make(map[string]bool, len(current))
+	for _, t := range current {
+		has[t] = true
+	}
+	var known map[string]bool
+	tags := make([]string, 0, len(edited))
+	seen := make(map[string]bool, len(edited))
+	for _, raw := range edited {
+		name := entity.NormalizeTagName(raw)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		if !has[name] {
+			if known == nil {
+				vocabulary, err := m.tags.List(ctx)
+				if err != nil {
+					return nil, fmt.Errorf("list tags: %w", err)
+				}
+				known = make(map[string]bool, len(vocabulary))
+				for _, t := range vocabulary {
+					known[t.Name] = true
+				}
+			}
+			if !known[name] {
+				return nil, fmt.Errorf("%w: %q", ErrUnknownTag, name)
+			}
+		}
+		tags = append(tags, name)
+	}
+	return tags, nil
 }

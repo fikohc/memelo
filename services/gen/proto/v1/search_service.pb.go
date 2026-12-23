@@ -574,8 +574,11 @@ type UpdateMemeRequest struct {
 	Original           *MediaDataDto          `protobuf:"bytes,6,opt,name=original,proto3,oneof" json:"original,omitempty"`
 	Thumbnail          *MediaDataDto          `protobuf:"bytes,7,opt,name=thumbnail,proto3,oneof" json:"thumbnail,omitempty"`
 	AccountId          string                 `protobuf:"bytes,8,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// tags, when set, replace the meme's tags and mark them hand-edited, so
+	// automatic tagging keeps them. Added names must be in the vocabulary.
+	Tags          *TagNames `protobuf:"bytes,9,opt,name=tags,proto3,oneof" json:"tags,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateMemeRequest) Reset() {
@@ -664,6 +667,58 @@ func (x *UpdateMemeRequest) GetAccountId() string {
 	return ""
 }
 
+func (x *UpdateMemeRequest) GetTags() *TagNames {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
+// TagNames is a list of tag names; a message so it can be optional.
+type TagNames struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Names         []string               `protobuf:"bytes,1,rep,name=names,proto3" json:"names,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TagNames) Reset() {
+	*x = TagNames{}
+	mi := &file_proto_v1_search_service_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TagNames) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TagNames) ProtoMessage() {}
+
+func (x *TagNames) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_search_service_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TagNames.ProtoReflect.Descriptor instead.
+func (*TagNames) Descriptor() ([]byte, []int) {
+	return file_proto_v1_search_service_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *TagNames) GetNames() []string {
+	if x != nil {
+		return x.Names
+	}
+	return nil
+}
+
 type UpdateMemeResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Result        *MemeDto               `protobuf:"bytes,1,opt,name=result,proto3" json:"result,omitempty"`
@@ -673,7 +728,7 @@ type UpdateMemeResponse struct {
 
 func (x *UpdateMemeResponse) Reset() {
 	*x = UpdateMemeResponse{}
-	mi := &file_proto_v1_search_service_proto_msgTypes[10]
+	mi := &file_proto_v1_search_service_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -685,7 +740,7 @@ func (x *UpdateMemeResponse) String() string {
 func (*UpdateMemeResponse) ProtoMessage() {}
 
 func (x *UpdateMemeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_search_service_proto_msgTypes[10]
+	mi := &file_proto_v1_search_service_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -698,7 +753,7 @@ func (x *UpdateMemeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMemeResponse.ProtoReflect.Descriptor instead.
 func (*UpdateMemeResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_search_service_proto_rawDescGZIP(), []int{10}
+	return file_proto_v1_search_service_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UpdateMemeResponse) GetResult() *MemeDto {
@@ -718,7 +773,7 @@ type GetRandomMemeRequest struct {
 
 func (x *GetRandomMemeRequest) Reset() {
 	*x = GetRandomMemeRequest{}
-	mi := &file_proto_v1_search_service_proto_msgTypes[11]
+	mi := &file_proto_v1_search_service_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -730,7 +785,7 @@ func (x *GetRandomMemeRequest) String() string {
 func (*GetRandomMemeRequest) ProtoMessage() {}
 
 func (x *GetRandomMemeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_search_service_proto_msgTypes[11]
+	mi := &file_proto_v1_search_service_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -743,7 +798,7 @@ func (x *GetRandomMemeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRandomMemeRequest.ProtoReflect.Descriptor instead.
 func (*GetRandomMemeRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v1_search_service_proto_rawDescGZIP(), []int{11}
+	return file_proto_v1_search_service_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetRandomMemeRequest) GetAccountIds() []string {
@@ -769,7 +824,7 @@ type GetRandomMemeResponse struct {
 
 func (x *GetRandomMemeResponse) Reset() {
 	*x = GetRandomMemeResponse{}
-	mi := &file_proto_v1_search_service_proto_msgTypes[12]
+	mi := &file_proto_v1_search_service_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -781,7 +836,7 @@ func (x *GetRandomMemeResponse) String() string {
 func (*GetRandomMemeResponse) ProtoMessage() {}
 
 func (x *GetRandomMemeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v1_search_service_proto_msgTypes[12]
+	mi := &file_proto_v1_search_service_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -794,7 +849,7 @@ func (x *GetRandomMemeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRandomMemeResponse.ProtoReflect.Descriptor instead.
 func (*GetRandomMemeResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v1_search_service_proto_rawDescGZIP(), []int{12}
+	return file_proto_v1_search_service_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetRandomMemeResponse) GetResult() *MemeDto {
@@ -848,7 +903,7 @@ const file_proto_v1_search_service_proto_rawDesc = "" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"$\n" +
 	"\x12DeleteMemeResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xcc\x03\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x89\x04\n" +
 	"\x11UpdateMemeRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12)\n" +
 	"\x0eon_screen_text\x18\x02 \x01(\tH\x00R\fonScreenText\x88\x01\x01\x124\n" +
@@ -859,7 +914,8 @@ const file_proto_v1_search_service_proto_rawDesc = "" +
 	"\boriginal\x18\x06 \x01(\v2\x1d.proto.memelo.v1.MediaDataDtoH\x04R\boriginal\x88\x01\x01\x12@\n" +
 	"\tthumbnail\x18\a \x01(\v2\x1d.proto.memelo.v1.MediaDataDtoH\x05R\tthumbnail\x88\x01\x01\x12\x1d\n" +
 	"\n" +
-	"account_id\x18\b \x01(\tR\taccountIdB\x11\n" +
+	"account_id\x18\b \x01(\tR\taccountId\x122\n" +
+	"\x04tags\x18\t \x01(\v2\x19.proto.memelo.v1.TagNamesH\x06R\x04tags\x88\x01\x01B\x11\n" +
 	"\x0f_on_screen_textB\x16\n" +
 	"\x14_audio_transcriptionB\n" +
 	"\n" +
@@ -867,7 +923,10 @@ const file_proto_v1_search_service_proto_rawDesc = "" +
 	"\f_audio_trackB\v\n" +
 	"\t_originalB\f\n" +
 	"\n" +
-	"_thumbnail\"F\n" +
+	"_thumbnailB\a\n" +
+	"\x05_tags\" \n" +
+	"\bTagNames\x12\x14\n" +
+	"\x05names\x18\x01 \x03(\tR\x05names\"F\n" +
 	"\x12UpdateMemeResponse\x120\n" +
 	"\x06result\x18\x01 \x01(\v2\x18.proto.memelo.v1.MemeDtoR\x06result\"Y\n" +
 	"\x14GetRandomMemeRequest\x12\x1f\n" +
@@ -909,7 +968,7 @@ func file_proto_v1_search_service_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_v1_search_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_proto_v1_search_service_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_proto_v1_search_service_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_proto_v1_search_service_proto_goTypes = []any{
 	(CreateMemeStatus)(0),         // 0: proto.memelo.v1.CreateMemeStatus
 	(*MediaDataDto)(nil),          // 1: proto.memelo.v1.MediaDataDto
@@ -922,46 +981,48 @@ var file_proto_v1_search_service_proto_goTypes = []any{
 	(*DeleteMemeRequest)(nil),     // 8: proto.memelo.v1.DeleteMemeRequest
 	(*DeleteMemeResponse)(nil),    // 9: proto.memelo.v1.DeleteMemeResponse
 	(*UpdateMemeRequest)(nil),     // 10: proto.memelo.v1.UpdateMemeRequest
-	(*UpdateMemeResponse)(nil),    // 11: proto.memelo.v1.UpdateMemeResponse
-	(*GetRandomMemeRequest)(nil),  // 12: proto.memelo.v1.GetRandomMemeRequest
-	(*GetRandomMemeResponse)(nil), // 13: proto.memelo.v1.GetRandomMemeResponse
-	(*PipelinePagination)(nil),    // 14: proto.memelo.v1.PipelinePagination
-	(*MemeDto)(nil),               // 15: proto.memelo.v1.MemeDto
-	(*DeleteAllRequest)(nil),      // 16: proto.memelo.v1.DeleteAllRequest
-	(*DeleteAllResponse)(nil),     // 17: proto.memelo.v1.DeleteAllResponse
+	(*TagNames)(nil),              // 11: proto.memelo.v1.TagNames
+	(*UpdateMemeResponse)(nil),    // 12: proto.memelo.v1.UpdateMemeResponse
+	(*GetRandomMemeRequest)(nil),  // 13: proto.memelo.v1.GetRandomMemeRequest
+	(*GetRandomMemeResponse)(nil), // 14: proto.memelo.v1.GetRandomMemeResponse
+	(*PipelinePagination)(nil),    // 15: proto.memelo.v1.PipelinePagination
+	(*MemeDto)(nil),               // 16: proto.memelo.v1.MemeDto
+	(*DeleteAllRequest)(nil),      // 17: proto.memelo.v1.DeleteAllRequest
+	(*DeleteAllResponse)(nil),     // 18: proto.memelo.v1.DeleteAllResponse
 }
 var file_proto_v1_search_service_proto_depIdxs = []int32{
-	14, // 0: proto.memelo.v1.SearchMemeRequest.after_id:type_name -> proto.memelo.v1.PipelinePagination
-	15, // 1: proto.memelo.v1.SearchMemeResponse.results:type_name -> proto.memelo.v1.MemeDto
-	14, // 2: proto.memelo.v1.SearchMemeResponse.last_id:type_name -> proto.memelo.v1.PipelinePagination
+	15, // 0: proto.memelo.v1.SearchMemeRequest.after_id:type_name -> proto.memelo.v1.PipelinePagination
+	16, // 1: proto.memelo.v1.SearchMemeResponse.results:type_name -> proto.memelo.v1.MemeDto
+	15, // 2: proto.memelo.v1.SearchMemeResponse.last_id:type_name -> proto.memelo.v1.PipelinePagination
 	1,  // 3: proto.memelo.v1.CreateMemeRequest.image:type_name -> proto.memelo.v1.MediaDataDto
 	1,  // 4: proto.memelo.v1.CreateMemeRequest.video:type_name -> proto.memelo.v1.MediaDataDto
-	15, // 5: proto.memelo.v1.CreateMemeResponse.result:type_name -> proto.memelo.v1.MemeDto
+	16, // 5: proto.memelo.v1.CreateMemeResponse.result:type_name -> proto.memelo.v1.MemeDto
 	0,  // 6: proto.memelo.v1.CreateMemeResponse.status:type_name -> proto.memelo.v1.CreateMemeStatus
-	15, // 7: proto.memelo.v1.GetMemeResponse.result:type_name -> proto.memelo.v1.MemeDto
+	16, // 7: proto.memelo.v1.GetMemeResponse.result:type_name -> proto.memelo.v1.MemeDto
 	1,  // 8: proto.memelo.v1.UpdateMemeRequest.original:type_name -> proto.memelo.v1.MediaDataDto
 	1,  // 9: proto.memelo.v1.UpdateMemeRequest.thumbnail:type_name -> proto.memelo.v1.MediaDataDto
-	15, // 10: proto.memelo.v1.UpdateMemeResponse.result:type_name -> proto.memelo.v1.MemeDto
-	15, // 11: proto.memelo.v1.GetRandomMemeResponse.result:type_name -> proto.memelo.v1.MemeDto
-	2,  // 12: proto.memelo.v1.SearchService.SearchMeme:input_type -> proto.memelo.v1.SearchMemeRequest
-	4,  // 13: proto.memelo.v1.SearchService.CreateMeme:input_type -> proto.memelo.v1.CreateMemeRequest
-	6,  // 14: proto.memelo.v1.SearchService.GetMeme:input_type -> proto.memelo.v1.GetMemeRequest
-	8,  // 15: proto.memelo.v1.SearchService.DeleteMeme:input_type -> proto.memelo.v1.DeleteMemeRequest
-	10, // 16: proto.memelo.v1.SearchService.UpdateMeme:input_type -> proto.memelo.v1.UpdateMemeRequest
-	16, // 17: proto.memelo.v1.SearchService.DeleteAll:input_type -> proto.memelo.v1.DeleteAllRequest
-	12, // 18: proto.memelo.v1.SearchService.GetRandomMeme:input_type -> proto.memelo.v1.GetRandomMemeRequest
-	3,  // 19: proto.memelo.v1.SearchService.SearchMeme:output_type -> proto.memelo.v1.SearchMemeResponse
-	5,  // 20: proto.memelo.v1.SearchService.CreateMeme:output_type -> proto.memelo.v1.CreateMemeResponse
-	7,  // 21: proto.memelo.v1.SearchService.GetMeme:output_type -> proto.memelo.v1.GetMemeResponse
-	9,  // 22: proto.memelo.v1.SearchService.DeleteMeme:output_type -> proto.memelo.v1.DeleteMemeResponse
-	11, // 23: proto.memelo.v1.SearchService.UpdateMeme:output_type -> proto.memelo.v1.UpdateMemeResponse
-	17, // 24: proto.memelo.v1.SearchService.DeleteAll:output_type -> proto.memelo.v1.DeleteAllResponse
-	13, // 25: proto.memelo.v1.SearchService.GetRandomMeme:output_type -> proto.memelo.v1.GetRandomMemeResponse
-	19, // [19:26] is the sub-list for method output_type
-	12, // [12:19] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	11, // 10: proto.memelo.v1.UpdateMemeRequest.tags:type_name -> proto.memelo.v1.TagNames
+	16, // 11: proto.memelo.v1.UpdateMemeResponse.result:type_name -> proto.memelo.v1.MemeDto
+	16, // 12: proto.memelo.v1.GetRandomMemeResponse.result:type_name -> proto.memelo.v1.MemeDto
+	2,  // 13: proto.memelo.v1.SearchService.SearchMeme:input_type -> proto.memelo.v1.SearchMemeRequest
+	4,  // 14: proto.memelo.v1.SearchService.CreateMeme:input_type -> proto.memelo.v1.CreateMemeRequest
+	6,  // 15: proto.memelo.v1.SearchService.GetMeme:input_type -> proto.memelo.v1.GetMemeRequest
+	8,  // 16: proto.memelo.v1.SearchService.DeleteMeme:input_type -> proto.memelo.v1.DeleteMemeRequest
+	10, // 17: proto.memelo.v1.SearchService.UpdateMeme:input_type -> proto.memelo.v1.UpdateMemeRequest
+	17, // 18: proto.memelo.v1.SearchService.DeleteAll:input_type -> proto.memelo.v1.DeleteAllRequest
+	13, // 19: proto.memelo.v1.SearchService.GetRandomMeme:input_type -> proto.memelo.v1.GetRandomMemeRequest
+	3,  // 20: proto.memelo.v1.SearchService.SearchMeme:output_type -> proto.memelo.v1.SearchMemeResponse
+	5,  // 21: proto.memelo.v1.SearchService.CreateMeme:output_type -> proto.memelo.v1.CreateMemeResponse
+	7,  // 22: proto.memelo.v1.SearchService.GetMeme:output_type -> proto.memelo.v1.GetMemeResponse
+	9,  // 23: proto.memelo.v1.SearchService.DeleteMeme:output_type -> proto.memelo.v1.DeleteMemeResponse
+	12, // 24: proto.memelo.v1.SearchService.UpdateMeme:output_type -> proto.memelo.v1.UpdateMemeResponse
+	18, // 25: proto.memelo.v1.SearchService.DeleteAll:output_type -> proto.memelo.v1.DeleteAllResponse
+	14, // 26: proto.memelo.v1.SearchService.GetRandomMeme:output_type -> proto.memelo.v1.GetRandomMemeResponse
+	20, // [20:27] is the sub-list for method output_type
+	13, // [13:20] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_search_service_proto_init() }
@@ -974,14 +1035,14 @@ func file_proto_v1_search_service_proto_init() {
 	file_proto_v1_search_service_proto_msgTypes[1].OneofWrappers = []any{}
 	file_proto_v1_search_service_proto_msgTypes[3].OneofWrappers = []any{}
 	file_proto_v1_search_service_proto_msgTypes[9].OneofWrappers = []any{}
-	file_proto_v1_search_service_proto_msgTypes[11].OneofWrappers = []any{}
+	file_proto_v1_search_service_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_search_service_proto_rawDesc), len(file_proto_v1_search_service_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   13,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

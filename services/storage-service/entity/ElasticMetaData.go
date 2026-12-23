@@ -29,7 +29,11 @@ type ElasticImageMetaData struct {
 	// Tags are names of the tag vocabulary (lowercase).
 	Tags []string
 
+	// Edited: the text or the thumbnail was edited by hand.
 	Edited bool
+	// TagsEdited: the tags were edited by hand; automatic tagging keeps them
+	// unless a recompute includes manually edited memes.
+	TagsEdited bool
 
 	// SeqNo and PrimaryTerm are the document's version as GetById read it,
 	// for SaveIfUnchanged; not stored.

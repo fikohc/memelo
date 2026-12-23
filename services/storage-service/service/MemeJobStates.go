@@ -63,6 +63,19 @@ func runsExtractor(j *entity.Job) bool {
 	return isCreate(j) || (recomputeOptions(j).ComputeExtractor && !j.Data.Guarded)
 }
 
+// writesUnguarded: the recompute options write something the edit flags
+// don't guard.
+func writesUnguarded(opts entity.RecomputeJobOptions, d *entity.JobData) bool {
+	return (opts.WritesEditable() && !d.Guarded) || opts.ComputeEmbedding || opts.CheckDuplicates ||
+		(opts.ComputeTags && !d.TagsGuarded)
+}
+
+// manuallyEdited: a duplicate's recompute doesn't delete a meme edited by
+// hand (its text, thumbnail or tags) unless it includes edited memes.
+func manuallyEdited(m *entity.ElasticImageMetaData) bool {
+	return m.Edited || m.TagsEdited
+}
+
 // checksDuplicates: create always; a recompute when asked.
 func checksDuplicates(j *entity.Job) bool {
 	return isCreate(j) || recomputeOptions(j).CheckDuplicates
@@ -116,11 +129,14 @@ func (s *newMediaState) Run(ctx context.Context, jc *job.JobContext) (job.Outcom
 		return job.Outcome{}, job.Permanentf("meme %s is a %s, not a %s", target, doc.Type, j.MediaType)
 	}
 	opts := recomputeOptions(j)
-	// The edit flag guards every editable field: a guarded meme still gets
-	// what nobody edits (embedding, tags, duplicates).
+	// The edit flags guard the editable fields: a guarded meme still gets
+	// what nobody edits (embedding, duplicates). Hand-edited tags have a flag
+	// of their own.
 	d.Guarded = doc.Edited && !opts.IncludeManualEdited
-	if d.Guarded && !opts.WritesOther() {
-		s.log.InfoContext(ctx, "recompute: skipping manually edited meme", "imageId", doc.ImageId)
+	d.TagsGuarded = doc.TagsEdited && !opts.IncludeManualEdited
+	if !writesUnguarded(opts, d) {
+		s.log.InfoContext(ctx, "recompute: skipping manually edited meme", "imageId", doc.ImageId,
+			"edited", doc.Edited, "tagsEdited", doc.TagsEdited)
 		j.Result.Skipped = true
 		return job.Goto(entity.JobStatusDone), nil
 	}
@@ -256,7 +272,7 @@ func decideDuplicate(
 ) job.Outcome {
 	d := &j.Data
 	keepEdited := !recomputeOptions(j).IncludeManualEdited
-	if (loser == entity.DuplicateLoserSelf && d.Guarded) || (loser == entity.DuplicateLoserOther && other.Edited && keepEdited) {
+	if (loser == entity.DuplicateLoserSelf && (d.Guarded || d.TagsGuarded)) || (loser == entity.DuplicateLoserOther && manuallyEdited(other) && keepEdited) {
 		log.InfoContext(ctx, "recompute: duplicate kept, the meme to delete is manually edited",
 			"imageId", d.ImageId, "duplicateImageId", other.ImageId, "loser", loser)
 		d.DuplicateId, d.DuplicateLoser = nil, ""
@@ -686,7 +702,7 @@ type taggingState struct {
 
 func (s *taggingState) Spec() job.StateSpec { return mediaSpec(entity.JobStatusTagging, imageOnly) }
 func (s *taggingState) Applies(j *entity.Job) bool {
-	return s.tagger.Enabled() && (isCreate(j) || recomputeOptions(j).ComputeTags)
+	return s.tagger.Enabled() && (isCreate(j) || (recomputeOptions(j).ComputeTags && !j.Data.TagsGuarded))
 }
 func (s *taggingState) Run(ctx context.Context, jc *job.JobContext) (job.Outcome, error) {
 	_, err := s.p.runStep(ctx, jc, s.step)
@@ -897,6 +913,7 @@ func (s *savingState) saveRecomputed(ctx context.Context, jc *job.JobContext, pc
 	}
 	// Edited meanwhile: the editable fields are left alone too.
 	guarded := self.Edited && !opts.IncludeManualEdited
+	tagsGuarded := self.TagsEdited && !opts.IncludeManualEdited
 
 	if d.DuplicateId != nil && d.DuplicateLoser != "" {
 		other, err := s.metadata.GetById(ctx, accounts, *d.DuplicateId)
@@ -913,7 +930,7 @@ func (s *savingState) saveRecomputed(ctx context.Context, jc *job.JobContext, pc
 		case other == nil:
 			// Deleted already, by this job or by the other meme's recompute.
 		case d.DuplicateLoser == entity.DuplicateLoserSelf:
-			if guarded {
+			if guarded || tagsGuarded {
 				s.log.InfoContext(ctx, "recompute: meme edited meanwhile, duplicate kept", "imageId", d.ImageId)
 				j.Result.MemeId, j.Result.Skipped = &memeId, true
 				return job.Goto(entity.JobStatusDone), nil
@@ -924,7 +941,7 @@ func (s *savingState) saveRecomputed(ctx context.Context, jc *job.JobContext, pc
 				return job.Outcome{}, err
 			}
 			return job.Goto(entity.JobStatusDuplicate), nil
-		case other.Edited && !opts.IncludeManualEdited:
+		case manuallyEdited(other) && !opts.IncludeManualEdited:
 			s.log.InfoContext(ctx, "recompute: duplicate edited meanwhile, kept", "duplicateImageId", other.ImageId)
 		default:
 			deletedId := other.ImageId
@@ -942,12 +959,16 @@ func (s *savingState) saveRecomputed(ctx context.Context, jc *job.JobContext, pc
 		SaveExtractor: opts.ComputeExtractor && !guarded,
 		SaveArtifacts: opts.UpdateStorageItems && !guarded,
 		SaveEmbedding: opts.ComputeEmbedding || len(self.EmbeddingList) == 0,
-		SaveTags:      opts.ComputeTags,
+		SaveTags:      opts.ComputeTags && !tagsGuarded,
 		IfUnchanged:   true,
 	}
 	if cfg.SaveExtractor || cfg.SaveArtifacts {
 		// The edited fields were recomputed.
 		self.Edited = false
+	}
+	if cfg.SaveTags && pc.Tags != nil {
+		// The hand-edited tags were recomputed.
+		self.TagsEdited = false
 	}
 	err = s.save.Save(ctx, self, pc, cfg)
 	if errors.Is(err, storage.ErrDocumentChanged) {
