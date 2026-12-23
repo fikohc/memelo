@@ -118,6 +118,7 @@ func (s *StorageConnectorImpl) GetMeme(ctx context.Context, accountId uuid.UUID,
 		Id:       memeId,
 		Text:     dto.GetOcrResult(),
 		Caption:  dto.GetCaption(),
+		Tags:     dto.GetTags(),
 		MediaUrl: dto.GetMediaOriginal().GetUrl(),
 	}, nil
 }

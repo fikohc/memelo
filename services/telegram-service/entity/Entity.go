@@ -30,6 +30,8 @@ type MemeCreateResult struct {
 	Text            string
 	Caption         string
 	DuplicateStatus string
+	// Tags are the meme's tags from the tag vocabulary.
+	Tags []string
 	// MediaUrl is a presigned URL of the stored original media in S3.
 	MediaUrl string
 }

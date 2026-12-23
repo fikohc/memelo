@@ -34,6 +34,7 @@ const (
 
 	memeCreatedFormat = " Text: ```\n%s\n```\n" +
 		" Caption: `%s`\n" +
+		" Tags: `%s`\n" +
 		" ID: `%s` \n" +
 		" Status: `%s`"
 
@@ -41,6 +42,9 @@ const (
 	// for an already stored meme and a new one.
 	duplicateStatus = "STATUS_DUPLICATE"
 	newStatus       = "STATUS_NEW"
+
+	// noTags is shown for a meme without tags.
+	noTags = "none"
 )
 
 // jobNamespace derives a job id from (chat, message), so each message makes
@@ -137,8 +141,12 @@ func (m *MessageHandlerServiceImpl) toJob(message *tgbotapi.Message) (*entity.Jo
 // memeCreatedResponse formats the reply to a created meme. If it exceeds the
 // Telegram message limit, the extracted Text is shortened and ends with "...".
 func memeCreatedResponse(result *entity.MemeCreateResult) *MessageHandlerResponse {
+	tags := noTags
+	if len(result.Tags) > 0 {
+		tags = strings.Join(result.Tags, ", ")
+	}
 	format := func(text string) string {
-		return fmt.Sprintf(memeCreatedFormat, text, result.Caption, result.Id, result.DuplicateStatus)
+		return fmt.Sprintf(memeCreatedFormat, text, result.Caption, tags, result.Id, result.DuplicateStatus)
 	}
 
 	message := format(result.Text)
