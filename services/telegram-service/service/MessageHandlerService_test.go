@@ -43,3 +43,14 @@ func TestMemeCreatedResponse_TruncatesLongText(t *testing.T) {
 		}
 	}
 }
+
+func TestMemeCreatedResponse_ShowsTags(t *testing.T) {
+	tagged := memeCreatedResponse(&entity.MemeCreateResult{Id: uuid.New(), Tags: []string{"cat", "reaction"}})
+	if !strings.Contains(tagged.Message, "Tags: `cat, reaction`") {
+		t.Errorf("message lost the tags: %q", tagged.Message)
+	}
+	untagged := memeCreatedResponse(&entity.MemeCreateResult{Id: uuid.New()})
+	if !strings.Contains(untagged.Message, "Tags: `"+noTags+"`") {
+		t.Errorf("message without tags: %q", untagged.Message)
+	}
+}
