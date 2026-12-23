@@ -76,7 +76,7 @@ func (c *OpenRouterChatTagger) TagImage(ctx context.Context, data temp.Data, mim
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	media, err := decision.MediaOf(ctx, data, mimeType, c.log)
+	media, err := decision.MediaOf(ctx, data, mimeType, decision.PublicHTTPS, c.log)
 	if err != nil {
 		return nil, err
 	}

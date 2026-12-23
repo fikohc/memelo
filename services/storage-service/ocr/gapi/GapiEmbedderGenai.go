@@ -28,11 +28,9 @@ func (i *GcloudImageEmbeddingExtractorGenaiImpl) GetImageEmbedding(ctx context.C
 	var result *entity.EmbeddingItem
 	err := i.wrapper.Do(ctx, func() error {
 		var part *genai.Part
-		if s3data, ok := rawImage.(temp.S3BackedData); ok {
-			if uri, pathErr := s3data.GetPresignedUrl(ctx); pathErr == nil {
-				i.slogger.InfoContext(ctx, "GetImageEmbedding using signedUri", "uri", uri)
-				part = genai.NewPartFromURI(uri, "image/jpeg")
-			}
+		if uri, ok := gcsUrl(ctx, rawImage, "inline", i.slogger); ok {
+			i.slogger.InfoContext(ctx, "GetImageEmbedding using signedUri", "uri", uri)
+			part = genai.NewPartFromURI(uri, "image/jpeg")
 		}
 		if part == nil {
 			i.slogger.InfoContext(ctx, "GetImageEmbedding using inline bytes")
@@ -74,11 +72,9 @@ func (i *GcloudImageEmbeddingExtractorGenaiImpl) GetVideoEmbedding(ctx context.C
 	var items []entity.EmbeddingItem
 	err := i.wrapper.Do(ctx, func() error {
 		var part *genai.Part
-		if s3data, ok := video.(temp.S3BackedData); ok {
-			if uri, pathErr := s3data.GetPresignedUrl(ctx); pathErr == nil {
-				i.slogger.InfoContext(ctx, "GetVideoEmbedding using signedUri", "uri", uri)
-				part = genai.NewPartFromURI(uri, "video/mp4")
-			}
+		if uri, ok := gcsUrl(ctx, video, "inline", i.slogger); ok {
+			i.slogger.InfoContext(ctx, "GetVideoEmbedding using signedUri", "uri", uri)
+			part = genai.NewPartFromURI(uri, "video/mp4")
 		}
 		if part == nil {
 			i.slogger.InfoContext(ctx, "GetVideoEmbedding using inline bytes")

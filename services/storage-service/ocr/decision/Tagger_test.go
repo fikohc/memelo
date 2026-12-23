@@ -120,9 +120,10 @@ type s3Data struct {
 	temp.Data
 	url    string
 	urlErr error
+	gcs    bool
 }
 
-func (s s3Data) IsGsSupported() bool                             { return false }
+func (s s3Data) IsGsSupported() bool                             { return s.gcs }
 func (s s3Data) GetS3Path(context.Context) (string, error)       { return "", nil }
 func (s s3Data) GetS3Url(context.Context) (string, error)        { return "", nil }
 func (s s3Data) GetPresignedUrl(context.Context) (string, error) { return s.url, s.urlErr }
@@ -131,18 +132,59 @@ func TestMediaOf(t *testing.T) {
 	ctx, log := context.Background(), slog.Default()
 	raw := []byte("jpeg bytes")
 	b64 := base64.StdEncoding.EncodeToString(raw)
+	const public = "https://storage.googleapis.com/b/img?sig=1"
 
-	m, err := MediaOf(ctx, s3Data{Data: temp.DataBytes(raw), url: "https://s3/img?sig=1"}, "image/jpeg", log)
-	if err != nil || m.Url != "https://s3/img?sig=1" || m.Base64 != "" || m.DataURL() != "https://s3/img?sig=1" {
-		t.Errorf("S3 data: %+v, %v", m, err)
+	m, err := MediaOf(ctx, s3Data{Data: temp.DataBytes(raw), url: public}, "image/jpeg", PublicHTTPS, log)
+	if err != nil || m.Url != public || m.Base64 != "" || m.DataURL() != public {
+		t.Errorf("public S3 data: %+v, %v", m, err)
 	}
-	m, err = MediaOf(ctx, s3Data{Data: temp.DataBytes(raw), urlErr: errors.New("no url")}, "image/jpeg", log)
+	m, err = MediaOf(ctx, s3Data{Data: temp.DataBytes(raw), url: "http://localhost:9000/b/img?sig=1"}, "image/jpeg", PublicHTTPS, log)
+	if err != nil || m.Url != "" || m.Base64 != b64 {
+		t.Errorf("local S3 data: %+v, %v, want it inline", m, err)
+	}
+	m, err = MediaOf(ctx, s3Data{Data: temp.DataBytes(raw), url: public}, "image/jpeg", GcsOnly, log)
+	if err != nil || m.Url != "" || m.Base64 != b64 {
+		t.Errorf("non-GCS S3 data, GCS only: %+v, %v", m, err)
+	}
+	m, err = MediaOf(ctx, s3Data{Data: temp.DataBytes(raw), url: public, gcs: true}, "image/jpeg", GcsOnly, log)
+	if err != nil || m.Url != public {
+		t.Errorf("GCS data, GCS only: %+v, %v", m, err)
+	}
+	m, err = MediaOf(ctx, s3Data{Data: temp.DataBytes(raw), urlErr: errors.New("no url")}, "image/jpeg", PublicHTTPS, log)
 	if err != nil || m.Url != "" || m.Base64 != b64 {
 		t.Errorf("S3 data without url: %+v, %v", m, err)
 	}
-	m, err = MediaOf(ctx, temp.DataBytes(raw), "image/png", log)
+	m, err = MediaOf(ctx, temp.DataBytes(raw), "image/png", PublicHTTPS, log)
 	if err != nil || m.Base64 != b64 || m.DataURL() != "data:image/png;base64,"+b64 {
 		t.Errorf("bytes: %+v, %v", m, err)
+	}
+}
+
+func TestNotPublicHTTPS(t *testing.T) {
+	for raw, public := range map[string]bool{
+		"https://storage.googleapis.com/b/o?X-Goog-Signature=1": true,
+		"https://bucket.s3.eu-central-1.amazonaws.com/o":        true,
+		"https://8.8.8.8/o":                        true,
+		"https://[2001:4860::8888]/o":              true,
+		"http://storage.googleapis.com/b/o":        false,
+		"https://localhost:9000/b/o":               false,
+		"https://minio:9000/b/o":                   false,
+		"https://127.0.0.1/o":                      false,
+		"https://10.0.0.5/o":                       false,
+		"https://192.168.1.2/o":                    false,
+		"https://172.18.0.3/o":                     false,
+		"https://169.254.169.254/o":                false,
+		"https://[::1]/o":                          false,
+		"https://[fd00::1]/o":                      false,
+		"https://minio.memelo.svc.cluster.local/o": false,
+		"https://nas.local/o":                      false,
+		"https://storage.internal/o":               false,
+		"ftp://storage.googleapis.com/o":           false,
+		"https:///o":                               false,
+	} {
+		if got := notPublicHTTPS(raw) == ""; got != public {
+			t.Errorf("%s: public = %v, want %v (%q)", raw, got, public, notPublicHTTPS(raw))
+		}
 	}
 }
 
