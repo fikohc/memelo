@@ -29,12 +29,13 @@ Dependency injection is done with `go.uber.org/fx`. New providers go in `service
 
 Creating a meme, replacing a meme's media and recomputing a meme run as persistent jobs in Postgres (`job`, `job_request`, `job_object` tables; migrations in `storage/pgmigrations/`), driven by the engine in `service/job/`.
 
-- A job's inputs live in a params table of its type, one row per job keyed by `job_id` (`create_meme_params`, `update_media_params`, `recompute_params`; `entity.JobParams`). They are written with the job and never change; `JobStorage` loads them on every read and rejects a job whose params don't match its type. `job` keeps only what the engine uses (type, media type, status, account, lease/wake/version, data, result); jobs have no parents or children.
+- A job's inputs live in a params table of its type, one row per job keyed by `job_id` (`create_meme_params`, `update_media_params`, `recompute_params`, `action_params`; `entity.JobParams`). They are written with the job (children too) and never change; `JobStorage` loads them on every read and rejects a job whose params don't match its type. `job` keeps only what the engine uses (type, media type, status, parent, account, lease/wake/version, data, result); only action jobs have children (see "Actions").
 
 - A job's `status` is its current state. Each (job type, media type, status) has one `job.State` registered with fx group tag `job_states`; `job.NewRegistry` fails at startup if a status of a flow has no state. Flows (`service/job/Registry.go`):
   - `create_meme` / `recompute_item`: NEW → HASHING → ENCODING → PROCESSING → FRAMING → EMBEDDING → DEDUPLICATING → COMPARING → EXTRACTING → TAGGING → AUDIO_EXTRACTING → RECOGNIZING_MUSIC → SAVING → DONE (or DUPLICATE / FAILED)
   - `update_media`: NEW → ENCODING → FRAMING → PROCESSING → SAVING → DONE (replaces the original or the thumbnail in place)
   - Recompute: see "Recompute" below.
+  - `action`: NEW → SPAWNING → WAITING_CHILDREN → DONE, see "Actions" below.
   - FRAMING asks ffmpeg for video frames: one per slice when the embedder has no video input (`LlmEmbeddingExtractor.EmbedsVideoAsFrames`, OpenRouter), or one to size a replaced video. Image FRAMING is a skip state.
   - Tagging: TAGGING (EP53, images only; a skip state for videos) scores the tag vocabulary against the image, see "Tagging" below. It runs on create and on recompute with `ComputeTags`.
   - Music: EXTRACTING's LLM tool says per slice whether music plays (`has_music` → `Result.HasMusic`). If any slice has music and `ocr.MusicRecognizer` is enabled (AudD, `audd.api-token`), AUDIO_EXTRACTING asks ffmpeg for the audio (`extract_audio`, mp3) of at most `audd.max-slices` (default 2) of those slices, evenly spaced (`pickEvenly`). RECOGNIZING_MUSIC (EP54) sends them to AudD by presigned URL. The LLM is not asked for an audio track: a match sets the slice's and the meme's `AudioTrack`, which is otherwise empty. A slice without an audio stream gets no output and is skipped. Both are skip states for images.
@@ -54,6 +55,14 @@ Creating a meme, replacing a meme's media and recomputing a meme run as persiste
 - SAVING re-reads the meme, re-checks the edit flag and writes with `SaveIfUnchanged` (ES `if_seq_no`/`if_primary_term`); a concurrent change (`storage.ErrDocumentChanged`) makes the engine re-run SAVING on a fresh read.
 - `check_duplicates` without a stored embedding computes and saves one first (`needsEmbedding`).
 - Duplicates (`decideDuplicate`, deterministic, so the two memes' recomputes always agree and never delete both): a match by hash (HASHING) → the older meme goes (`olderLoses`: `Created`, then id); a match by embedding (DEDUPLICATING) → COMPARING: the lower resolution goes, equal → the older (`smallerLoses`). Image sizes are read locally (`ImageConveter.GetSize`); videos are sized by ffmpeg `probe` (the duplicate's original is copied to temp at DEDUPLICATING, `DuplicateInputPath`). An edited loser is kept (both stay) unless `include_manual_edited`. `JobData.DuplicateLoser` is `self` (the job jumps to SAVING, which deletes the meme; DUPLICATE with `MemeId` the meme kept) or `other` (SAVING deletes it; `Result.DeletedMemeId`). A deletion removes the ES doc first, then the objects (`DeletingMedia` is checkpointed before, so a retry finishes it).
+
+### Actions
+
+Bulk jobs started by an HTTP call (internal; `kubectl port-forward` to storage-service): `GET /actions` lists them, `POST /actions/{name}` with the action's JSON params answers `202 {job_id}`, `GET /actions/jobs/{id}` shows the status and child counts (`api/ActionHttpApi.go`).
+
+- Generic part, `service/action/`: an action job (`entity.JobTypeAction`, no media type, params in `action_params`, no deadline) runs NEW → SPAWNING → WAITING_CHILDREN → DONE. SPAWNING asks the `action.Action` for as many children as fit in the window (`job.ActionMaxInFlight`, default 10, counted with `JobStorage.CountChildren`) and stores them with its cursor in one `JobContext.Checkpoint(ctx, children...)`. Child ids are `uuidv5(parent, Child.Key)`, so a re-run page creates nothing new. Every finished child wakes its parent (`JobWrite.WakeParent`). WAITING_CHILDREN goes back to SPAWNING when the window has room, and is done when the action is exhausted and no child is unfinished. A failed child doesn't fail the action; it is counted.
+- An action is one package under `service/actions/` implementing `action.Action` (`Name`, `Params` validates the body and wraps `action.ErrBadParams`, `Next(params, cursor, limit)` returns the children and the next cursor, "" when none are left), registered by one line in `app.Module` (`action.Provide`). Remove an action by deleting its package and that line.
+- `compute-tags` (`service/actions/computetags`): one `recompute_item` with only `ComputeTags` per image (`MetadataStorageService.List`), params `{"account_id"?, "only_untagged"?}`; 400 when tagging is off.
 
 ### Pipeline steps
 

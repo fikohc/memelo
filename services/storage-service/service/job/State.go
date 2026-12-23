@@ -21,7 +21,7 @@ type StateSpec struct {
 	Status entity.JobStatus
 	Types  []entity.JobType
 	// Media lists the media types handled; empty means jobs without media
-	// (recompute batches).
+	// (actions).
 	Media []entity.MetadataType
 }
 
@@ -74,12 +74,20 @@ func Wait() Outcome { return Outcome{wait: true} }
 // Job.Result; the engine persists them with the transition.
 type JobContext struct {
 	Job        *entity.Job
-	checkpoint func(ctx context.Context) error
+	checkpoint func(ctx context.Context, children []entity.Job) error
 }
 
-// Checkpoint persists Job.Data now, in the middle of a long state.
-func (jc *JobContext) Checkpoint(ctx context.Context) error {
-	return jc.checkpoint(ctx)
+// Checkpoint persists Job.Data now, together with new child jobs, in the
+// middle of a long state. Children are inserted unless their id exists, run
+// as soon as they are stored and wake this job when they finish.
+func (jc *JobContext) Checkpoint(ctx context.Context, children ...entity.Job) error {
+	return jc.checkpoint(ctx, children)
+}
+
+// NewTestJobContext is a JobContext whose checkpoint calls checkpoint, for
+// unit tests of states.
+func NewTestJobContext(j *entity.Job, checkpoint func(ctx context.Context, children []entity.Job) error) *JobContext {
+	return &JobContext{Job: j, checkpoint: checkpoint}
 }
 
 type permanentError struct{ err error }

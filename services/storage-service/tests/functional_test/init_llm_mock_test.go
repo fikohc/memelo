@@ -269,9 +269,12 @@ type MockLlmTagger struct {
 	// lastCandidates are the candidates of the last call.
 	lastCandidates []ocr.TagCandidate
 	lastHint       string
+	disabled       atomic.Bool
 }
 
-func (m *MockLlmTagger) Enabled() bool { return true }
+func (m *MockLlmTagger) Enabled() bool { return !m.disabled.Load() }
+
+func (m *MockLlmTagger) SetEnabled(on bool) { m.disabled.Store(!on) }
 
 // SetScores sets the probabilities by tag name.
 func (m *MockLlmTagger) SetScores(scores map[string]float64) {
@@ -297,6 +300,7 @@ func (m *MockLlmTagger) LastCall() ([]ocr.TagCandidate, string) {
 
 func (m *MockLlmTagger) Reset() {
 	m.callCount.Store(0)
+	m.disabled.Store(false)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.scores, m.err, m.lastCandidates, m.lastHint = nil, nil, nil, ""

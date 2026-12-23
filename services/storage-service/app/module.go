@@ -20,6 +20,8 @@ import (
 	"github.com/fikohc/memelo/storage-service/ocr/gapi"
 	openrouterpkg "github.com/fikohc/memelo/storage-service/ocr/openrouter"
 	"github.com/fikohc/memelo/storage-service/service"
+	"github.com/fikohc/memelo/storage-service/service/action"
+	"github.com/fikohc/memelo/storage-service/service/actions/computetags"
 	"github.com/fikohc/memelo/storage-service/service/job"
 	storage2 "github.com/fikohc/memelo/storage-service/storage"
 	"github.com/go-playground/validator/v10"
@@ -102,6 +104,12 @@ func Module() fx.Option {
 		fx.Provide(service.NewTagService),
 		fx.Provide(api.NewTagGrpcApi),
 
+		// Actions: bulk jobs started over HTTP. One line per action; delete
+		// its line and package to remove it.
+		action.Module(),
+		fx.Provide(api.NewActionHttpApi),
+		computetags.Module(),
+
 		// Jobs: Postgres tables, the state machine and its Kafka transport.
 		fx.Provide(storage2.NewGormDb),
 		fx.Provide(storage2.NewJobStorage),
@@ -181,6 +189,7 @@ func startup(
 	exportApi v1connect.ExportServiceHandler,
 	recomputeApi v1connect.RecomputeServiceHandler,
 	tagApi v1connect.TagServiceHandler,
+	actionApi *api.ActionHttpApi,
 ) {
 	interceptors := connect.WithInterceptors(middleware.NewLoggingInterceptor(slog.With("service", "router")))
 
@@ -189,6 +198,7 @@ func startup(
 	mux.Handle(v1connect.NewExportServiceHandler(exportApi, interceptors))
 	mux.Handle(v1connect.NewRecomputeServiceHandler(recomputeApi, interceptors))
 	mux.Handle(v1connect.NewTagServiceHandler(tagApi, interceptors))
+	actionApi.Register(mux)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})

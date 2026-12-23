@@ -61,6 +61,7 @@ job:
   SchedulerIntervalSeconds: 5
   ClaimLimit: 20
   TtlSeconds: 604800
+  ActionMaxInFlight: 10
 
 kafka:
   Brokers: localhost:9092

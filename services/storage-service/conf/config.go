@@ -446,7 +446,7 @@ type JobConfig struct {
 	// doubled on every attempt.
 	RetryBackoffSeconds int
 	// DeadlineSeconds bounds a media job from submit to finish; an overdue
-	// job fails. Recompute batches have no deadline.
+	// job fails. Action jobs have no deadline.
 	DeadlineSeconds int
 	// RequestTimeoutSeconds is how long a request to another service may go
 	// unanswered before it is sent again.
@@ -463,6 +463,19 @@ type JobConfig struct {
 	ClaimLimit int
 	// TtlSeconds is how long finished jobs are kept.
 	TtlSeconds int
+	// ActionMaxInFlight caps the unfinished children of an action job; it
+	// creates more only as they finish. 0 means the default.
+	ActionMaxInFlight int
+}
+
+const defaultActionMaxInFlight = 10
+
+// ActionWindow is ActionMaxInFlight or its default.
+func (c *JobConfig) ActionWindow() int {
+	if c == nil || c.ActionMaxInFlight <= 0 {
+		return defaultActionMaxInFlight
+	}
+	return c.ActionMaxInFlight
 }
 
 // KafkaConfig is required: jobs are submitted and answered, and ffmpeg-service

@@ -124,6 +124,15 @@ cd services/<service> && go test ./tests/functional_test/
 | `TestRecompute_CheckDuplicates_WithoutEmbedding` | Checking duplicates of a meme without an embedding computes and saves one. |
 | `TestSaveIfUnchanged_ChangedDocument_Rejected` | A document changed since it was read is not overwritten. |
 
+### Actions
+
+| test | summary |
+|---|---|
+| `TestAction_ComputeTags_TagsEveryImageWithinWindow` | `compute-tags` tags every image of every account (not videos, edited memes keep their edits), never with more children unfinished than the window. |
+| `TestAction_ComputeTags_Filters` | `account_id` and `only_untagged` narrow the images tagged. |
+| `TestAction_NothingToDo_Done` | An action with nothing to do finishes with no children. |
+| `TestAction_BadRequests` | Unknown action or job is 404; a body that isn't JSON, bad params or tagging off is 400; `GET /actions` lists the actions. |
+
 ## telegram-service
 
 The tests run the job engine and job storage, with fake Telegram, storage and youtube services; responses go through the engine as the Kafka consumer would.
