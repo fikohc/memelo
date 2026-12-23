@@ -93,7 +93,7 @@ A meme sent to the bot (photo, video, document, YouTube link) is a job in telegr
 
 ## telegram-service inline queries
 
-`service/QueryProcessor.go` picks the processor by prefix (`/delete`, `/recompute`, `/random`, else search); `ParseSearchQuery` (`service/QueryParser.go`) reads the filters of the rest: leading `#image` / `#video` / `#<tag>` words (only at the start), `-tag:<tag>` and `-type:image|video` anywhere; tags are an AND filter (`SearchParams.Tags` → `SearchMemeRequest.tags`). `/random` takes the type only. `/start` and `/help` share `helpMessage` (inline commands filtered by permission); `RegisterWebhook` also sets the command menu (failure only logged).
+`service/QueryProcessor.go` picks the processor by prefix (`/delete`, `/recompute`, `/random`, else search); `ParseSearchQuery` (`service/QueryParser.go`) reads the filters of the rest: leading `#image` / `#video` / `#<tag>` words (only at the start), `-tag:<tag>` and `-type:image|video` anywhere; tags are an AND filter (`SearchParams.Tags` → `SearchMemeRequest.tags`). `/random` takes the type only. `/start` and `/help` share `helpMessage` (HTML: commands and examples in `<code>`, so no hashtag links; inline commands filtered by permission); `/tags` lists the vocabulary (search permission, split under 4096 chars); `RegisterWebhook` also sets the command menu (failure only logged).
 
 ## webapp-service meme jobs
 

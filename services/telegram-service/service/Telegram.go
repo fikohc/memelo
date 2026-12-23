@@ -13,29 +13,9 @@ import (
 )
 
 const (
-	msgStartIntro = "Welcome to Memelo Bot!\n\n" +
-		"Send me an image, a video or a YouTube link to save it as a meme. " +
-		"I read its text and tag it automatically.\n\n" +
-		"Search your memes in any chat by typing my name:"
-	msgStartOutro = "\n\nSend /help for all commands and search filters."
-
-	msgHelpIntro = "Memelo Bot reference\n\n" +
-		"Chat commands:\n" +
-		"• /start — welcome and quick start\n" +
-		"• /help — this reference\n" +
-		"• Send an image, video or YouTube link — save it as a meme\n\n" +
-		"Inline commands (type them after the bot's name in any chat):"
-	msgHelpFilters = "\n\nSearch filters:\n" +
-		"• #image, #video — only images or only videos\n" +
-		"• #<tag> — memes with that tag; any number, at the start of the query only\n" +
-		"• -tag:<tag> — memes with that tag; any number, anywhere in the query\n" +
-		"• -type:image, -type:video — same as #image / #video, anywhere\n" +
-		"Filters combine: a meme must have every tag. The rest of the query is searched as text. " +
-		"A #word after the text is searched as text too.\n\n" +
-		"Examples:\n"
-
 	cmdStart = "start"
 	cmdHelp  = "help"
+	cmdTags  = "tags"
 
 	// WebhookPath is the path the webhook handler is served at, appended to webhook.ExternalUrl.
 	WebhookPath = "/webhook"
@@ -50,6 +30,8 @@ type TelegramBotService interface {
 type TelegramBotServiceImpl struct {
 	inline     InlineHandlerService
 	message    MessageHandlerService
+	storage    StorageConnector
+	permission PermissionService
 	bot        *tgbotapi.BotAPI
 	sender     BotSender
 	webhookCfg *conf.WebhookConfig
@@ -120,38 +102,6 @@ func (s *TelegramBotServiceImpl) RegisterWebhook() error {
 	return nil
 }
 
-// botCommands is the menu Telegram shows when a user types "/".
-func botCommands() tgbotapi.SetMyCommandsConfig {
-	return tgbotapi.NewSetMyCommands(
-		tgbotapi.BotCommand{Command: cmdStart, Description: "Welcome and quick start"},
-		tgbotapi.BotCommand{Command: cmdHelp, Description: "Commands and search filters"},
-	)
-}
-
-// helpMessage is the /start welcome, or with full the /help reference. lines
-// are the inline commands the user may use. Plain text: no parse mode, so
-// # and < need no escaping.
-func helpMessage(botName string, lines []string, full bool) string {
-	var sb strings.Builder
-	if full {
-		sb.WriteString(msgHelpIntro)
-	} else {
-		sb.WriteString(msgStartIntro)
-	}
-	for _, line := range lines {
-		sb.WriteString("\n• @" + botName + " " + line)
-	}
-	if !full {
-		sb.WriteString(msgStartOutro)
-		return sb.String()
-	}
-	sb.WriteString(msgHelpFilters)
-	for _, ex := range []string{"#cat", "#video #cat dancing", "funny dog -tag:cat -tag:meme"} {
-		sb.WriteString("• @" + botName + " " + ex + "\n")
-	}
-	return strings.TrimRight(sb.String(), "\n")
-}
-
 // Stop halts update dispatching. The webhook is intentionally left registered:
 // during a rolling update the new pod has already registered it,
 // so deleting it here would unregister the new pod's webhook.
@@ -183,18 +133,10 @@ func (s *TelegramBotServiceImpl) handleCommand(ctx context.Context, requestMessa
 	command := requestMessage.Command()
 	switch command {
 	case cmdStart, cmdHelp:
-		var userId int64
-		if requestMessage.From != nil {
-			userId = requestMessage.From.ID
-		}
-		text := helpMessage(s.bot.Self.UserName, s.inline.HelpLines(ctx, userId), command == cmdHelp)
-		msg := tgbotapi.NewMessage(requestMessage.Chat.ID, text)
-		msg.ReplyToMessageID = requestMessage.MessageID
-		s.sender.SendMessage(requestMessage.Chat.ID, msg, func(_ tgbotapi.Message, err error) {
-			if err != nil {
-				s.log.ErrorContext(ctx, "Failed to send "+command+" message", "error", err)
-			}
-		})
+		text := helpMessage(s.bot.Self.UserName, s.inline.HelpLines(ctx, senderId(requestMessage)), command == cmdHelp)
+		s.replyHTML(ctx, requestMessage, command, text)
+	case cmdTags:
+		s.replyTags(ctx, requestMessage)
 	default:
 		s.log.InfoContext(ctx, "Unknown command", "command", requestMessage.Command())
 	}
@@ -251,6 +193,8 @@ func NewTelegramBotService(
 	sender BotSender,
 	inline InlineHandlerService,
 	message MessageHandlerService,
+	storage StorageConnector,
+	permission PermissionService,
 	cfg *conf.Config,
 ) TelegramBotService {
 	return &TelegramBotServiceImpl{
@@ -258,6 +202,8 @@ func NewTelegramBotService(
 		sender:     sender,
 		inline:     inline,
 		message:    message,
+		storage:    storage,
+		permission: permission,
 		webhookCfg: cfg.Webhook,
 		log:        slog.With("service", "TelegramBotService"),
 	}

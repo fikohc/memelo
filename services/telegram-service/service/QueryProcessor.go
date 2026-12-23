@@ -449,7 +449,7 @@ func NewQueryProcessorFactory(
 			log:      slog.With("service", "SearchQueryProcessor"),
 			prefix:   "",
 			mark:     "",
-			helpText: "<query> — search; filters: #tag #image #video -tag:<tag>",
+			helpText: "<query> — search your memes",
 		}},
 		deleteProcessor: &DeleteQueryProcessor{prefixSearchProcessor{
 			storage:  storage,

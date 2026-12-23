@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/fikohc/memelo/common/helper"
 	v1 "github.com/fikohc/memelo/gen/proto/v1"
@@ -30,11 +31,15 @@ type StorageConnector interface {
 	GetRandomMeme(ctx context.Context, accountId uuid.UUID, mediaType string) (*entity.MemeSearchResult, error)
 
 	StartRecomputeById(ctx context.Context, accountId uuid.UUID, memeId uuid.UUID) error
+
+	// ListTags is the tag vocabulary's names, sorted.
+	ListTags(ctx context.Context) ([]string, error)
 }
 
 type StorageConnectorImpl struct {
 	cl          v1connect.SearchServiceClient
 	recomputeCl v1connect.RecomputeServiceClient
+	tagsCl      v1connect.TagServiceClient
 	log         *slog.Logger
 }
 
@@ -180,6 +185,20 @@ func NewStorageConnector(config *conf.Config) (StorageConnector, error) {
 	return &StorageConnectorImpl{
 		cl:          cl,
 		recomputeCl: recomputeCl,
+		tagsCl:      v1connect.NewTagServiceClient(http.DefaultClient, config.StorageService.Uri),
 		log:         slog.With("service", "StorageConnectorService"),
 	}, nil
+}
+
+func (s *StorageConnectorImpl) ListTags(ctx context.Context) ([]string, error) {
+	resp, err := s.tagsCl.ListTags(ctx, &v1.ListTagsRequest{})
+	if err != nil {
+		return nil, fmt.Errorf("storageService: list tags failed: %w", err)
+	}
+	names := make([]string, 0, len(resp.GetTags()))
+	for _, t := range resp.GetTags() {
+		names = append(names, t.GetName())
+	}
+	slices.Sort(names)
+	return names, nil
 }
