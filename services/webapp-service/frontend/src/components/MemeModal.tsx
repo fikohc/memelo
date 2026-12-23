@@ -14,14 +14,46 @@ interface Props {
   onDelete?: () => void
 }
 
+// WIDE is the width from which the media and the fields sit side by side.
+const WIDE = 1024
+// SIDE_W is the width of the fields column in the wide layout (w-96).
+const SIDE_W = 384
+// HEADER_H is the height of the dialog's header bar.
+const HEADER_H = 57
+// MIN_WIDE_H keeps the fields column usable next to a very wide picture.
+const MIN_WIDE_H = 420
+
+function isWide(): boolean {
+  return window.innerWidth >= WIDE
+}
+
+// computeMediaHeight is the height of the media box: in the wide layout the
+// height of the whole row, so the picture fits without scrolling.
 function computeMediaHeight(meme: Meme): number | null {
   const srcW = meme.original_w || meme.thumbnail_w
   const srcH = meme.original_h || meme.thumbnail_h
   if (!srcW || !srcH) return null
+  const ratio = srcW / srcH
+  if (isWide()) {
+    const dialogW = Math.min(1200, window.innerWidth - 128)
+    const maxH = window.innerHeight * 0.9 - HEADER_H
+    return Math.round(Math.min(Math.max((dialogW - SIDE_W) / ratio, MIN_WIDE_H), maxH))
+  }
   const isMobile = window.innerWidth < 640
   const dialogW = isMobile ? window.innerWidth : Math.min(window.innerWidth - 64, 768)
   const maxH = window.innerHeight * (isMobile ? 0.45 : 0.6)
-  return Math.round(Math.min(dialogW / (srcW / srcH), maxH))
+  return Math.round(Math.min(dialogW / ratio, maxH))
+}
+
+// useViewport changes on every window resize, so sizes are computed again.
+function useViewport(): string {
+  const [size, setSize] = useState(() => `${window.innerWidth}x${window.innerHeight}`)
+  useEffect(() => {
+    const handler = () => setSize(`${window.innerWidth}x${window.innerHeight}`)
+    window.addEventListener('resize', handler)
+    return () => window.removeEventListener('resize', handler)
+  }, [])
+  return size
 }
 
 type EditableField = "id" | 'caption' | 'on_screen_text' | 'audio_transcript' | 'audio_track'
@@ -189,7 +221,8 @@ export default function MemeModal({ index, onClose, onPrev, onNext, onRecompute,
 
   const isVideo = meme?.type === 'video'
   const [loaded, setLoaded] = useState(isVideo ?? false)
-  const mediaHeight = useMemo(() => meme ? computeMediaHeight(meme) : null, [meme?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const viewport = useViewport()
+  const mediaHeight = useMemo(() => meme ? computeMediaHeight(meme) : null, [meme?.id, viewport]) // eslint-disable-line react-hooks/exhaustive-deps
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
 
@@ -223,6 +256,9 @@ export default function MemeModal({ index, onClose, onPrev, onNext, onRecompute,
   }
 
   const mediaStyle = mediaHeight ? { height: mediaHeight } : {}
+  // In the wide layout the row takes the media height and the fields column
+  // scrolls by itself.
+  const rowStyle = mediaHeight && isWide() ? { height: mediaHeight } : {}
 
   return (
     <Modal onClose={onClose}>
@@ -252,10 +288,12 @@ export default function MemeModal({ index, onClose, onPrev, onNext, onRecompute,
           </svg>
         </button>
       )}
-      <div className="relative w-full sm:max-w-3xl">
-      <Dialog onClose={onClose} className="w-full max-h-[90dvh] sm:max-h-[90vh] overflow-y-auto"
+      <div className="relative w-full sm:max-w-3xl lg:max-w-[min(1200px,calc(100vw-8rem))]">
+      <Dialog onClose={onClose} className="w-full max-h-[90dvh] sm:max-h-[90vh] overflow-y-auto lg:overflow-hidden"
               onSwipeLeft={onNext} onSwipeRight={onPrev}>
-        <div className="relative w-full bg-black flex items-center justify-center overflow-hidden" style={mediaStyle}>
+        <div className="lg:flex" style={rowStyle}>
+        <div className="relative w-full bg-black flex items-center justify-center overflow-hidden
+                        lg:flex-1 lg:min-w-0 lg:rounded-bl-xl" style={mediaStyle}>
           {!loaded && (
             <div className="absolute inset-0 flex items-center justify-center bg-gray-900">
               <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
@@ -304,6 +342,7 @@ export default function MemeModal({ index, onClose, onPrev, onNext, onRecompute,
             </button>
           )}
         </div>
+        <div className="lg:w-96 lg:shrink-0 lg:overflow-y-auto lg:border-l lg:border-gray-800">
         <div className="flex items-center justify-between px-3 py-1.5">
           <div>
             {meme.edited && (
@@ -370,6 +409,8 @@ export default function MemeModal({ index, onClose, onPrev, onNext, onRecompute,
               onSave={handleFieldSave}
             />
           ))}
+        </div>
+        </div>
         </div>
       </Dialog>
       </div>
