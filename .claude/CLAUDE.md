@@ -91,6 +91,10 @@ A meme sent to the bot (photo, video, document, YouTube link) is a job in telegr
 - **All bot messages and edits go through `service.BotSender`** (never `bot.Send` directly): it returns at once and sends from a FIFO queue per chat, at most one request per chat interval (1 s, 3 s for groups) and 25 per second for the whole bot, per pod. A 429 waits `retry_after` and is re-sent (5 times). Requests with the same `Key` replace each other while queued, so a job's edits collapse to its latest state. The reply's message id arrives in a callback: `JobProgress` remembers it for the edits queued meanwhile and stores it with `SetProgressMessage`; state writes keep it (`GREATEST`). Inline query answers and the webhook registration are not queued.
 - `app.JobModule()` is the engine and states; `app.Module()` the service; `app.KafkaTransport()` the producer and the consumer of `storage.job.response` / `youtube.download.response`. Functional tests (`tests/functional_test`) run `JobModule` on real Postgres and MinIO with fake Telegram, storage, and services.
 
+## telegram-service inline queries
+
+`service/QueryProcessor.go` picks the processor by prefix (`/delete`, `/recompute`, `/random`, else search); `ParseSearchQuery` (`service/QueryParser.go`) reads the filters of the rest: leading `#image` / `#video` / `#<tag>` words (only at the start), `-tag:<tag>` and `-type:image|video` anywhere; tags are an AND filter (`SearchParams.Tags` → `SearchMemeRequest.tags`). `/random` takes the type only. `/start` and `/help` share `helpMessage` (inline commands filtered by permission); `RegisterWebhook` also sets the command menu (failure only logged).
+
 ## webapp-service meme jobs
 
 Uploading a meme, replacing a meme's original or thumbnail, and recomputing a meme in the web app are jobs in webapp-service's Postgres (`webapp_job`), driven by a copy of telegram-service's engine in `services/webapp-service/service/job/` (no progress message, no sources). Text edits, delete, get and search stay gRPC calls to storage-service.

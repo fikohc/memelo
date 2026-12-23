@@ -14,8 +14,28 @@ import (
 
 const (
 	msgStartIntro = "Welcome to Memelo Bot!\n\n" +
-		"Send me an image or video to save it as a meme.\n\n" +
-		"Use inline mode to search your collection:"
+		"Send me an image, a video or a YouTube link to save it as a meme. " +
+		"I read its text and tag it automatically.\n\n" +
+		"Search your memes in any chat by typing my name:"
+	msgStartOutro = "\n\nSend /help for all commands and search filters."
+
+	msgHelpIntro = "Memelo Bot reference\n\n" +
+		"Chat commands:\n" +
+		"• /start — welcome and quick start\n" +
+		"• /help — this reference\n" +
+		"• Send an image, video or YouTube link — save it as a meme\n\n" +
+		"Inline commands (type them after the bot's name in any chat):"
+	msgHelpFilters = "\n\nSearch filters:\n" +
+		"• #image, #video — only images or only videos\n" +
+		"• #<tag> — memes with that tag; any number, at the start of the query only\n" +
+		"• -tag:<tag> — memes with that tag; any number, anywhere in the query\n" +
+		"• -type:image, -type:video — same as #image / #video, anywhere\n" +
+		"Filters combine: a meme must have every tag. The rest of the query is searched as text. " +
+		"A #word after the text is searched as text too.\n\n" +
+		"Examples:\n"
+
+	cmdStart = "start"
+	cmdHelp  = "help"
 
 	// WebhookPath is the path the webhook handler is served at, appended to webhook.ExternalUrl.
 	WebhookPath = "/webhook"
@@ -90,8 +110,46 @@ func (s *TelegramBotServiceImpl) RegisterWebhook() error {
 	if err != nil {
 		return err
 	}
-	_, err = s.bot.Request(wh)
-	return err
+	if _, err = s.bot.Request(wh); err != nil {
+		return err
+	}
+	// The command menu is a nicety: a failure doesn't stop the bot.
+	if _, err := s.bot.Request(botCommands()); err != nil {
+		s.log.Warn("Failed to set the bot's command menu", "error", err)
+	}
+	return nil
+}
+
+// botCommands is the menu Telegram shows when a user types "/".
+func botCommands() tgbotapi.SetMyCommandsConfig {
+	return tgbotapi.NewSetMyCommands(
+		tgbotapi.BotCommand{Command: cmdStart, Description: "Welcome and quick start"},
+		tgbotapi.BotCommand{Command: cmdHelp, Description: "Commands and search filters"},
+	)
+}
+
+// helpMessage is the /start welcome, or with full the /help reference. lines
+// are the inline commands the user may use. Plain text: no parse mode, so
+// # and < need no escaping.
+func helpMessage(botName string, lines []string, full bool) string {
+	var sb strings.Builder
+	if full {
+		sb.WriteString(msgHelpIntro)
+	} else {
+		sb.WriteString(msgStartIntro)
+	}
+	for _, line := range lines {
+		sb.WriteString("\n• @" + botName + " " + line)
+	}
+	if !full {
+		sb.WriteString(msgStartOutro)
+		return sb.String()
+	}
+	sb.WriteString(msgHelpFilters)
+	for _, ex := range []string{"#cat", "#video #cat dancing", "funny dog -tag:cat -tag:meme"} {
+		sb.WriteString("• @" + botName + " " + ex + "\n")
+	}
+	return strings.TrimRight(sb.String(), "\n")
 }
 
 // Stop halts update dispatching. The webhook is intentionally left registered:
@@ -122,25 +180,19 @@ func (s *TelegramBotServiceImpl) dispatchUpdates(ctx context.Context, updates <-
 }
 
 func (s *TelegramBotServiceImpl) handleCommand(ctx context.Context, requestMessage *tgbotapi.Message) {
-	switch requestMessage.Command() {
-	case "start":
+	command := requestMessage.Command()
+	switch command {
+	case cmdStart, cmdHelp:
 		var userId int64
 		if requestMessage.From != nil {
 			userId = requestMessage.From.ID
 		}
-		var sb strings.Builder
-		sb.WriteString(msgStartIntro)
-		for _, line := range s.inline.HelpLines(ctx, userId) {
-			sb.WriteString("\n• @")
-			sb.WriteString(s.bot.Self.UserName)
-			sb.WriteString(" ")
-			sb.WriteString(line)
-		}
-		msg := tgbotapi.NewMessage(requestMessage.Chat.ID, sb.String())
+		text := helpMessage(s.bot.Self.UserName, s.inline.HelpLines(ctx, userId), command == cmdHelp)
+		msg := tgbotapi.NewMessage(requestMessage.Chat.ID, text)
 		msg.ReplyToMessageID = requestMessage.MessageID
 		s.sender.SendMessage(requestMessage.Chat.ID, msg, func(_ tgbotapi.Message, err error) {
 			if err != nil {
-				s.log.ErrorContext(ctx, "Failed to send start message", "error", err)
+				s.log.ErrorContext(ctx, "Failed to send "+command+" message", "error", err)
 			}
 		})
 	default:

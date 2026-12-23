@@ -14,6 +14,8 @@ type PaginationOffset struct {
 type SearchParams struct {
 	Query      string
 	Type       *string
+	// Tags: the meme must have all of them.
+	Tags       []string
 	Pagination *PaginationOffset
 }
 
