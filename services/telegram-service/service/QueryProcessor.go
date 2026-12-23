@@ -311,16 +311,8 @@ type prefixSearchProcessor struct {
 func (p *prefixSearchProcessor) HelpText() string { return p.helpText }
 
 func (p *prefixSearchProcessor) Process(ctx context.Context, accountId uuid.UUID, query string, pagination *entity.PaginationOffset) (*QueryProcessorResult, error) {
-	queryString := strings.TrimSpace(strings.TrimPrefix(query, p.prefix))
-
-	var metadataType *string
-	if match := typeTagRe.FindStringSubmatch(queryString); match != nil {
-		t := strings.ToLower(match[1])
-		metadataType = &t
-		queryString = strings.TrimSpace(typeTagRe.ReplaceAllString(queryString, " "))
-	}
-
-	params := entity.SearchParams{Query: queryString, Type: metadataType, Pagination: pagination}
+	parsed := ParseSearchQuery(strings.TrimPrefix(query, p.prefix))
+	params := entity.SearchParams{Query: parsed.Text, Type: parsed.Type, Tags: parsed.Tags, Pagination: pagination}
 	searchResult, err := p.storage.ProcessSearchQuery(ctx, accountId, params, p.config.Inline.PageSize)
 	if err != nil {
 		return nil, fmt.Errorf("prefixSearchProcessor: %w", err)
@@ -375,11 +367,10 @@ type RandomQueryProcessor struct {
 func (p *RandomQueryProcessor) HelpText() string { return p.helpText }
 
 func (p *RandomQueryProcessor) Process(ctx context.Context, accountId uuid.UUID, query string, _ *entity.PaginationOffset) (*QueryProcessorResult, error) {
-	mediaType := strings.TrimSpace(strings.TrimPrefix(query, randomPrefix))
-	mediaType = strings.TrimPrefix(mediaType, "-type:")
-
-	if mediaType != entity.ResultTypeImage && mediaType != entity.ResultTypeVideo {
-		mediaType = ""
+	// #image / #video or -type: pick the type; random has no tag filter.
+	var mediaType string
+	if t := ParseSearchQuery(strings.TrimPrefix(query, randomPrefix)).Type; t != nil {
+		mediaType = *t
 	}
 
 	meme, err := p.storage.GetRandomMeme(ctx, accountId, mediaType)
@@ -458,7 +449,7 @@ func NewQueryProcessorFactory(
 			log:      slog.With("service", "SearchQueryProcessor"),
 			prefix:   "",
 			mark:     "",
-			helpText: "<query> — search by text",
+			helpText: "<query> — search; filters: #tag #image #video -tag:<tag>",
 		}},
 		deleteProcessor: &DeleteQueryProcessor{prefixSearchProcessor{
 			storage:  storage,
@@ -467,13 +458,13 @@ func NewQueryProcessorFactory(
 			log:      slog.With("service", "DeleteQueryProcessor"),
 			prefix:   inlineDeletePrefix,
 			mark:     "Deleted",
-			helpText: "/delete <query> — delete memes",
+			helpText: "/delete <query> — delete the chosen meme",
 		}, mediaCache},
 		randomProcessor: &RandomQueryProcessor{
 			storage:  storage,
 			builder:  builder,
 			log:      slog.With("service", "RandomQueryProcessor"),
-			helpText: "/random — get a random meme",
+			helpText: "/random [#image|#video] — a random meme",
 		},
 		recomputeProcessor: &RecomputeQueryProcessor{prefixSearchProcessor{
 			storage:  storage,
@@ -482,7 +473,7 @@ func NewQueryProcessorFactory(
 			log:      slog.With("service", "RecomputeQueryProcessor"),
 			prefix:   inlineRecomputePrefix,
 			mark:     "Recompute",
-			helpText: "/recompute <query> — recompute meme metadata",
+			helpText: "/recompute <query> — recompute the chosen meme",
 		}},
 	}
 }

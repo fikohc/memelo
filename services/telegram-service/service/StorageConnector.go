@@ -60,6 +60,7 @@ func (s *StorageConnectorImpl) ProcessSearchQuery(
 		Query:      params.Query,
 		PageSize:   int32(pageSize),
 		Type:       params.Type,
+		Tags:       params.Tags,
 	}
 	if params.Pagination != nil {
 		req.AfterId = &v1.PipelinePagination{
