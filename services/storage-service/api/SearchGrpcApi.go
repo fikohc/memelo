@@ -64,9 +64,13 @@ func (api *SearchServiceApi) UpdateMeme(ctx context.Context, req *v1.UpdateMemeR
 		AudioTranscript: req.AudioTranscription,
 		Caption:         req.Caption,
 		AudioTrack:      req.AudioTrack,
+		Tags:            tagNames(req.Tags),
 	})
 	if errors.Is(err, service.ErrMemeNotFound) {
 		return nil, connect.NewError(connect.CodeNotFound, err)
+	}
+	if errors.Is(err, service.ErrUnknownTag) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	if err != nil {
 		api.slogger.ErrorContext(ctx, "UpdateMeme error", "id", req.Id, "err", err)
@@ -133,9 +137,10 @@ func (api *SearchServiceApi) metadataToMemeDto(urls *service.MetadataWithUrls) *
 			ImageWidth:  helper.Addr(int32(urls.Metadata.ThumbSize.Width)),
 			ImageHeight: helper.Addr(int32(urls.Metadata.ThumbSize.Height)),
 		},
-		Type:   string(urls.Metadata.Type),
-		Edited: urls.Metadata.Edited,
-		Tags:   urls.Metadata.Tags,
+		Type:       string(urls.Metadata.Type),
+		Edited:     urls.Metadata.Edited,
+		Tags:       urls.Metadata.Tags,
+		TagsEdited: urls.Metadata.TagsEdited,
 	}
 
 	if urls.Metadata.ImageSize != nil {
@@ -274,4 +279,16 @@ func NewSearchServiceApi(crud service.MemeCrudService) v1connect.SearchServiceHa
 		crud:    crud,
 		slogger: slog.With("service", "SearchServiceApi"),
 	}
+}
+
+// tagNames: nil when the request leaves the tags alone.
+func tagNames(t *v1.TagNames) *[]string {
+	if t == nil {
+		return nil
+	}
+	names := t.GetNames()
+	if names == nil {
+		names = []string{}
+	}
+	return &names
 }

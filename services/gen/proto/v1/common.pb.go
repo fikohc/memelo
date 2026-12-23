@@ -190,7 +190,9 @@ type MemeDto struct {
 	AudioTrack      string                 `protobuf:"bytes,10,opt,name=audio_track,json=audioTrack,proto3" json:"audio_track,omitempty"`
 	Edited          bool                   `protobuf:"varint,11,opt,name=edited,proto3" json:"edited,omitempty"`
 	//  repeated TimeCodeResultData result_data_by_time = 12;
-	Tags          []string `protobuf:"bytes,13,rep,name=tags,proto3" json:"tags,omitempty"`
+	Tags []string `protobuf:"bytes,13,rep,name=tags,proto3" json:"tags,omitempty"`
+	// tags_edited: the tags were edited by hand; automatic tagging keeps them.
+	TagsEdited    bool `protobuf:"varint,14,opt,name=tags_edited,json=tagsEdited,proto3" json:"tags_edited,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -300,6 +302,13 @@ func (x *MemeDto) GetTags() []string {
 		return x.Tags
 	}
 	return nil
+}
+
+func (x *MemeDto) GetTagsEdited() bool {
+	if x != nil {
+		return x.TagsEdited
+	}
+	return false
 }
 
 type PipelinePagination struct {
@@ -451,7 +460,7 @@ const file_proto_v1_common_proto_rawDesc = "" +
 	"imageWidth\x88\x01\x01\x12&\n" +
 	"\fimage_height\x18\x03 \x01(\x05H\x01R\vimageHeight\x88\x01\x01B\x0e\n" +
 	"\f_image_widthB\x0f\n" +
-	"\r_image_height\"\x8a\x03\n" +
+	"\r_image_height\"\xab\x03\n" +
 	"\aMemeDto\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -466,7 +475,9 @@ const file_proto_v1_common_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"audioTrack\x12\x16\n" +
 	"\x06edited\x18\v \x01(\bR\x06edited\x12\x12\n" +
-	"\x04tags\x18\r \x03(\tR\x04tags\"U\n" +
+	"\x04tags\x18\r \x03(\tR\x04tags\x12\x1f\n" +
+	"\vtags_edited\x18\x0e \x01(\bR\n" +
+	"tagsEdited\"U\n" +
 	"\x12PipelinePagination\x12\x1a\n" +
 	"\bsearcher\x18\x01 \x01(\tR\bsearcher\x12#\n" +
 	"\rsorting_after\x18\x02 \x03(\tR\fsortingAfter\"1\n" +

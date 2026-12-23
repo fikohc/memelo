@@ -37,8 +37,8 @@ const (
 	JobStatusDeduplicating JobStatus = "deduplicating"
 	// JobStatusComparing decides which meme of a duplicate pair found by a
 	// recompute is deleted: the one of lower resolution, else the older.
-	JobStatusComparing JobStatus = "comparing"
-	JobStatusExtracting    JobStatus = "extracting"
+	JobStatusComparing  JobStatus = "comparing"
+	JobStatusExtracting JobStatus = "extracting"
 	// JobStatusTagging scores the tag vocabulary against an image with the
 	// decision model.
 	JobStatusTagging JobStatus = "tagging"
@@ -86,7 +86,7 @@ type JobParams struct {
 // ActionParams are the inputs of an action job: the action's name and its
 // own params, as the action validated them.
 type ActionParams struct {
-	JobId  uuid.UUID       `gorm:"type:uuid;primaryKey"`
+	JobId  uuid.UUID `gorm:"type:uuid;primaryKey"`
 	Name   string
 	Params json.RawMessage `gorm:"type:jsonb"`
 }
@@ -150,8 +150,8 @@ type RecomputeParams struct {
 	TargetImageId *uuid.UUID `gorm:"type:uuid"`
 }
 
-// WritesEditable: the options overwrite fields a user can edit (the
-// extracted text, the thumbnail).
+// WritesEditable: the options overwrite the fields the Edited flag guards
+// (the extracted text, the thumbnail). Tags have a flag of their own.
 func (o RecomputeJobOptions) WritesEditable() bool {
 	return o.ComputeExtractor || o.UpdateStorageItems
 }
@@ -193,6 +193,9 @@ type JobData struct {
 	// Guarded: the recomputed meme is manually edited and the options don't
 	// include edited memes, so no editable field is written.
 	Guarded bool `json:",omitempty"`
+	// TagsGuarded: the recomputed meme's tags are edited by hand and the
+	// options don't include edited memes, so the tags are not recomputed.
+	TagsGuarded bool `json:",omitempty"`
 
 	Hash string `json:",omitempty"`
 	// OriginalPath is the encoded original: JPEG for images, MP4 for videos.
@@ -261,7 +264,7 @@ type Job struct {
 	Type      JobType
 	MediaType MetadataType
 	Status    JobStatus
-	AccountId uuid.UUID  `gorm:"type:uuid"`
+	AccountId uuid.UUID `gorm:"type:uuid"`
 	// ParentId is the action job that created this job, if any.
 	ParentId *uuid.UUID `gorm:"type:uuid"`
 	// Params are stored in the params table of the job's type.

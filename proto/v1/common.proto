@@ -33,6 +33,8 @@ message MemeDto {
   bool edited = 11;
 //  repeated TimeCodeResultData result_data_by_time = 12;
   repeated string tags = 13;
+  // tags_edited: the tags were edited by hand; automatic tagging keeps them.
+  bool tags_edited = 14;
 }
 message PipelinePagination {
   string searcher = 1;
