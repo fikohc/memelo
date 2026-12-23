@@ -9,6 +9,7 @@ const GUTTER = 4
 
 interface Props {
   query: string
+  tags: string[]
   onSelect: (index: number) => void
   onRecompute: (meme: Meme) => void
   onDownload: (meme: Meme) => void
@@ -61,7 +62,7 @@ function buildRows(memes: Meme[], containerWidth: number): RowItem[][] {
   return rows
 }
 
-export default function MemeGrid({ query, onSelect, onRecompute, onDownload, onDelete }: Props) {
+export default function MemeGrid({ query, tags, onSelect, onRecompute, onDownload, onDelete }: Props) {
   const { memes, loading, load, loadMore } = useMediaStore(
     useShallow(s => ({ memes: s.memes, loading: s.loading, load: s.load, loadMore: s.loadMore }))
   )
@@ -77,9 +78,11 @@ export default function MemeGrid({ query, onSelect, onRecompute, onDownload, onD
     return () => ro.disconnect()
   }, [])
 
+  // The tags' content, so a new array with the same tags doesn't reload.
+  const tagsKey = tags.join('\u0000')
   useEffect(() => {
-    load(query)
-  }, [query, load])
+    load(query, tags)
+  }, [query, tagsKey, load]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const el = sentinelRef.current
@@ -100,7 +103,7 @@ export default function MemeGrid({ query, onSelect, onRecompute, onDownload, onD
     <div ref={containerRef}>
       {!loading && memes.length === 0 ? (
         <div className="flex items-center justify-center h-64 text-gray-500">
-          {query ? 'No memes found.' : 'No memes yet. Upload one!'}
+          {query || tags.length ? 'No memes found.' : 'No memes yet. Upload one!'}
         </div>
       ) : (
         <div className="flex flex-col" style={{ gap: GUTTER }}>

@@ -19,6 +19,16 @@ type MemeResponse struct {
 	Status          string   `json:"status"`
 	Edited          bool     `json:"edited"`
 	Tags            []string `json:"tags"`
+	TagsEdited      bool     `json:"tags_edited"`
+}
+
+type TagResponse struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+type TagListResponse struct {
+	Tags []TagResponse `json:"tags"`
 }
 
 type PaginationResponse struct {
@@ -55,7 +65,16 @@ func memeToResponse(m service.MemeResult) MemeResponse {
 		Status:          m.Status,
 		Edited:          m.Edited,
 		Tags:            nonNil(m.Tags),
+		TagsEdited:      m.TagsEdited,
 	}
+}
+
+func tagsToResponse(tags []service.TagResult) TagListResponse {
+	resp := TagListResponse{Tags: make([]TagResponse, len(tags))}
+	for i, t := range tags {
+		resp.Tags[i] = TagResponse{Name: t.Name, Description: t.Description}
+	}
+	return resp
 }
 
 // nonNil keeps an empty list a JSON [] rather than null.

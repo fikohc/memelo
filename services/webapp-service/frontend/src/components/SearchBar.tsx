@@ -1,26 +1,41 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { useMediaStore } from '../store/mediaStore'
+import { TagInput } from './TagSuggest'
 
 interface Props {
-  onQueryChange: (q: string) => void
-  initialValue?: string
+  query: string
+  tags: string[]
+  // onSearch runs the search: at once for a tag change, debounced for text.
+  onSearch: (query: string, tags: string[]) => void
 }
 
-export default function SearchBar({ onQueryChange, initialValue }: Props) {
-  const [value, setValue] = useState(initialValue ?? '')
+// SearchBar is the search text with the chosen tags as chips; typing
+// suggests vocabulary tags.
+export default function SearchBar({ query, tags, onSearch }: Props) {
+  const vocabulary = useMediaStore(s => s.vocabulary)
+  const [text, setText] = useState(query)
+  const latest = useRef({ query, tags, onSearch })
+  latest.current = { query, tags, onSearch }
+
+  // Back/forward or a tag click changes the query from outside.
+  useEffect(() => { setText(query) }, [query])
 
   useEffect(() => {
-    const t = setTimeout(() => onQueryChange(value), 400)
+    if (text === latest.current.query) return
+    const t = setTimeout(() => latest.current.onSearch(text, latest.current.tags), 400)
     return () => clearTimeout(t)
-  }, [value, onQueryChange])
+  }, [text])
 
   return (
-    <input
-      type="search"
-      value={value}
-      onChange={e => setValue(e.target.value)}
-      placeholder="Search memes..."
-      className="flex-1 rounded-lg bg-gray-800 px-3 py-2 text-sm text-white
-                 placeholder-gray-500 outline-none focus:ring-2 focus:ring-purple-500"
+    <TagInput
+      className="flex-1 min-w-0"
+      tags={tags}
+      onTagsChange={(next, rest) => onSearch(rest ?? text, next)}
+      text={text}
+      onTextChange={setText}
+      vocabulary={vocabulary}
+      freeText
+      placeholder="Search memes or #tags…"
     />
   )
 }

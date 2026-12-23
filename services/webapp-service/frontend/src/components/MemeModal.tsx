@@ -3,10 +3,13 @@ import { Meme, updateMeme as updateMemeApi } from '../api/client'
 import { useMediaStore } from '../store/mediaStore'
 import Modal from './Modal'
 import Dialog from './Dialog'
+import { TagChip, TagInput } from './TagSuggest'
 
 interface Props {
   index: number
   onClose: () => void
+  // onTagClick searches for a tag clicked in the meme view.
+  onTagClick?: (tag: string) => void
   onPrev?: () => void
   onNext?: () => void
   onRecompute?: () => void
@@ -84,21 +87,111 @@ interface FieldRowProps {
   copyable?: boolean
 }
 
-// TagList shows the meme's tags as chips; they wrap on narrow screens.
-function TagList({ tags }: { tags: string[] }) {
+interface TagEditorProps {
+  tags: string[]
+  edited: boolean
+  onSave: (tags: string[]) => Promise<void>
+  onTagClick?: (tag: string) => void
+}
+
+// TagEditor shows the meme's tags as chips (a click searches for the tag);
+// the pencil edits them: only vocabulary tags can be added, Save stores them.
+function TagEditor({ tags, edited, onSave, onTagClick }: TagEditorProps) {
+  const vocabulary = useMediaStore(s => s.vocabulary)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(tags)
+  const [text, setText] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const tagsKey = tags.join('\u0000')
+
+  useEffect(() => {
+    setDraft(tags)
+    setEditing(false)
+    setError(null)
+  }, [tagsKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const known = useMemo(() => new Set(vocabulary), [vocabulary])
+  const changed = draft.join('\u0000') !== tagsKey
+
+  const handleSave = async () => {
+    if (!changed) { setEditing(false); return }
+    setSaving(true)
+    setError(null)
+    try {
+      await onSave(draft)
+      setEditing(false)
+    } catch (e) {
+      setError((e as Error).message || 'Save failed')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const cancel = () => { setDraft(tags); setText(''); setError(null); setEditing(false) }
+
   return (
-    <div className="flex flex-col gap-1">
-      <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">Tags</span>
-      {tags.length === 0 ? (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-xs font-medium text-gray-500 uppercase tracking-wide">
+          Tags
+          {edited && (
+            <span className="normal-case tracking-normal font-normal px-1.5 rounded bg-gray-800 text-gray-400"
+                  title="Edited by hand: automatic tagging keeps these tags">
+              edited
+            </span>
+          )}
+        </span>
+        {!editing && (
+          <button
+            onClick={() => { setDraft(tags); setText(''); setEditing(true) }}
+            className="text-gray-500 hover:text-purple-400 transition-colors p-0.5"
+            aria-label="Edit tags"
+          >
+            <PencilIcon />
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <div
+          className="space-y-1"
+          onKeyDown={e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.stopPropagation(); cancel() } }}
+        >
+          <TagInput
+            tags={draft}
+            onTagsChange={setDraft}
+            text={text}
+            onTextChange={setText}
+            vocabulary={vocabulary}
+            isMuted={tag => !known.has(tag)}
+            placeholder={vocabulary.length ? 'Add a tag…' : 'No tags in the vocabulary'}
+            autoFocus
+          />
+          {error && <p className="text-xs text-red-400">{error}</p>}
+          <div className="flex gap-2">
+            <button
+              onClick={handleSave}
+              disabled={saving}
+              className="text-xs bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded px-2 py-1 transition-colors"
+            >
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+            <button
+              onClick={cancel}
+              className="text-xs text-gray-400 hover:text-white rounded px-2 py-1 transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : tags.length === 0 ? (
         <span className="text-sm text-gray-500 italic">none</span>
       ) : (
         <ul className="flex flex-wrap gap-1.5">
           {tags.map(tag => (
-            <li
-              key={tag}
-              className="px-2 py-0.5 rounded-full bg-purple-600/20 text-purple-300 text-xs sm:text-sm break-all"
-            >
-              {tag}
+            <li key={tag} className="max-w-full">
+              <TagChip tag={tag} muted={vocabulary.length > 0 && !known.has(tag)}
+                       onClick={onTagClick ? () => onTagClick(tag) : undefined} />
             </li>
           ))}
         </ul>
@@ -215,7 +308,7 @@ function FieldRow({ label, value, fieldKey, onSave, readOnly, copyable }: FieldR
   )
 }
 
-export default function MemeModal({ index, onClose, onPrev, onNext, onRecompute, onDownload, onDelete }: Props) {
+export default function MemeModal({ index, onClose, onTagClick, onPrev, onNext, onRecompute, onDownload, onDelete }: Props) {
   const meme = useMediaStore(s => index >= 0 ? s.memes[index] : s.detachedMeme)
   const updateMemeInStore = useMediaStore(s => s.updateMeme)
 
@@ -241,6 +334,9 @@ export default function MemeModal({ index, onClose, onPrev, onNext, onRecompute,
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      // Arrows move the cursor while typing in a field.
+      const el = e.target as HTMLElement | null
+      if (el?.closest('input, textarea, [contenteditable="true"]')) return
       if (e.key === 'ArrowLeft') onPrev?.()
       if (e.key === 'ArrowRight') onNext?.()
     }
@@ -252,6 +348,11 @@ export default function MemeModal({ index, onClose, onPrev, onNext, onRecompute,
 
   const handleFieldSave = async (key: EditableField, value: string) => {
     const updated = await updateMemeApi(meme.id, { [key]: value })
+    updateMemeInStore(updated)
+  }
+
+  const handleTagsSave = async (tags: string[]) => {
+    const updated = await updateMemeApi(meme.id, { tags })
     updateMemeInStore(updated)
   }
 
@@ -399,7 +500,8 @@ export default function MemeModal({ index, onClose, onPrev, onNext, onRecompute,
             readOnly
             copyable
           />
-          <TagList tags={meme.tags ?? []} />
+          <TagEditor tags={meme.tags ?? []} edited={meme.tags_edited ?? false}
+                     onSave={handleTagsSave} onTagClick={onTagClick} />
           {((['caption', 'on_screen_text', 'audio_transcript', 'audio_track'] as EditableField[])).map(key => (
             <FieldRow
               key={key}
