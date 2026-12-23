@@ -110,12 +110,16 @@ services:
       MEDIA_STORAGE_ACCESSKEY: ${MINIO_ACCESS_KEY:-minio123}
       MEDIA_STORAGE_SECRETKEY: ${MINIO_SECRET_KEY:-minio123}
       MEDIA_STORAGE_SECURE: ${MINIO_SECURE:-false}
+      # Presigned URLs are opened by the browser on the host.
+      MEDIA_STORAGE_PUBLICENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-localhost:9000}
       MEDIA_STORAGE_BUCKET: ${MEDIA_STORAGE_BUCKET:-memelo-media}
 
       TEMP_STORAGE_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}
       TEMP_STORAGE_ACCESSKEY: ${MINIO_ACCESS_KEY:-minio123}
       TEMP_STORAGE_SECRETKEY: ${MINIO_SECRET_KEY:-minio123}
       TEMP_STORAGE_SECURE: ${MINIO_SECURE:-false}
+      # Presigned URLs are opened by the browser on the host.
+      TEMP_STORAGE_PUBLICENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-localhost:9000}
       TEMP_STORAGE_BUCKET: ${TEMP_STORAGE_BUCKET:-memelo-temp}
 
       # OpenRouter needs only an API key, so it's the default for local
@@ -124,11 +128,19 @@ services:
       # GCP project or ADC file needed either way.
       EXTRACTOR_PROVIDER: ${EXTRACTOR_PROVIDER:-openrouter}
       EMBEDDER_PROVIDER: ${EMBEDDER_PROVIDER:-openrouter}
+      # The tagger's provider (gemini | openrouter); defaults to the
+      # extractor's.
+      TAGGER_PROVIDER: ${TAGGER_PROVIDER:-${EXTRACTOR_PROVIDER:-openrouter}}
       EXTRACTOR_OPENROUTER_CONFIG_APIKEY: ${OPENROUTER_API_KEY:-}
       EMBEDDER_OPENROUTER_CONFIG_APIKEY: ${OPENROUTER_API_KEY:-}
 
       EXTRACTOR_GEMINI_CONFIG_APIKEY: ${GEMINI_API_KEY:-}
       EMBEDDER_GEMINI_CONFIG_APIKEY: ${GEMINI_API_KEY:-}
+      # Tagging is off without the tagger's key. The image goes by presigned
+      # URL only when the provider can fetch it (Gemini: GCS; OpenRouter: a
+      # public https host), else inline, so a local MinIO works too.
+      TAGGER_GEMINI_CONFIG_APIKEY: ${GEMINI_API_KEY:-}
+      TAGGER_OPENROUTER_CONFIG_APIKEY: ${OPENROUTER_API_KEY:-}
       # Music recognition is off without a token. AudD downloads the audio by
       # its presigned temp-bucket URL, which must be reachable from the internet.
       AUDD_API_TOKEN: ${AUDD_API_TOKEN:-}
@@ -308,6 +320,8 @@ services:
       TEMP_STORAGE_ACCESSKEY: ${MINIO_ACCESS_KEY:-minio123}
       TEMP_STORAGE_SECRETKEY: ${MINIO_SECRET_KEY:-minio123}
       TEMP_STORAGE_SECURE: ${MINIO_SECURE:-false}
+      # Presigned URLs are opened by the browser on the host.
+      TEMP_STORAGE_PUBLICENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-localhost:9000}
       TEMP_STORAGE_BUCKET: ${TEMP_STORAGE_BUCKET:-memelo-temp}
       JWT_SECRET: ${WEBAPP_JWT_SECRET:-change-me-in-production}
       FRONTEND_BASEURL: ${WEBAPP_FRONTEND_BASEURL:-}

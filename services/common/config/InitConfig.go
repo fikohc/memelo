@@ -46,4 +46,12 @@ type MediaStorageConfig struct {
 	SecretKey string
 	Bucket    string
 	Secure    bool
+	// PublicEndpoint is the host:port presigned URLs are signed for, when
+	// clients reach the storage by another address than the service does
+	// (e.g. localhost:9000 for the minio:9000 of a local compose stack).
+	// Empty signs for Endpoint.
+	PublicEndpoint string
+	// Region is the bucket region used to sign for PublicEndpoint, so signing
+	// needs no request to it; empty is us-east-1 (MinIO's default).
+	Region string
 }
