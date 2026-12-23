@@ -30,6 +30,10 @@ func NewNewJobState(tmp commonservice.TmpDataService) job.State {
 func (s *newState) Spec() job.StateSpec { return job.StateSpec{Status: entity.JobStatusNew} }
 
 func (s *newState) Run(ctx context.Context, j *entity.Job) (job.Outcome, error) {
+	if j.Type == entity.JobTypeRecompute {
+		// No upload: storage-service reads the stored original.
+		return job.Next(), nil
+	}
 	upload, err := s.tmp.WrapInternalS3Path(ctx, j.InputS3Path)
 	if errors.Is(err, storage.ErrObjectOwnedByOtherJob) {
 		return job.Outcome{}, job.Permanentf("the upload belongs to another job")
@@ -42,7 +46,7 @@ func (s *newState) Run(ctx context.Context, j *entity.Job) (job.Outcome, error) 
 	return job.Next(), nil
 }
 
-// --- STORING: storage-service creates the meme or replaces its media ---------
+// --- STORING: storage-service creates, recomputes or replaces the media -----
 
 type storingState struct{}
 

@@ -40,7 +40,7 @@ cd services/<service> && go test ./tests/functional_test/
 | `TestCreateMemeJob_TransientLlmError_RetriedAndSucceeds` | A temporary LLM error is retried with backoff and the job still succeeds. |
 | `TestCreateMemeJob_LlmKeepsFailing_FailsAfterMaxAttempts` | An LLM that keeps failing fails the job after the attempt limit, without retrying forever. |
 | `TestSubmit_SameJobIdTwice_CreatesOneJob` | Submitting the same job id twice (a Kafka redelivery) creates one job. |
-| `TestRecomputeJob_ItemsCleanTheirCopies_KeepStoredMedia` | Recompute items delete their own temp copies and leave the memes' stored media untouched. |
+| `TestRecomputeJob_CleansItsCopies_KeepsStoredMedia` | A recompute deletes its own temp copies and leaves the meme's stored media untouched. |
 | `TestUpdateMediaJob_ImageOriginal` | Replacing an image meme's original rewrites it in place, re-encoded. |
 | `TestUpdateMediaJob_ImageThumbnail` | Replacing an image meme's thumbnail rewrites only the thumbnail. |
 | `TestUpdateMediaJob_VideoOriginal_ConvertedAndSizedByFfmpeg` | Replacing a video's original goes through ffmpeg for conversion and for its size. |
@@ -61,7 +61,6 @@ cd services/<service> && go test ./tests/functional_test/
 | `TestJobParams_StoredInTableOfType_LoadedOnEveryRead` | A job's params go to the table of its type and come back on every read of the job. |
 | `TestJobParams_SameIdTwice_KeepsFirstParams` | Re-submitting a job id with other params keeps the first params, so inputs never change after creation. |
 | `TestJobParams_MismatchedParams_Rejected` | A job whose params don't match its type is rejected and not stored. |
-| `TestJobParams_Children_GetOwnRowsAndAreListedWithTargets` | Recompute children each get their own params row (the batch's options plus a target meme), and re-inserting the same page after a crash changes nothing. |
 | `TestJobParams_PurgedWithJob` | Purging a finished job also deletes its params rows. |
 | `TestScopedTmpData_OutsideJob_CloseDeletes` | Outside a job, closing temp data deletes its object, as the common temp-data service does. |
 | `TestScopedTmpData_InsideJob_RecordedAndKeptOnClose` | Inside a job, temp data goes under the job's prefix, is recorded for cleanup before upload, and is not deleted on close; an object taken over with `WrapInternalS3Path` becomes the job's too. |
@@ -111,9 +110,19 @@ cd services/<service> && go test ./tests/functional_test/
 
 | test | summary |
 |---|---|
-| `TestRecomputeBasic` | A recompute of all memes runs to DONE. |
-| `TestRecomputeNoExtractor` | A recompute with text extraction off processes every meme without calling the extractor. |
-| `TestRecomputeNoEmbedding` | A recompute with embedding off processes every meme with no errors. |
+| `TestRecompute_ExtractorAndEmbedding` | Recomputing a meme's text and embedding calls the extractor and the embedder once each. |
+| `TestRecompute_OnlyAskedSteps` | A recompute runs only the steps its options ask for. |
+| `TestRecompute_InvalidRequests` | No options, no option set, bad ids are InvalidArgument; an unknown meme or one of another account is NotFound. |
+| `TestRecompute_KeepsHashAndOriginal` | A recompute keeps the stored hash and never rewrites the stored original. |
+| `TestRecompute_Video_NotReencoded` | A video recompute sends no ffmpeg conversion. |
+| `TestRecompute_HashDuplicate_DeletesOlder` | With the same hash the older meme is deleted, whichever of the two is recomputed. |
+| `TestRecompute_EmbeddingDuplicate_ResolutionThenAge` | With the same embedding the lower resolution is deleted; with equal ones the older. |
+| `TestRecompute_VideoDuplicate_ProbedLargerKept` | Video duplicates are sized by ffmpeg probe, and the smaller one is deleted. |
+| `TestRecompute_EditedDuplicate_Kept` | An edited duplicate is not deleted unless the recompute includes edited memes. |
+| `TestRecompute_PairAtOnce_DeletesOne` | Recomputing both memes of a pair at once deletes one of them only. |
+| `TestRecompute_EditedMeme_GetsTagsKeepsEdits` | An edited meme still gets tags, keeps its edits and its flag; only editable options skip it. |
+| `TestRecompute_CheckDuplicates_WithoutEmbedding` | Checking duplicates of a meme without an embedding computes and saves one. |
+| `TestSaveIfUnchanged_ChangedDocument_Rejected` | A document changed since it was read is not overwritten. |
 
 ## telegram-service
 

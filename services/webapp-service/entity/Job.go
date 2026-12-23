@@ -14,6 +14,10 @@ const (
 	JobTypeCreateMeme JobType = "create_meme"
 	// JobTypeUpdateMedia replaces the original or the thumbnail of a meme.
 	JobTypeUpdateMedia JobType = "update_media"
+	// JobTypeRecompute recomputes a meme from its stored original. If the
+	// meme turns out a duplicate, storage-service deletes it: the job ends
+	// Duplicate, with MemeId the meme kept.
+	JobTypeRecompute JobType = "recompute"
 )
 
 // MediaType is the type of a meme.

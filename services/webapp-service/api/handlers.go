@@ -196,12 +196,11 @@ func (h *Handlers) RecomputeMeme(c echo.Context) error {
 	if id == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing id")
 	}
-	result, err := h.proxy.RecomputeById(c.Request().Context(), h.accountId, id)
+	jobId, err := h.jobs.SubmitRecompute(c.Request().Context(), h.accountId, id)
 	if err != nil {
-		h.log.Error("recompute meme failed", "error", err)
-		return echo.NewHTTPError(http.StatusBadGateway, "upstream recompute failed")
+		return h.submitError("recompute meme", err)
 	}
-	return c.JSON(http.StatusOK, memeToResponse(*result))
+	return c.JSON(http.StatusAccepted, JobSubmittedResponse{JobId: jobId})
 }
 
 func (h *Handlers) UpdateMemeMedia(c echo.Context) error {

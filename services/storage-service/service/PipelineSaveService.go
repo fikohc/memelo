@@ -16,6 +16,9 @@ type PipelineSaveConfig struct {
 	SaveEmbedding bool
 	// SaveTags replaces the tags when tagging ran.
 	SaveTags bool
+	// IfUnchanged saves only if the document is unchanged since it was read
+	// (storage.ErrDocumentChanged otherwise).
+	IfUnchanged bool
 }
 
 type PipelineSaveService interface {
@@ -77,7 +80,11 @@ func (p *PipelineSaveServiceImpl) Save(ctx context.Context, target *entity.Elast
 		target.Tags = pipelineResult.Tags
 	}
 
-	if err := p.metadataStorageService.Save(ctx, target); err != nil {
+	save := p.metadataStorageService.Save
+	if config.IfUnchanged {
+		save = p.metadataStorageService.SaveIfUnchanged
+	}
+	if err := save(ctx, target); err != nil {
 		return fmt.Errorf("save metadata failed: %w", err)
 	}
 

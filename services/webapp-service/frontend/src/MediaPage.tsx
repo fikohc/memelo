@@ -82,17 +82,20 @@ export default function MediaPage() {
   const handleUploaded = useCallback((meme: Meme) => prependMeme(meme), [prependMeme])
 
   const handleRecompute = useCallback(async (meme: Meme) => {
-      console.log("handle called")
     setRecomputingMeme(meme)
     try {
       const updated = await recomputeMeme(meme.id)
-        console.log("handle recomputed")
-      updateMeme(updated)
+      if (updated) {
+        updateMeme(updated)
+      } else {
+        // A duplicate of another meme: storage-service deleted it.
+        removeMeme(meme.id)
+      }
     } catch (err) {
       console.error('recompute failed', err)
     }
     setRecomputingMeme(null)
-  }, [updateMeme])
+  }, [updateMeme, removeMeme])
 
   const handleDownload = useCallback((meme: Meme) => {
     window.open(meme.original_url, '_blank')

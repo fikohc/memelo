@@ -33,12 +33,9 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// RecomputeServiceStartRecomputeJobProcedure is the fully-qualified name of the RecomputeService's
-	// StartRecomputeJob RPC.
-	RecomputeServiceStartRecomputeJobProcedure = "/proto.memelo.v1.RecomputeService/StartRecomputeJob"
-	// RecomputeServiceStartRecomputeJobByIdProcedure is the fully-qualified name of the
-	// RecomputeService's StartRecomputeJobById RPC.
-	RecomputeServiceStartRecomputeJobByIdProcedure = "/proto.memelo.v1.RecomputeService/StartRecomputeJobById"
+	// RecomputeServiceStartRecomputeProcedure is the fully-qualified name of the RecomputeService's
+	// StartRecompute RPC.
+	RecomputeServiceStartRecomputeProcedure = "/proto.memelo.v1.RecomputeService/StartRecompute"
 	// RecomputeServiceGetRecomputeJobStatusProcedure is the fully-qualified name of the
 	// RecomputeService's GetRecomputeJobStatus RPC.
 	RecomputeServiceGetRecomputeJobStatusProcedure = "/proto.memelo.v1.RecomputeService/GetRecomputeJobStatus"
@@ -46,8 +43,7 @@ const (
 
 // RecomputeServiceClient is a client for the proto.memelo.v1.RecomputeService service.
 type RecomputeServiceClient interface {
-	StartRecomputeJob(context.Context, *v1.RecomputeRequest) (*v1.RecomputeJob, error)
-	StartRecomputeJobById(context.Context, *v1.RecomputeOneRequest) (*v1.RecomputeJob, error)
+	StartRecompute(context.Context, *v1.RecomputeRequest) (*v1.RecomputeJob, error)
 	GetRecomputeJobStatus(context.Context, *v1.RecomputeJob) (*v1.RecomputeJobStatus, error)
 }
 
@@ -62,16 +58,10 @@ func NewRecomputeServiceClient(httpClient connect.HTTPClient, baseURL string, op
 	baseURL = strings.TrimRight(baseURL, "/")
 	recomputeServiceMethods := v1.File_proto_v1_recompute_service_proto.Services().ByName("RecomputeService").Methods()
 	return &recomputeServiceClient{
-		startRecomputeJob: connect.NewClient[v1.RecomputeRequest, v1.RecomputeJob](
+		startRecompute: connect.NewClient[v1.RecomputeRequest, v1.RecomputeJob](
 			httpClient,
-			baseURL+RecomputeServiceStartRecomputeJobProcedure,
-			connect.WithSchema(recomputeServiceMethods.ByName("StartRecomputeJob")),
-			connect.WithClientOptions(opts...),
-		),
-		startRecomputeJobById: connect.NewClient[v1.RecomputeOneRequest, v1.RecomputeJob](
-			httpClient,
-			baseURL+RecomputeServiceStartRecomputeJobByIdProcedure,
-			connect.WithSchema(recomputeServiceMethods.ByName("StartRecomputeJobById")),
+			baseURL+RecomputeServiceStartRecomputeProcedure,
+			connect.WithSchema(recomputeServiceMethods.ByName("StartRecompute")),
 			connect.WithClientOptions(opts...),
 		),
 		getRecomputeJobStatus: connect.NewClient[v1.RecomputeJob, v1.RecomputeJobStatus](
@@ -85,23 +75,13 @@ func NewRecomputeServiceClient(httpClient connect.HTTPClient, baseURL string, op
 
 // recomputeServiceClient implements RecomputeServiceClient.
 type recomputeServiceClient struct {
-	startRecomputeJob     *connect.Client[v1.RecomputeRequest, v1.RecomputeJob]
-	startRecomputeJobById *connect.Client[v1.RecomputeOneRequest, v1.RecomputeJob]
+	startRecompute        *connect.Client[v1.RecomputeRequest, v1.RecomputeJob]
 	getRecomputeJobStatus *connect.Client[v1.RecomputeJob, v1.RecomputeJobStatus]
 }
 
-// StartRecomputeJob calls proto.memelo.v1.RecomputeService.StartRecomputeJob.
-func (c *recomputeServiceClient) StartRecomputeJob(ctx context.Context, req *v1.RecomputeRequest) (*v1.RecomputeJob, error) {
-	response, err := c.startRecomputeJob.CallUnary(ctx, connect.NewRequest(req))
-	if response != nil {
-		return response.Msg, err
-	}
-	return nil, err
-}
-
-// StartRecomputeJobById calls proto.memelo.v1.RecomputeService.StartRecomputeJobById.
-func (c *recomputeServiceClient) StartRecomputeJobById(ctx context.Context, req *v1.RecomputeOneRequest) (*v1.RecomputeJob, error) {
-	response, err := c.startRecomputeJobById.CallUnary(ctx, connect.NewRequest(req))
+// StartRecompute calls proto.memelo.v1.RecomputeService.StartRecompute.
+func (c *recomputeServiceClient) StartRecompute(ctx context.Context, req *v1.RecomputeRequest) (*v1.RecomputeJob, error) {
+	response, err := c.startRecompute.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -119,8 +99,7 @@ func (c *recomputeServiceClient) GetRecomputeJobStatus(ctx context.Context, req 
 
 // RecomputeServiceHandler is an implementation of the proto.memelo.v1.RecomputeService service.
 type RecomputeServiceHandler interface {
-	StartRecomputeJob(context.Context, *v1.RecomputeRequest) (*v1.RecomputeJob, error)
-	StartRecomputeJobById(context.Context, *v1.RecomputeOneRequest) (*v1.RecomputeJob, error)
+	StartRecompute(context.Context, *v1.RecomputeRequest) (*v1.RecomputeJob, error)
 	GetRecomputeJobStatus(context.Context, *v1.RecomputeJob) (*v1.RecomputeJobStatus, error)
 }
 
@@ -131,16 +110,10 @@ type RecomputeServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewRecomputeServiceHandler(svc RecomputeServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	recomputeServiceMethods := v1.File_proto_v1_recompute_service_proto.Services().ByName("RecomputeService").Methods()
-	recomputeServiceStartRecomputeJobHandler := connect.NewUnaryHandlerSimple(
-		RecomputeServiceStartRecomputeJobProcedure,
-		svc.StartRecomputeJob,
-		connect.WithSchema(recomputeServiceMethods.ByName("StartRecomputeJob")),
-		connect.WithHandlerOptions(opts...),
-	)
-	recomputeServiceStartRecomputeJobByIdHandler := connect.NewUnaryHandlerSimple(
-		RecomputeServiceStartRecomputeJobByIdProcedure,
-		svc.StartRecomputeJobById,
-		connect.WithSchema(recomputeServiceMethods.ByName("StartRecomputeJobById")),
+	recomputeServiceStartRecomputeHandler := connect.NewUnaryHandlerSimple(
+		RecomputeServiceStartRecomputeProcedure,
+		svc.StartRecompute,
+		connect.WithSchema(recomputeServiceMethods.ByName("StartRecompute")),
 		connect.WithHandlerOptions(opts...),
 	)
 	recomputeServiceGetRecomputeJobStatusHandler := connect.NewUnaryHandlerSimple(
@@ -151,10 +124,8 @@ func NewRecomputeServiceHandler(svc RecomputeServiceHandler, opts ...connect.Han
 	)
 	return "/proto.memelo.v1.RecomputeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case RecomputeServiceStartRecomputeJobProcedure:
-			recomputeServiceStartRecomputeJobHandler.ServeHTTP(w, r)
-		case RecomputeServiceStartRecomputeJobByIdProcedure:
-			recomputeServiceStartRecomputeJobByIdHandler.ServeHTTP(w, r)
+		case RecomputeServiceStartRecomputeProcedure:
+			recomputeServiceStartRecomputeHandler.ServeHTTP(w, r)
 		case RecomputeServiceGetRecomputeJobStatusProcedure:
 			recomputeServiceGetRecomputeJobStatusHandler.ServeHTTP(w, r)
 		default:
@@ -166,12 +137,8 @@ func NewRecomputeServiceHandler(svc RecomputeServiceHandler, opts ...connect.Han
 // UnimplementedRecomputeServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedRecomputeServiceHandler struct{}
 
-func (UnimplementedRecomputeServiceHandler) StartRecomputeJob(context.Context, *v1.RecomputeRequest) (*v1.RecomputeJob, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("proto.memelo.v1.RecomputeService.StartRecomputeJob is not implemented"))
-}
-
-func (UnimplementedRecomputeServiceHandler) StartRecomputeJobById(context.Context, *v1.RecomputeOneRequest) (*v1.RecomputeJob, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("proto.memelo.v1.RecomputeService.StartRecomputeJobById is not implemented"))
+func (UnimplementedRecomputeServiceHandler) StartRecompute(context.Context, *v1.RecomputeRequest) (*v1.RecomputeJob, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("proto.memelo.v1.RecomputeService.StartRecompute is not implemented"))
 }
 
 func (UnimplementedRecomputeServiceHandler) GetRecomputeJobStatus(context.Context, *v1.RecomputeJob) (*v1.RecomputeJobStatus, error) {

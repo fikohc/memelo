@@ -21,6 +21,7 @@ message FfmpegJobRequestEvent {
     ConvertToMp4Action convert_to_mp4 = 5;
     SliceVideoAction slice_video = 6;
     ExtractAudioAction extract_audio = 7;
+    ProbeAction probe = 8;
   }
 }
 
@@ -38,4 +39,7 @@ message FfmpegJobResultEvent {
   repeated VideoSliceResult slices = 4;
 
   optional string error = 5;
+
+  // populated only for probe once DONE
+  optional MediaInfo media_info = 6;
 }

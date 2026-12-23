@@ -20,12 +20,8 @@ func (f fakeLocal) Run(context.Context, *JobContext) (Outcome, error) {
 func allStates() []State {
 	var states []State
 	for typ, flow := range flows {
-		var media []entity.MetadataType
-		if typ != entity.JobTypeRecomputeBatch {
-			media = mediaTypes
-		}
 		for _, status := range flow {
-			states = append(states, fakeLocal{spec: StateSpec{Status: status, Types: []entity.JobType{typ}, Media: media}})
+			states = append(states, fakeLocal{spec: StateSpec{Status: status, Types: []entity.JobType{typ}, Media: mediaTypes}})
 		}
 	}
 	return states
@@ -68,9 +64,9 @@ func TestRegistry_LookupAndNext(t *testing.T) {
 	if next := r.Next(saving); next != entity.JobStatusDone {
 		t.Fatalf("next after saving = %s, want done", next)
 	}
-	batch := &entity.Job{Type: entity.JobTypeRecomputeBatch, Status: entity.JobStatusListing}
-	if next := r.Next(batch); next != entity.JobStatusWaitingChildren {
-		t.Fatalf("next after listing = %s, want waiting_children", next)
+	dedup := &entity.Job{Type: entity.JobTypeRecomputeItem, MediaType: entity.VideoMetadataType, Status: entity.JobStatusDeduplicating}
+	if next := r.Next(dedup); next != entity.JobStatusComparing {
+		t.Fatalf("next after deduplicating = %s, want comparing", next)
 	}
 }
 

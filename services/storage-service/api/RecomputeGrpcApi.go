@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
-	"connectrpc.com/connect"
 	"log/slog"
 
+	"connectrpc.com/connect"
 	v1 "github.com/fikohc/memelo/gen/proto/v1"
 	"github.com/fikohc/memelo/gen/proto/v1/v1connect"
 	"github.com/fikohc/memelo/storage-service/service"
+	"github.com/google/uuid"
 )
 
 type RecomputeGrpcApiImpl struct {
@@ -18,65 +18,33 @@ type RecomputeGrpcApiImpl struct {
 	recomputeService service.RecomputeService
 }
 
-func (r *RecomputeGrpcApiImpl) StartRecomputeJobById(ctx context.Context, request *v1.RecomputeOneRequest) (*v1.RecomputeJob, error) {
-	if request.Options == nil {
-		return nil, fmt.Errorf("options is nil")
-	}
-	if request.AccountId == "" {
-		return nil, fmt.Errorf("accountId is nil")
-	}
-	if request.MediaId == "" {
-		return nil, fmt.Errorf("mediaId is nil")
-	}
-
-	jobId, err := r.recomputeService.StartRecomputeById(ctx,
-		request.AccountId,
-		request.MediaId,
-		service.RecomputeOptions{
-			ComputeExtractor:    request.Options.ComputeExtractor,
-			ComputeEmbedding:    request.Options.ComputeEmbedding,
-			CheckDuplicates:     request.Options.CheckDuplicates,
-			UpdateStorageItems:  request.Options.UpdateStorageItems,
-			IncludeManualEdited: request.Options.IncludeManualEdited,
-			ComputeTags:         request.Options.ComputeTags,
-		})
+func (r *RecomputeGrpcApiImpl) StartRecompute(ctx context.Context, req *v1.RecomputeRequest) (*v1.RecomputeJob, error) {
+	accountId, err := uuid.Parse(req.AccountId)
 	if err != nil {
-		return nil, fmt.Errorf("recompute start for job failed: %w", err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("account_id must be a UUID: %q", req.AccountId))
 	}
-
-	return &v1.RecomputeJob{
-		JobId: jobId,
-	}, nil
-}
-
-func (r *RecomputeGrpcApiImpl) StartRecomputeJob(ctx context.Context, req *v1.RecomputeRequest) (*v1.RecomputeJob, error) {
+	memeId, err := uuid.Parse(req.MemeId)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("meme_id must be a UUID: %q", req.MemeId))
+	}
 	if req.Options == nil {
-		return nil, fmt.Errorf("options is nil")
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("options are required"))
 	}
 
-	var query map[string]interface{}
-	if req.Query != nil {
-		query = req.Query.AsMap()
-	}
-
-	jobId, err := r.recomputeService.StartRecompute(ctx,
-		query,
-		service.RecomputeOptions{
-			ComputeExtractor:    req.Options.ComputeExtractor,
-			ComputeEmbedding:    req.Options.ComputeEmbedding,
-			CheckDuplicates:     req.Options.CheckDuplicates,
-			UpdateStorageItems:  req.Options.UpdateStorageItems,
-			IncludeManualEdited: req.Options.IncludeManualEdited,
-			ComputeTags:         req.Options.ComputeTags,
-		})
-	if err != nil {
+	jobId, err := r.recomputeService.Start(ctx, accountId, memeId, RecomputeOptionsFromProto(req.Options))
+	switch {
+	case errors.Is(err, service.ErrNothingToRecompute):
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, service.ErrMemeNotFound):
+		return nil, connect.NewError(connect.CodeNotFound, err)
+	case err != nil:
 		return nil, fmt.Errorf("start recompute failed: %w", err)
 	}
 	return &v1.RecomputeJob{JobId: jobId}, nil
 }
 
 func (r *RecomputeGrpcApiImpl) GetRecomputeJobStatus(ctx context.Context, req *v1.RecomputeJob) (*v1.RecomputeJobStatus, error) {
-	job, err := r.recomputeService.GetJobStatus(ctx, req.JobId)
+	st, err := r.recomputeService.GetJobStatus(ctx, req.JobId)
 	if errors.Is(err, service.ErrRecomputeJobNotFound) {
 		return nil, connect.NewError(connect.CodeNotFound, err)
 	}
@@ -84,22 +52,34 @@ func (r *RecomputeGrpcApiImpl) GetRecomputeJobStatus(ctx context.Context, req *v
 		return nil, fmt.Errorf("get recompute status failed: %w", err)
 	}
 
-	errs := make([]*v1.RecomputeError, len(job.Errors))
-	for i, e := range job.Errors {
-		errs[i] = &v1.RecomputeError{
-			ObjectId:  e.ObjectId,
-			ErrorText: e.ErrorText,
-		}
+	resp := &v1.RecomputeJobStatus{JobId: st.JobId, State: stateToProto(st.State)}
+	if st.MemeId != nil {
+		id := st.MemeId.String()
+		resp.MemeId = &id
 	}
+	if st.DeletedMemeId != nil {
+		id := st.DeletedMemeId.String()
+		resp.DeletedMemeId = &id
+	}
+	if st.Error != "" {
+		resp.Error = &st.Error
+	}
+	return resp, nil
+}
 
-	return &v1.RecomputeJobStatus{
-		JobId:        job.JobId,
-		State:        stateToProto(job.State),
-		Processed:    job.Processed,
-		Total:        job.Total,
-		Errors:       errs,
-		ProcessedIds: job.ProcessedIds,
-	}, nil
+// RecomputeOptionsFromProto maps the proto options; nil is no option.
+func RecomputeOptionsFromProto(o *v1.RecomputeOptions) service.RecomputeOptions {
+	if o == nil {
+		return service.RecomputeOptions{}
+	}
+	return service.RecomputeOptions{
+		ComputeExtractor:    o.ComputeExtractor,
+		ComputeEmbedding:    o.ComputeEmbedding,
+		CheckDuplicates:     o.CheckDuplicates,
+		UpdateStorageItems:  o.UpdateStorageItems,
+		IncludeManualEdited: o.IncludeManualEdited,
+		ComputeTags:         o.ComputeTags,
+	}
 }
 
 func stateToProto(s service.RecomputeState) v1.RecomputeJobStatus_State {
@@ -112,6 +92,10 @@ func stateToProto(s service.RecomputeState) v1.RecomputeJobStatus_State {
 		return v1.RecomputeJobStatus_STATE_DONE
 	case service.RecomputeStateFailed:
 		return v1.RecomputeJobStatus_STATE_FAILED
+	case service.RecomputeStateDuplicate:
+		return v1.RecomputeJobStatus_STATE_DUPLICATE
+	case service.RecomputeStateSkipped:
+		return v1.RecomputeJobStatus_STATE_SKIPPED
 	default:
 		return v1.RecomputeJobStatus_STATE_UNSPECIFIED
 	}

@@ -226,7 +226,7 @@ func TestCreateVideoJob_FfmpegFails_RetriedThenFailed(t *testing.T) {
 	}
 }
 
-func TestRecomputeJob_ItemsCleanTheirCopies_KeepStoredMedia(t *testing.T) {
+func TestRecomputeJob_CleansItsCopies_KeepsStoredMedia(t *testing.T) {
 	resetState(t)
 	ctx := context.Background()
 	c := testClient()
@@ -238,20 +238,12 @@ func TestRecomputeJob_ItemsCleanTheirCopies_KeepStoredMedia(t *testing.T) {
 	}
 	created := waitCleaned(t, createJobOf(t, meme.GetResult().GetId()))
 
-	rj, err := c.StartRecompute(ctx, &v1.RecomputeRequest{Options: &v1.RecomputeOptions{ComputeExtractor: true, UpdateStorageItems: true}})
-	if err != nil {
-		t.Fatalf("start recompute: %v", err)
-	}
-	status := waitForRecompute(t, ctx, c, rj.GetJobId(), 30*time.Second)
-	if status.GetState() != v1.RecomputeJobStatus_STATE_DONE || status.GetTotal() != 1 || status.GetProcessed() != 1 {
-		t.Fatalf("status = %v, want one item done", status)
+	status := recomputeMeme(t, acct, meme.GetResult().GetId(), &v1.RecomputeOptions{ComputeExtractor: true, UpdateStorageItems: true})
+	if status.GetState() != v1.RecomputeJobStatus_STATE_DONE {
+		t.Fatalf("status = %v, want done", status)
 	}
 
-	children, err := testJobs.ListChildren(ctx, uuid.MustParse(rj.GetJobId()))
-	if err != nil || len(children) != 1 {
-		t.Fatalf("children = %d (%v), want 1", len(children), err)
-	}
-	item := waitCleaned(t, children[0].Id)
+	item := waitCleaned(t, uuid.MustParse(status.GetJobId()))
 	for key, state := range ledger(t, item.Id) {
 		if strings.HasPrefix(key, "media:") || state != string(entity.JobObjectDeleted) {
 			t.Errorf("ledger %s is %s, want only deleted temp objects", key, state)

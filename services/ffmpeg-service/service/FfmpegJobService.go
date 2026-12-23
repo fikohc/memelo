@@ -412,6 +412,13 @@ func (s *ffmpegJobServiceImpl) runAction(ctx context.Context, job *entity.Ffmpeg
 		}
 		return entity.JobResult{OutputS3Path: s3Path}, nil
 
+	case entity.ActionProbe:
+		info, err := ffmpeg.Probe(ctx, s.ffmpegCfg, input, s.log)
+		if err != nil {
+			return entity.JobResult{}, fmt.Errorf("probe: %w", err)
+		}
+		return entity.JobResult{Width: info.Width, Height: info.Height, DurationSeconds: info.DurationSeconds}, nil
+
 	case entity.ActionSliceVideo:
 		interval := time.Duration(job.IntervalSeconds) * time.Second
 		overlap := time.Duration(job.OverlapSeconds) * time.Second

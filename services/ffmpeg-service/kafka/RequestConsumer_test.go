@@ -249,3 +249,36 @@ func TestToResultState_CleanedJob(t *testing.T) {
 		}
 	}
 }
+
+func TestHandle_ProbeRequest_SubmitsJob(t *testing.T) {
+	jobs, pub := &fakeJobService{}, &fakePublisher{}
+	id := uuid.New()
+	ev := &v1.FfmpegJobRequestEvent{
+		JobId:       id.String(),
+		InputS3Path: "in.mp4",
+		Action:      &v1.FfmpegJobRequestEvent_Probe{Probe: &v1.ProbeAction{}},
+	}
+	if err := newHandler(jobs, pub).handle(context.Background(), record(t, ev)); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	want := entity.JobRequest{InputS3Path: "in.mp4", Action: entity.ActionProbe}
+	if got := jobs.submitted[id]; got != want {
+		t.Fatalf("submitted = %+v, want %+v", got, want)
+	}
+}
+
+func TestToResultEvent_CompletedProbeJob(t *testing.T) {
+	job := &entity.FfmpegJob{
+		Id:     uuid.New(),
+		Status: entity.JobStatusCompleted,
+		Result: entity.JobResult{Width: 1280, Height: 720, DurationSeconds: 3.5},
+	}
+	ev := toResultEvent(job)
+	mi := ev.GetMediaInfo()
+	if mi == nil || mi.GetWidth() != 1280 || mi.GetHeight() != 720 || mi.GetDurationSeconds() != 3.5 {
+		t.Fatalf("media info = %+v, want 1280x720 3.5s", mi)
+	}
+	if ev.OutputS3Path != nil {
+		t.Fatalf("output = %q, want none", ev.GetOutputS3Path())
+	}
+}

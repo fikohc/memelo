@@ -4,7 +4,6 @@ import "proto/v1/common.proto";
 option go_package = "github.com/fikohc/memelo/gen/proto/v1";
 package proto.memelo.v1;
 
-import "google/protobuf/struct.proto";
 
 message RecomputeOptions {
   bool compute_extractor = 3;
@@ -16,18 +15,15 @@ message RecomputeOptions {
   bool compute_tags = 8;
 }
 
+// RecomputeRequest recomputes one meme of the account from its stored original.
 message RecomputeRequest {
-  google.protobuf.Struct query = 1;
-  RecomputeOptions options = 2;
+  string account_id = 1;
+  string meme_id = 2;
+  RecomputeOptions options = 3;
 }
 
 message RecomputeJob {
   string job_id = 1;
-}
-
-message RecomputeError {
-  string object_id = 1;
-  string error_text = 2;
 }
 
 message RecomputeJobStatus {
@@ -37,30 +33,23 @@ message RecomputeJobStatus {
     STATE_RUNNING = 2;
     STATE_DONE = 3;
     STATE_FAILED = 4;
+    // The meme was a duplicate of meme_id and was deleted.
+    STATE_DUPLICATE = 5;
+    // The meme is manually edited and every option asked writes an edited
+    // field; nothing was done (see include_manual_edited).
+    STATE_SKIPPED = 6;
   }
 
   string job_id = 1;
   State state = 2;
-  int32 processed = 3;
-  int32 total = 4;
-  repeated RecomputeError errors = 5;
-  repeated string processed_ids = 6;
+  // The meme kept: the recomputed one, or for DUPLICATE the one it duplicated.
+  optional string meme_id = 3;
+  optional string error = 4;
+  // A duplicate of the meme deleted by this recompute.
+  optional string deleted_meme_id = 5;
 }
-
-message RecomputeOneRequest {
-  string media_id = 1;
-  string account_id = 2;
-  RecomputeOptions options = 3;
-}
-
-message RecomputeOneResponse {
-  bool success = 1;
-}
-
 
 service RecomputeService {
-  rpc StartRecomputeJob(RecomputeRequest) returns (RecomputeJob);
-  rpc StartRecomputeJobById(RecomputeOneRequest) returns (RecomputeJob);
+  rpc StartRecompute(RecomputeRequest) returns (RecomputeJob);
   rpc GetRecomputeJobStatus(RecomputeJob) returns (RecomputeJobStatus);
-
 }

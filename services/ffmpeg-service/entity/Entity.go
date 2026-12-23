@@ -13,6 +13,8 @@ const (
 	ActionConvertToMp4     ActionType = "convert_to_mp4"
 	ActionSliceVideo       ActionType = "slice_video"
 	ActionExtractAudio     ActionType = "extract_audio"
+	// ActionProbe reads the size of a media file; it uploads nothing.
+	ActionProbe ActionType = "probe"
 )
 
 type JobRequest struct {
@@ -37,6 +39,10 @@ type JobResult struct {
 	OutputS3Path string `json:",omitempty"`
 	// slice_video
 	Slices []SliceResult `json:",omitempty"`
+	// probe
+	Width           int     `json:",omitempty"`
+	Height          int     `json:",omitempty"`
+	DurationSeconds float64 `json:",omitempty"`
 }
 
 type JobStatus string
