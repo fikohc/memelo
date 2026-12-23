@@ -16,10 +16,14 @@ var testCandidates = []ocr.TagCandidate{{Name: "cat"}, {Name: "dog"}, {Name: "pe
 
 const testPresignedUrl = "https://s3.test/img.jpg?sig=1"
 
-// s3Data is S3-backed data with a presigned URL.
-type s3Data struct{ temp.Data }
+// s3Data is S3-backed data with a presigned URL; gcs: it is in Google Cloud
+// Storage, which Gemini fetches.
+type s3Data struct {
+	temp.Data
+	gcs bool
+}
 
-func (s3Data) IsGsSupported() bool                             { return false }
+func (s s3Data) IsGsSupported() bool                           { return s.gcs }
 func (s3Data) GetS3Path(context.Context) (string, error)       { return "", nil }
 func (s3Data) GetS3Url(context.Context) (string, error)        { return "", nil }
 func (s3Data) GetPresignedUrl(context.Context) (string, error) { return testPresignedUrl, nil }
@@ -27,8 +31,12 @@ func (s3Data) GetPresignedUrl(context.Context) (string, error) { return testPres
 // inlineImage has no URL: it is sent as base64 "QUJD".
 func inlineImage() temp.Data { return temp.DataBytes([]byte("ABC")) }
 
-// urlImage is sent by testPresignedUrl.
-func urlImage() temp.Data { return s3Data{Data: temp.DataBytes([]byte("ABC"))} }
+// urlImage is in GCS: it is sent by testPresignedUrl.
+func urlImage() temp.Data { return s3Data{Data: temp.DataBytes([]byte("ABC")), gcs: true} }
+
+// minioImage is in another S3 store, which Gemini can't reach: it is sent
+// as base64 "QUJD".
+func minioImage() temp.Data { return s3Data{Data: temp.DataBytes([]byte("ABC"))} }
 
 // probs are the scores by tag name.
 func probs(scores []ocr.TagScore) map[string]float64 {

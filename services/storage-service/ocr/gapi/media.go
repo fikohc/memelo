@@ -7,17 +7,33 @@ import (
 
 	"github.com/fikohc/memelo/common/helper"
 	"github.com/fikohc/memelo/common/temp"
+	"github.com/fikohc/memelo/storage-service/ocr/decision"
 	"google.golang.org/genai"
 )
 
-// mediaPart is media for a Gemini request: a presigned URL of S3-backed
-// data, or else the data uploaded with the Files API.
+// gcsUrl is a presigned URL of data Gemini can fetch: S3-backed data in
+// Google Cloud Storage (decision.GcsOnly). Other data (e.g. in a local MinIO,
+// which Gemini can't reach) has none and is sent by sendAs instead; that
+// fallback of S3 data is logged with its reason.
+func gcsUrl(ctx context.Context, data temp.Data, sendAs string, log *slog.Logger) (string, bool) {
+	s3data, ok := data.(temp.S3BackedData)
+	if !ok {
+		return "", false
+	}
+	url, fallback := decision.GcsOnly(ctx, s3data)
+	if url == "" {
+		log.WarnContext(ctx, "presigned url not usable by Gemini, sending the data "+sendAs, "reason", fallback)
+		return "", false
+	}
+	return url, true
+}
+
+// mediaPart is media for a Gemini request: a presigned URL of data in Google
+// Cloud Storage, or else the data uploaded with the Files API.
 func mediaPart(ctx context.Context, client *genai.Client, data temp.Data, mimeType string, log *slog.Logger) (*genai.Part, error) {
-	if s3data, ok := data.(temp.S3BackedData); ok {
-		if url, err := s3data.GetPresignedUrl(ctx); err == nil {
-			log.InfoContext(ctx, "media part: using signedUri", "uri", url)
-			return genai.NewPartFromURI(url, mimeType), nil
-		}
+	if url, ok := gcsUrl(ctx, data, "by the Files API", log); ok {
+		log.InfoContext(ctx, "media part: using signedUri", "uri", url)
+		return genai.NewPartFromURI(url, mimeType), nil
 	}
 
 	log.InfoContext(ctx, "media part: uploading via Files API")

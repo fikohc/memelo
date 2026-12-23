@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -116,4 +117,35 @@ func TestGapiDecisionTaggerStatus(t *testing.T) {
 func jsonInt(i int) string {
 	b, _ := json.Marshal(i)
 	return string(b)
+}
+
+func TestGapiDecisionTaggerNonGcsS3SentInline(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = io.WriteString(w, `{"answers":{}}`)
+	}))
+	defer srv.Close()
+
+	tagger := NewGapiDecisionTagger(testBase, srv.Client(), srv.URL, "k", "", "")
+	if _, err := tagger.TagImage(context.Background(), minioImage(), "image/jpeg", testCandidates, ""); err != nil {
+		t.Fatalf("TagImage() error = %v", err)
+	}
+	img := got["input"].([]any)[0].(map[string]any)
+	if img["uri"] != nil || img["data"] != "QUJD" {
+		t.Errorf("image block = %v, want the bytes inline: Gemini can't fetch a non-GCS URL", img)
+	}
+}
+
+func TestGcsUrl(t *testing.T) {
+	ctx, log := context.Background(), slog.Default()
+	if url, ok := gcsUrl(ctx, urlImage(), "inline", log); !ok || url != testPresignedUrl {
+		t.Errorf("GCS data: %q, %v, want its presigned url", url, ok)
+	}
+	if _, ok := gcsUrl(ctx, minioImage(), "inline", log); ok {
+		t.Error("non-GCS S3 data got a url")
+	}
+	if _, ok := gcsUrl(ctx, inlineImage(), "inline", log); ok {
+		t.Error("in-memory data got a url")
+	}
 }
