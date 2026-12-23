@@ -18,6 +18,7 @@ export interface Meme {
   sorting_id: number
   status: string
   edited: boolean
+  tags?: string[]
 }
 
 export interface Pagination {
