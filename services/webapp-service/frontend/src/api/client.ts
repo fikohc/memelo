@@ -19,6 +19,21 @@ export interface Meme {
   status: string
   edited: boolean
   tags?: string[]
+  // tags_edited: the tags were edited by hand; automatic tagging keeps them.
+  tags_edited?: boolean
+}
+
+export interface Tag {
+  name: string
+  description: string
+}
+
+// listTags is the tag vocabulary: the only tags a meme can be given by hand.
+export async function listTags(): Promise<Tag[]> {
+  const res = await fetch(`${BASE}api/tags`)
+  if (!res.ok) throw new Error(`list tags failed: ${res.status}`)
+  const body: { tags: Tag[] } = await res.json()
+  return body.tags ?? []
 }
 
 export interface Pagination {
@@ -31,13 +46,16 @@ export interface SearchResponse {
   next_page: Pagination | null
 }
 
+// searchMemes finds memes matching the query that have all the tags.
 export async function searchMemes(
   query: string,
+  tags: string[],
   page: Pagination | null,
   limit = 20,
   signal?: AbortSignal,
 ): Promise<SearchResponse> {
   const params = new URLSearchParams({ q: query, limit: String(limit) })
+  tags.forEach(t => params.append('tag', t))
   if (page) {
     params.set('after_searcher', page.searcher)
     page.sorting_after.forEach(v => params.append('after_sorting', v))
@@ -172,14 +190,18 @@ export async function getMeme(id: string): Promise<Meme | null> {
 
 export async function updateMeme(
   id: string,
-  fields: { caption?: string; on_screen_text?: string; audio_transcript?: string; audio_track?: string },
+  fields: { caption?: string; on_screen_text?: string; audio_transcript?: string; audio_track?: string; tags?: string[] },
 ): Promise<Meme> {
   const res = await fetch(`${BASE}api/memes/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(fields),
   })
-  if (!res.ok) throw new Error(`update meme failed: ${res.status}`)
+  if (!res.ok) {
+    // A 400 names what was wrong, e.g. a tag that is not in the vocabulary.
+    const body = await res.json().catch(() => null) as { message?: string } | null
+    throw new Error(res.status === 400 && body?.message ? body.message : `update meme failed: ${res.status}`)
+  }
   return res.json()
 }
 

@@ -139,6 +139,7 @@ func startup(lc fx.Lifecycle, ln net.Listener, h *api.Handlers, dist embed.FS, c
 	e.POST("/api/memes/:id/recompute", h.RecomputeMeme)
 	e.POST("/api/memes/:id/update-media/:field", h.UpdateMemeMedia)
 	e.GET("/api/jobs/:id", h.GetJob)
+	e.GET("/api/tags", h.ListTags)
 	e.GET("/api/health", h.Health)
 
 	e.GET("/*", func(c echo.Context) error {

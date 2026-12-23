@@ -29,6 +29,14 @@ type MemeResult struct {
 	Edited          bool   `json:"edited"`
 	// Tags are the meme's tags from the tag vocabulary.
 	Tags []string `json:"tags"`
+	// TagsEdited: the tags were edited by hand.
+	TagsEdited bool `json:"tags_edited"`
+}
+
+// TagResult is a tag of the vocabulary.
+type TagResult struct {
+	Name        string
+	Description string
 }
 
 type UpdateParams struct {
@@ -36,6 +44,9 @@ type UpdateParams struct {
 	OnScreenText    *string
 	AudioTranscript *string
 	AudioTrack      *string
+	// Tags, when not nil, replace the meme's tags; added ones must be in the
+	// vocabulary.
+	Tags *[]string
 }
 
 type Pagination struct {
@@ -49,28 +60,34 @@ type SearchResult struct {
 }
 
 type StorageProxy interface {
-	Search(ctx context.Context, accountId, query string, metadataType *string, afterId *Pagination, limit int32) (*SearchResult, error)
+	// Search finds memes matching the query that have all the tags.
+	Search(ctx context.Context, accountId, query string, tags []string, metadataType *string, afterId *Pagination, limit int32) (*SearchResult, error)
 	GetMeme(ctx context.Context, accountId, id string) (*MemeResult, error)
 	UpdateMeme(ctx context.Context, accountId, id string, params UpdateParams) (*MemeResult, error)
 	DeleteMeme(ctx context.Context, accountId, id string) error
+	// ListTags is the tag vocabulary.
+	ListTags(ctx context.Context) ([]TagResult, error)
 }
 
 type storageProxy struct {
 	searchCl v1connect.SearchServiceClient
+	tagsCl   v1connect.TagServiceClient
 	log      *slog.Logger
 }
 
 func NewStorageProxy(cfg *conf.Config) (StorageProxy, error) {
 	return &storageProxy{
 		searchCl: v1connect.NewSearchServiceClient(http.DefaultClient, cfg.StorageService.Uri),
+		tagsCl:   v1connect.NewTagServiceClient(http.DefaultClient, cfg.StorageService.Uri),
 		log:      slog.With("service", "storage_proxy"),
 	}, nil
 }
 
-func (s *storageProxy) Search(ctx context.Context, accountId, query string, metadataType *string, afterId *Pagination, limit int32) (*SearchResult, error) {
+func (s *storageProxy) Search(ctx context.Context, accountId, query string, tags []string, metadataType *string, afterId *Pagination, limit int32) (*SearchResult, error) {
 	req := &v1.SearchMemeRequest{
 		AccountIds: []string{accountId},
 		Query:      query,
+		Tags:       tags,
 		PageSize:   limit,
 		Type:       metadataType,
 	}
@@ -119,6 +136,9 @@ func (s *storageProxy) UpdateMeme(ctx context.Context, accountId, id string, par
 	req.OnScreenText = params.OnScreenText
 	req.AudioTranscription = params.AudioTranscript
 	req.AudioTrack = params.AudioTrack
+	if params.Tags != nil {
+		req.Tags = &v1.TagNames{Names: *params.Tags}
+	}
 
 	resp, err := s.searchCl.UpdateMeme(ctx, req)
 	if err != nil {
@@ -161,5 +181,18 @@ func dtoToResult(dto *v1.MemeDto) MemeResult {
 		r.OriginalH = orig.GetImageHeight()
 	}
 	r.Edited = dto.GetEdited()
+	r.TagsEdited = dto.GetTagsEdited()
 	return r
+}
+
+func (s *storageProxy) ListTags(ctx context.Context) ([]TagResult, error) {
+	resp, err := s.tagsCl.ListTags(ctx, &v1.ListTagsRequest{})
+	if err != nil {
+		return nil, fmt.Errorf("list tags failed: %w", err)
+	}
+	tags := make([]TagResult, len(resp.GetTags()))
+	for i, t := range resp.GetTags() {
+		tags[i] = TagResult{Name: t.GetName(), Description: t.GetDescription()}
+	}
+	return tags, nil
 }

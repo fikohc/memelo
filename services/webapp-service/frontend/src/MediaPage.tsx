@@ -14,22 +14,24 @@ const BASE = _cfg?.baseUrl ? _cfg.baseUrl.replace(/\/$/, '') + '/' : ''
 
 const MEDIA_PAGE_PATH = `${BASE}media`
 
-function mediaUrl(query?: string, id?: string): string {
+function mediaUrl(query?: string, tags?: string[], id?: string): string {
   const params = new URLSearchParams()
   if (query) params.set('q', query)
+  tags?.forEach(t => params.append('tag', t))
   if (id) params.set('id', id)
   return `${MEDIA_PAGE_PATH}${params.size ? '?' + params : ''}`
 }
 
 export default function MediaPage() {
   const [query, setQuery] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '')
+  const [tags, setTags] = useState<string[]>(() => new URLSearchParams(window.location.search).getAll('tag'))
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [notFound, setNotFound] = useState(false)
   const [confirmDeleteMeme, setConfirmDeleteMeme] = useState<Meme | null>(null)
   const [recomputingMeme, setRecomputingMeme] = useState<Meme | null>(null)
 
-  const { memes, hasMore, prependMeme, getById, setDetachedMeme, removeMeme, updateMeme } = useMediaStore(
+  const { memes, hasMore, prependMeme, getById, setDetachedMeme, removeMeme, updateMeme, loadTags } = useMediaStore(
     useShallow(s => ({
       memes: s.memes,
       hasMore: s.hasMore,
@@ -38,8 +40,11 @@ export default function MediaPage() {
       setDetachedMeme: s.setDetachedMeme,
       removeMeme: s.removeMeme,
       updateMeme: s.updateMeme,
+      loadTags: s.loadTags,
     }))
   )
+
+  useEffect(() => { void loadTags() }, [loadTags])
 
   useEffect(() => {
     if (window.location.pathname === '/') {
@@ -65,18 +70,29 @@ export default function MediaPage() {
       if (s?.index !== undefined && s.index !== null) {
         setSelectedIndex(s.index)
         setQuery(s.query ?? '')
+        setTags(s.tags ?? [])
       } else {
         setSelectedIndex(null)
         setQuery(s?.query ?? '')
+        setTags(s?.tags ?? [])
       }
     }
     window.addEventListener('popstate', handler)
     return () => window.removeEventListener('popstate', handler)
   }, [])
 
-  const handleQueryChange = useCallback((q: string) => {
+  const handleSearch = useCallback((q: string, t: string[]) => {
     setQuery(q)
-    window.history.replaceState({ query: q }, '', mediaUrl(q))
+    setTags(t)
+    window.history.replaceState({ query: q, tags: t }, '', mediaUrl(q, t))
+  }, [])
+
+  // A tag clicked in the meme view searches for that tag.
+  const handleTagClick = useCallback((tag: string) => {
+    setSelectedIndex(null)
+    setQuery('')
+    setTags([tag])
+    window.history.pushState({ query: '', tags: [tag] }, '', mediaUrl('', [tag]))
   }, [])
 
   const handleUploaded = useCallback((meme: Meme) => prependMeme(meme), [prependMeme])
@@ -120,8 +136,8 @@ export default function MediaPage() {
     const meme = useMediaStore.getState().memes[index]
     if (!meme) return
     setSelectedIndex(index)
-    window.history.pushState({ index, query }, '', mediaUrl(query, meme.id))
-  }, [query])
+    window.history.pushState({ index, query, tags }, '', mediaUrl(query, tags, meme.id))
+  }, [query, tags])
 
   const handlePrev = useCallback(() => {
     if (selectedIndex === null || selectedIndex <= 0) return
@@ -129,8 +145,8 @@ export default function MediaPage() {
     const meme = useMediaStore.getState().memes[newIndex]
     if (!meme) return
     setSelectedIndex(newIndex)
-    window.history.replaceState({ index: newIndex, query }, '', mediaUrl(query, meme.id))
-  }, [selectedIndex, query])
+    window.history.replaceState({ index: newIndex, query, tags }, '', mediaUrl(query, tags, meme.id))
+  }, [selectedIndex, query, tags])
 
   const handleNext = useCallback(() => {
     if (selectedIndex === null) return
@@ -140,19 +156,20 @@ export default function MediaPage() {
     if (newIndex >= currentMemes.length) return
     const meme = currentMemes[newIndex]
     setSelectedIndex(newIndex)
-    window.history.replaceState({ index: newIndex, query }, '', mediaUrl(query, meme.id))
-  }, [selectedIndex, query])
+    window.history.replaceState({ index: newIndex, query, tags }, '', mediaUrl(query, tags, meme.id))
+  }, [selectedIndex, query, tags])
 
   return (
     <div className="min-h-screen bg-gray-950 text-white flex flex-col">
       <header className="sticky top-0 z-10 bg-gray-900 border-b border-gray-800 px-4 py-3 flex items-center gap-3">
         <h1 className="hidden sm:block text-lg font-bold text-purple-400 shrink-0">Memelo</h1>
-        <SearchBar onQueryChange={handleQueryChange} initialValue={query} />
+        <SearchBar query={query} tags={tags} onSearch={handleSearch} />
         <UploadButton onOpen={() => setUploadOpen(true)} />
       </header>
       <main className="flex-1 p-4">
         <MemeGrid
           query={query}
+          tags={tags}
           onSelect={handleSelect}
           onRecompute={handleRecompute}
           onDownload={handleDownload}
@@ -170,8 +187,9 @@ export default function MediaPage() {
           index={selectedIndex}
           onClose={() => {
             setSelectedIndex(null)
-            window.history.pushState({ query }, '', mediaUrl(query))
+            window.history.pushState({ query, tags }, '', mediaUrl(query, tags))
           }}
+          onTagClick={handleTagClick}
           onPrev={selectedIndex > 0 ? handlePrev : undefined}
           onNext={selectedIndex < memes.length - 1 || hasMore ? handleNext : undefined}
           onRecompute={() => {

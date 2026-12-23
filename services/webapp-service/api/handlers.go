@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -63,7 +64,8 @@ func (h *Handlers) SearchMemes(c echo.Context) error {
 		query = strings.TrimSpace(typeTagRe.ReplaceAllString(query, " "))
 	}
 
-	result, err := h.proxy.Search(c.Request().Context(), h.accountId, query, metadataType, pagination, limit)
+	tags := searchTags(c.QueryParams()["tag"])
+	result, err := h.proxy.Search(c.Request().Context(), h.accountId, query, tags, metadataType, pagination, limit)
 	if err != nil {
 		h.log.Error("search failed", "error", err)
 		return echo.NewHTTPError(http.StatusBadGateway, "upstream search failed")
@@ -160,6 +162,8 @@ func (h *Handlers) UpdateMeme(c echo.Context) error {
 		OnScreenText    *string `json:"on_screen_text"`
 		AudioTranscript *string `json:"audio_transcript"`
 		AudioTrack      *string `json:"audio_track"`
+		// Tags, when present, replace the meme's tags.
+		Tags *[]string `json:"tags"`
 	}
 	if err := c.Bind(&body); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
@@ -170,8 +174,19 @@ func (h *Handlers) UpdateMeme(c echo.Context) error {
 		OnScreenText:    body.OnScreenText,
 		AudioTranscript: body.AudioTranscript,
 		AudioTrack:      body.AudioTrack,
+		Tags:            body.Tags,
 	}
 	result, err := h.proxy.UpdateMeme(c.Request().Context(), h.accountId, id, params)
+	if connect.CodeOf(err) == connect.CodeInvalidArgument {
+		var ce *connect.Error
+		if errors.As(err, &ce) {
+			return echo.NewHTTPError(http.StatusBadRequest, ce.Message())
+		}
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid update")
+	}
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return echo.NewHTTPError(http.StatusNotFound, "meme not found")
+	}
 	if err != nil {
 		h.log.Error("update meme failed", "error", err)
 		return echo.NewHTTPError(http.StatusBadGateway, "upstream update failed")
@@ -226,4 +241,28 @@ func (h *Handlers) UpdateMemeMedia(c echo.Context) error {
 		return h.submitError("update meme media", err)
 	}
 	return c.JSON(http.StatusAccepted, JobSubmittedResponse{JobId: jobId})
+}
+
+// ListTags is the tag vocabulary, for tag suggestions in the search field
+// and the tag editor.
+func (h *Handlers) ListTags(c echo.Context) error {
+	tags, err := h.proxy.ListTags(c.Request().Context())
+	if err != nil {
+		h.log.Error("list tags failed", "error", err)
+		return echo.NewHTTPError(http.StatusBadGateway, "upstream list tags failed")
+	}
+	return c.JSON(http.StatusOK, tagsToResponse(tags))
+}
+
+// searchTags are the search's tag filters: lowercase, without blanks and
+// repeats (storage keeps tag names lowercase).
+func searchTags(raw []string) []string {
+	var tags []string
+	for _, t := range raw {
+		t = strings.ToLower(strings.TrimSpace(t))
+		if t != "" && !slices.Contains(tags, t) {
+			tags = append(tags, t)
+		}
+	}
+	return tags
 }
