@@ -17,6 +17,7 @@ var recomputeOptions = &v1.RecomputeOptions{
 	ComputeExtractor:    true,
 	ComputeEmbedding:    true,
 	UpdateStorageItems:  true,
+	ComputeTags:         true,
 	IncludeManualEdited: true,
 }
 
