@@ -18,31 +18,47 @@ const metadataCopyPageSize = 500
 const pgCountByAccountSql = `
 SELECT account_id, count(*) AS count FROM meme GROUP BY account_id`
 
-// MetadataSource is what the copy reads: every meme, page by page.
+// MetadataSource is what the copy reads: every meme with its vectors, page
+// by page.
 type MetadataSource interface {
-	GetAll(ctx context.Context, sortKey entity.ElasticSortKey, pageSize int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error)
+	GetAllWithVectors(ctx context.Context, sortKey entity.ElasticSortKey, pageSize int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error)
 }
 
-// CopyMetadata upserts every meme of from into to, keeping each as it is,
-// then checks that both hold the same number of memes per account. It can be
-// run again: a meme copied before is overwritten.
-func CopyMetadata(ctx context.Context, from MetadataSource, to *PostgresMetadataStorageServiceImpl, logger *slog.Logger) error {
+// CopyResult counts what CopyMetadata did.
+type CopyResult struct {
+	Copied int
+	// Skipped are the memes without any embedding vector, not copied.
+	Skipped []uuid.UUID
+}
+
+// CopyMetadata upserts every meme of from that has an embedding vector into
+// to, keeping it as it is; embeddings without a vector are dropped and memes
+// without any are skipped. Then it checks that Postgres holds at least the
+// copied memes of each account: it may hold more, created there since the
+// switch. It can be run again: a meme copied before is overwritten.
+func CopyMetadata(ctx context.Context, from MetadataSource, to *PostgresMetadataStorageServiceImpl, logger *slog.Logger) (*CopyResult, error) {
+	res := &CopyResult{}
 	copied := map[uuid.UUID]int64{}
 	var key entity.ElasticSortKey
-	total := 0
 	for {
-		page, next, err := from.GetAll(ctx, key, metadataCopyPageSize)
+		page, next, err := from.GetAllWithVectors(ctx, key, metadataCopyPageSize)
 		if err != nil {
-			return fmt.Errorf("read memes after %v: %w", key, err)
+			return res, fmt.Errorf("read memes after %v: %w", key, err)
 		}
 		for _, m := range page {
+			m.EmbeddingList = withVectors(m.EmbeddingList)
+			if len(m.EmbeddingList) == 0 {
+				res.Skipped = append(res.Skipped, m.ImageId)
+				logger.WarnContext(ctx, "meme has no embedding vector, not copied", "id", m.ImageId, "account", m.AccountId, "type", m.Type)
+				continue
+			}
 			if err := to.Import(ctx, m); err != nil {
-				return fmt.Errorf("copy meme %s: %w", m.ImageId, err)
+				return res, fmt.Errorf("copy meme %s: %w", m.ImageId, err)
 			}
 			copied[m.AccountId]++
+			res.Copied++
 		}
-		total += len(page)
-		logger.InfoContext(ctx, "copied memes", "page", len(page), "total", total)
+		logger.InfoContext(ctx, "copied memes", "page", len(page), "copied", res.Copied, "skipped", len(res.Skipped))
 		if len(page) < metadataCopyPageSize || next == nil {
 			break
 		}
@@ -54,28 +70,36 @@ func CopyMetadata(ctx context.Context, from MetadataSource, to *PostgresMetadata
 		Count     int64     `gorm:"column:count"`
 	}
 	if err := to.db.WithContext(ctx).Raw(pgCountByAccountSql).Scan(&rows).Error; err != nil {
-		return fmt.Errorf("count memes in postgres: %w", err)
+		return res, fmt.Errorf("count memes in postgres: %w", err)
 	}
 	inPostgres := map[uuid.UUID]int64{}
 	for _, r := range rows {
 		inPostgres[r.AccountId] = r.Count
 	}
-	mismatches := 0
+	missing := 0
 	for account, n := range copied {
-		if inPostgres[account] != n {
-			mismatches++
-			logger.ErrorContext(ctx, "meme count differs", "account", account, "elastic", n, "postgres", inPostgres[account])
+		switch pg := inPostgres[account]; {
+		case pg < n:
+			missing++
+			logger.ErrorContext(ctx, "memes missing in postgres", "account", account, "copied", n, "postgres", pg)
+		case pg > n:
+			logger.InfoContext(ctx, "postgres has more memes than copied (created since the switch)", "account", account, "copied", n, "postgres", pg)
 		}
 	}
-	for account, n := range inPostgres {
-		if _, ok := copied[account]; !ok {
-			mismatches++
-			logger.ErrorContext(ctx, "account only in postgres", "account", account, "postgres", n)
+	if missing > 0 {
+		return res, fmt.Errorf("%d accounts have fewer memes in postgres than were copied", missing)
+	}
+	logger.InfoContext(ctx, "metadata copy done", "copied", res.Copied, "skipped", len(res.Skipped), "accounts", len(copied))
+	return res, nil
+}
+
+// withVectors keeps the embeddings that have a vector.
+func withVectors(list []entity.EmbeddingItem) []entity.EmbeddingItem {
+	var out []entity.EmbeddingItem
+	for _, e := range list {
+		if len(e.Data) > 0 {
+			out = append(out, e)
 		}
 	}
-	if mismatches > 0 {
-		return fmt.Errorf("%d accounts have different meme counts in elasticsearch and postgres", mismatches)
-	}
-	logger.InfoContext(ctx, "metadata copy done", "memes", total, "accounts", len(copied))
-	return nil
+	return out
 }

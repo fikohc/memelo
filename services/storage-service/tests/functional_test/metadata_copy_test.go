@@ -13,8 +13,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// The copy from Elasticsearch to Postgres keeps every field of every meme,
-// and can run twice. Runs with TEST_METADATA_BACKEND=elastic.
+// The copy from Elasticsearch to Postgres keeps every field of every meme
+// with a vector, skips memes without one, and can run twice. Runs with
+// TEST_METADATA_BACKEND=elastic.
 func TestMetadataCopy_ElasticToPostgres(t *testing.T) {
 	if testMetadataBackend != conf.MetadataBackendElastic {
 		t.Skip("needs the Elasticsearch backend as the source")
@@ -38,16 +39,39 @@ func TestMetadataCopy_ElasticToPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved = append(saved, video)
+	// An embedding without a vector is dropped; a meme with no vector at all
+	// is not copied.
+	partial := saveMeme(t, acct, 60)
+	partial.EmbeddingList = append(partial.EmbeddingList, entity.EmbeddingItem{Model: "test", Type: "image"})
+	if err := testMetadata.Save(ctx, partial); err != nil {
+		t.Fatal(err)
+	}
+	noVector := saveMeme(t, acct, 61, withEmbeddings())
+	noVector.EmbeddingList = []entity.EmbeddingItem{{Model: "test", Type: "image"}}
+	if err := testMetadata.Save(ctx, noVector); err != nil {
+		t.Fatal(err)
+	}
 
 	db, err := storage.NewGormDb(testCfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pg := storage.NewPostgresMetadataStorage(testCfg, db, validator.New(validator.WithRequiredStructEnabled()))
+	source := testMetadata.(storage.MetadataSource)
 	for run := range 2 {
-		if err := storage.CopyMetadata(ctx, testMetadata, pg, slog.Default()); err != nil {
+		res, err := storage.CopyMetadata(ctx, source, pg, slog.Default())
+		if err != nil {
 			t.Fatalf("copy run %d: %v", run, err)
 		}
+		if res.Copied != len(saved)+1 || len(res.Skipped) != 1 || res.Skipped[0] != noVector.ImageId {
+			t.Fatalf("copy run %d: copied %d, skipped %v; want %d and [%s]", run, res.Copied, res.Skipped, len(saved)+1, noVector.ImageId)
+		}
+	}
+	if m, err := pg.GetById(ctx, []uuid.UUID{noVector.AccountId}, noVector.ImageId); err != nil || m != nil {
+		t.Fatalf("meme without a vector copied: %+v, %v", m, err)
+	}
+	if m, err := pg.GetById(ctx, []uuid.UUID{partial.AccountId}, partial.ImageId); err != nil || m == nil || len(m.EmbeddingList) != 1 {
+		t.Fatalf("meme with one vector: %+v, %v", m, err)
 	}
 
 	for _, want := range saved {
