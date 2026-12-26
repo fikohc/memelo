@@ -26,7 +26,19 @@ const (
 	testMediaBucket     = "test-media"
 	testTempBucket      = "test-temp"
 	testEsMetadataIndex = "metadata-db-test"
+	// testParadeDbImage has pg_search and pgvector, which the migrations need.
+	testParadeDbImage = "paradedb/paradedb:0.28.4-pg17"
 )
+
+// testMetadataBackend is the metadata backend under test: TEST_METADATA_BACKEND
+// (elastic | postgres), postgres by default. Run the suite once per backend
+// while both exist.
+var testMetadataBackend = func() string {
+	if b := os.Getenv("TEST_METADATA_BACKEND"); b != "" {
+		return b
+	}
+	return conf.MetadataBackendPostgres
+}()
 
 var (
 	testFfmpeg      = &localFfmpegSender{}
@@ -44,30 +56,34 @@ var (
 	testMockEmb     *MockEmbeddingExtractor
 	testEsClient    *elasticsearch8.Client
 	testMinioClient *minio.Client
+	testCfg         *conf.Config
 )
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
-	// Start Elasticsearch
-	esContainer, err := tcElastic.Run(ctx,
-		"docker.elastic.co/elasticsearch/elasticsearch:8.16.2",
-		testcontainers.WithEnv(map[string]string{
-			"xpack.security.enabled": "false",
-		}),
-	)
-	if err != nil {
-		log.Fatalf("start elasticsearch: %v", err)
-	}
-	defer func() { _ = esContainer.Terminate(ctx) }()
+	// Start Elasticsearch, only for its backend
+	var esAddress string
+	if testMetadataBackend == conf.MetadataBackendElastic {
+		esContainer, err := tcElastic.Run(ctx,
+			"docker.elastic.co/elasticsearch/elasticsearch:8.16.2",
+			testcontainers.WithEnv(map[string]string{
+				"xpack.security.enabled": "false",
+			}),
+		)
+		if err != nil {
+			log.Fatalf("start elasticsearch: %v", err)
+		}
+		defer func() { _ = esContainer.Terminate(ctx) }()
 
-	esAddress := esContainer.Settings.Address
+		esAddress = esContainer.Settings.Address
 
-	testEsClient, err = elasticsearch8.NewClient(elasticsearch8.Config{
-		Addresses: []string{esAddress},
-	})
-	if err != nil {
-		log.Fatalf("create es client: %v", err)
+		testEsClient, err = elasticsearch8.NewClient(elasticsearch8.Config{
+			Addresses: []string{esAddress},
+		})
+		if err != nil {
+			log.Fatalf("create es client: %v", err)
+		}
 	}
 
 	// Start MinIO
@@ -90,8 +106,8 @@ func TestMain(m *testing.M) {
 		log.Fatalf("create minio client: %v", err)
 	}
 
-	// Start Postgres (job tables)
-	pgContainer, err := tcPostgres.Run(ctx, "postgres:17-alpine",
+	// Start Postgres (ParadeDB: job tables and the Postgres metadata backend)
+	pgContainer, err := tcPostgres.Run(ctx, testParadeDbImage,
 		tcPostgres.WithDatabase("storage"),
 		tcPostgres.WithUsername("storage"),
 		tcPostgres.WithPassword("storage"),
@@ -114,6 +130,8 @@ func TestMain(m *testing.M) {
 
 	cfg := buildTestConfig(esAddress, minioEndpoint, minioContainer.Username, minioContainer.Password)
 	cfg.Postgres = &conf.PostgresConfig{Dsn: pgDsn}
+	cfg.MetadataDb.Backend = testMetadataBackend
+	testCfg = cfg
 
 	testMockEx = &MockLlmExtractor{}
 	testMockEmb = &MockEmbeddingExtractor{}
@@ -179,13 +197,17 @@ func buildTestConfig(esAddr, minioEndpoint, minioUser, minioPass string) *conf.C
 	}
 }
 
-// resetState clears all Elasticsearch indices and S3 buckets between tests.
+// resetState clears the metadata store and S3 buckets between tests.
 func resetState(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
 
-	if err := clearElastic(ctx, testEsClient, testEsMetadataIndex); err != nil {
-		t.Logf("clearElastic: %v", err)
+	if testMetadataBackend == conf.MetadataBackendElastic {
+		if err := clearElastic(ctx, testEsClient, testEsMetadataIndex); err != nil {
+			t.Logf("clearElastic: %v", err)
+		}
+	} else if _, err := testDb.ExecContext(ctx, "TRUNCATE meme CASCADE"); err != nil {
+		t.Logf("truncate meme: %v", err)
 	}
 	for _, bucket := range []string{testMediaBucket, testTempBucket} {
 		if err := clearBucket(ctx, testMinioClient, bucket); err != nil {

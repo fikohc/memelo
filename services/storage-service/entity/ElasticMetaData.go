@@ -39,4 +39,7 @@ type ElasticImageMetaData struct {
 	// for SaveIfUnchanged; not stored.
 	SeqNo       *int64 `json:"-"`
 	PrimaryTerm *int64 `json:"-"`
+	// Version is the row's version as the Postgres backend's GetById read
+	// it, for SaveIfUnchanged; not stored in the document.
+	Version *int64 `json:"-"`
 }

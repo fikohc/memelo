@@ -43,7 +43,12 @@ services:
       start_period: 10s
 
   postgres:
-    image: postgres:16-alpine
+    # ParadeDB: Postgres with pg_search and pgvector, which storage-service's
+    # meme metadata needs. Same major version as before, so the volume stays.
+    image: paradedb/paradedb:0.28.4-pg16
+    # pg_search must be preloaded. A fresh ParadeDB volume has it in its
+    # postgresql.conf; one created by another image doesn't.
+    command: ["postgres", "-c", "shared_preload_libraries=pg_search"]
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-memelo}
@@ -101,6 +106,8 @@ services:
       dockerfile: Dockerfile-storage-service
     image: ghcr.io/fikohc/storage-service:${RELEASE_VERSION:-latest}
     environment:
+      # elastic | postgres: where the meme metadata is stored and searched.
+      METADATA_DB_BACKEND: ${METADATA_DB_BACKEND:-elastic}
       METADATA_DB_ELASTIC_ADDRESSES: ${ELASTIC_ADDRESSES:-http://elasticsearch:9200}
       METADATA_DB_ELASTIC_USERNAME: ${ELASTIC_USERNAME:-}
       METADATA_DB_ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-}

@@ -1,0 +1,305 @@
+package functional_test
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"github.com/fikohc/memelo/storage-service/conf"
+	"github.com/fikohc/memelo/storage-service/entity"
+	"github.com/google/uuid"
+)
+
+// Tests of the MetadataStorageService contract, run against the backend under
+// test (TEST_METADATA_BACKEND).
+
+// unitVector is a vector of the test dimension with 1 at i.
+func unitVector(i int) []float32 {
+	v := make([]float32, mockEmbeddingDimensions)
+	v[i%mockEmbeddingDimensions] = 1
+	return v
+}
+
+func embeddingOf(v []float32) entity.EmbeddingItem {
+	return entity.EmbeddingItem{Data: v, Model: "test", Type: "image"}
+}
+
+type memeOpt func(m *entity.ElasticImageMetaData)
+
+func withText(s string) memeOpt { return func(m *entity.ElasticImageMetaData) { m.Result = s } }
+func withTags(tags ...string) memeOpt {
+	return func(m *entity.ElasticImageMetaData) { m.Tags = tags }
+}
+func withType(t entity.MetadataType) memeOpt {
+	return func(m *entity.ElasticImageMetaData) { m.Type = t }
+}
+func withCreated(c int64) memeOpt { return func(m *entity.ElasticImageMetaData) { m.Created = c } }
+func withHash(h string) memeOpt   { return func(m *entity.ElasticImageMetaData) { m.Hash = h } }
+func withEmbeddings(vs ...[]float32) memeOpt {
+	return func(m *entity.ElasticImageMetaData) {
+		m.EmbeddingList = nil
+		for _, v := range vs {
+			m.EmbeddingList = append(m.EmbeddingList, embeddingOf(v))
+		}
+	}
+}
+
+// saveMeme saves a meme of the account straight into the metadata storage.
+func saveMeme(t *testing.T, acct string, i int, opts ...memeOpt) *entity.ElasticImageMetaData {
+	t.Helper()
+	m := &entity.ElasticImageMetaData{
+		ImageId:       uuid.New(),
+		S3Id:          uuid.New(),
+		AccountId:     uuid.MustParse(acct),
+		Type:          entity.ImageMetadataType,
+		ThumbSize:     &entity.Sizes{Width: 10, Height: 10},
+		Created:       int64(1000 + i),
+		EmbeddingList: []entity.EmbeddingItem{embeddingOf(unitVector(i))},
+	}
+	for _, o := range opts {
+		o(m)
+	}
+	if err := testMetadata.Save(context.Background(), m); err != nil {
+		t.Fatalf("save meme %d: %v", i, err)
+	}
+	return m
+}
+
+func ids(ms []*entity.ElasticImageMetaData) []uuid.UUID {
+	out := make([]uuid.UUID, len(ms))
+	for i, m := range ms {
+		out[i] = m.ImageId
+	}
+	return out
+}
+
+func hybrid(t *testing.T, acct, query string, q []float32, filter entity.SearchFilter, sortKey entity.ElasticSortKey, size int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey) {
+	t.Helper()
+	res, next, err := testMetadata.SearchHybridOrderByScore(context.Background(), []uuid.UUID{uuid.MustParse(acct)},
+		query, embeddingOf(q), "AUTO", 2, filter, sortKey, size)
+	if err != nil {
+		t.Fatalf("hybrid search %q: %v", query, err)
+	}
+	return res, next
+}
+
+// Paging through a hybrid search returns every hit once, and only the
+// account's memes.
+func TestMetadata_HybridSearch_PagesReturnEachHitOnce(t *testing.T) {
+	resetState(t)
+	acct, other := accountID("ad001"), accountID("ad002")
+	var want []uuid.UUID
+	for i := range 23 {
+		text := "a dog"
+		if i%2 == 0 {
+			text = "a cat sitting"
+		}
+		want = append(want, saveMeme(t, acct, i, withText(text)).ImageId)
+	}
+	saveMeme(t, other, 99, withText("a cat sitting"))
+
+	var got []uuid.UUID
+	var key entity.ElasticSortKey
+	for page := 0; page < 10; page++ {
+		res, next := hybrid(t, acct, "cat", unitVector(1), entity.SearchFilter{}, key, 5)
+		got = append(got, ids(res)...)
+		if len(res) < 5 {
+			break
+		}
+		key = next
+	}
+	slices.SortFunc(want, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	sorted := slices.Clone(got)
+	slices.SortFunc(sorted, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	if !slices.Equal(sorted, want) {
+		t.Fatalf("pages returned %d ids (%d distinct expected), got %v", len(got), len(want), got)
+	}
+}
+
+// A text match with a typo ranks first, before memes only near the vector.
+func TestMetadata_HybridSearch_FuzzyTextMatchFirst(t *testing.T) {
+	resetState(t)
+	acct := accountID("ad003")
+	for i := range 5 {
+		saveMeme(t, acct, i+10, withText("nothing to see"))
+	}
+	match := saveMeme(t, acct, 500, withText("a kitten sleeping on a keyboard"))
+
+	res, _ := hybrid(t, acct, "sleping", unitVector(10), entity.SearchFilter{}, nil, 10)
+	if len(res) == 0 || res[0].ImageId != match.ImageId {
+		t.Fatalf("first hit = %v, want the text match %s", ids(res), match.ImageId)
+	}
+}
+
+// Tag and type filters apply to text and vector hits alike, and to listings.
+func TestMetadata_Filters_TagsAndType(t *testing.T) {
+	resetState(t)
+	acct := accountID("ad004")
+	both := saveMeme(t, acct, 1, withText("cat"), withTags("cat", "funny"))
+	saveMeme(t, acct, 2, withText("cat"), withTags("cat"))
+	video := saveMeme(t, acct, 3, withText("cat"), withTags("cat", "funny"), withType(entity.VideoMetadataType))
+	saveMeme(t, acct, 4, withText("dog"))
+
+	res, _ := hybrid(t, acct, "cat", unitVector(1), entity.SearchFilter{Tags: []string{"Funny", "cat"}}, nil, 10)
+	if got := ids(res); len(got) != 2 || !slices.Contains(got, both.ImageId) || !slices.Contains(got, video.ImageId) {
+		t.Fatalf("tag filter: got %v", got)
+	}
+	img := entity.ImageMetadataType
+	res, _ = hybrid(t, acct, "cat", unitVector(1), entity.SearchFilter{Type: &img, Tags: []string{"funny"}}, nil, 10)
+	if got := ids(res); len(got) != 1 || got[0] != both.ImageId {
+		t.Fatalf("tag and type filter: got %v", got)
+	}
+
+	listed, _, err := testMetadata.GetByAccountIdOrderByCreated(context.Background(), []uuid.UUID{uuid.MustParse(acct)},
+		entity.SearchFilter{Tags: []string{"funny"}}, nil, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(listed); !slices.Equal(got, []uuid.UUID{video.ImageId, both.ImageId}) {
+		t.Fatalf("listing by created: got %v", got)
+	}
+}
+
+// The listing by creation time pages through memes created at the same time
+// without skipping or repeating one (Postgres: the id breaks ties).
+func TestMetadata_ListByCreated_SameCreatedPagesOnce(t *testing.T) {
+	if testMetadataBackend != conf.MetadataBackendPostgres {
+		t.Skip("Elasticsearch pages by Created alone")
+	}
+	resetState(t)
+	acct := accountID("ad005")
+	var want []uuid.UUID
+	for i := range 7 {
+		want = append(want, saveMeme(t, acct, i, withCreated(42)).ImageId)
+	}
+	var got []uuid.UUID
+	var key entity.ElasticSortKey
+	for range 5 {
+		res, next, err := testMetadata.GetByAccountIdOrderByCreated(context.Background(), []uuid.UUID{uuid.MustParse(acct)},
+			entity.SearchFilter{}, key, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, ids(res)...)
+		if len(res) < 3 {
+			break
+		}
+		key = next
+	}
+	slices.SortFunc(want, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	slices.SortFunc(got, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+// Duplicates by embedding: the threshold is on the (1+cos)/2 scale, a video
+// matches on its best slice, excluded ids are left out.
+func TestMetadata_DuplicatesByEmbedding(t *testing.T) {
+	resetState(t)
+	acct := accountID("ad006")
+	accounts := []uuid.UUID{uuid.MustParse(acct)}
+	near := saveMeme(t, acct, 1, withEmbeddings(unitVector(1)))
+	saveMeme(t, acct, 2, withEmbeddings(unitVector(2)))
+	video := saveMeme(t, acct, 3, withType(entity.VideoMetadataType), withEmbeddings(unitVector(3), unitVector(1)))
+
+	find := func(threshold float64, exclude []uuid.UUID, k int) []uuid.UUID {
+		res, _, err := testMetadata.GetDuplicatesByEmbeddingOrderByImageId(context.Background(), accounts,
+			embeddingOf(unitVector(1)), exclude, threshold, nil, k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids(res)
+	}
+	want := []uuid.UUID{near.ImageId, video.ImageId}
+	slices.SortFunc(want, func(a, b uuid.UUID) int { return slices.Compare([]byte(a.String()), []byte(b.String())) })
+	if got := find(0.95, nil, 30); !slices.Equal(got, want) {
+		t.Fatalf("threshold 0.95: got %v, want %v (by id)", got, want)
+	}
+	// An orthogonal vector scores (1+0)/2 = 0.5.
+	if got := find(0.49, nil, 30); len(got) != 3 {
+		t.Fatalf("threshold 0.49: got %v, want all three", got)
+	}
+	if got := find(0.95, []uuid.UUID{near.ImageId, video.ImageId}, 30); len(got) != 0 {
+		t.Fatalf("all matches excluded: got %v", got)
+	}
+	if got := find(0.95, nil, 1); len(got) != 1 {
+		t.Fatalf("k = 1: got %v", got)
+	}
+}
+
+func TestMetadata_DuplicatesByHash_EmptyHashMatchesNothing(t *testing.T) {
+	resetState(t)
+	acct := accountID("ad007")
+	accounts := []uuid.UUID{uuid.MustParse(acct)}
+	a := saveMeme(t, acct, 1, withHash("abc"))
+	saveMeme(t, acct, 2)
+
+	res, _, err := testMetadata.GetDuplicatesByHash(context.Background(), accounts, "", nil, nil, 10)
+	if err != nil || len(res) != 0 {
+		t.Fatalf("empty hash: got %v, %v", ids(res), err)
+	}
+	res, _, err = testMetadata.GetDuplicatesByHash(context.Background(), accounts, "abc", nil, nil, 10)
+	if err != nil || len(res) != 1 || res[0].ImageId != a.ImageId {
+		t.Fatalf("hash abc: got %v, %v", ids(res), err)
+	}
+}
+
+// Renaming a tag into one a meme has already keeps it once.
+func TestMetadata_RenameAndRemoveTag(t *testing.T) {
+	resetState(t)
+	acct := accountID("ad008")
+	ab := saveMeme(t, acct, 1, withTags("a", "b"))
+	ac := saveMeme(t, acct, 2, withTags("a", "c"))
+	ctx := context.Background()
+
+	if err := testMetadata.RenameTag(ctx, "a", "b"); err != nil {
+		t.Fatal(err)
+	}
+	if got := memeDoc(t, acct, ab.ImageId.String()).Tags; !slices.Equal(got, []string{"b"}) {
+		t.Fatalf("rename into an existing tag: %v", got)
+	}
+	got := memeDoc(t, acct, ac.ImageId.String()).Tags
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"b", "c"}) {
+		t.Fatalf("rename: %v", got)
+	}
+	if err := testMetadata.RemoveTag(ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if got := memeDoc(t, acct, ab.ImageId.String()).Tags; len(got) != 0 {
+		t.Fatalf("remove: %v", got)
+	}
+}
+
+func TestMetadata_ListUntagged_RandomAndDeleteByAccount(t *testing.T) {
+	resetState(t)
+	acct := accountID("ad009")
+	accounts := []uuid.UUID{uuid.MustParse(acct)}
+	ctx := context.Background()
+	untagged := saveMeme(t, acct, 1)
+	saveMeme(t, acct, 2, withTags("x"))
+	video := saveMeme(t, acct, 3, withTags("x"), withType(entity.VideoMetadataType))
+
+	account := uuid.MustParse(acct)
+	listed, _, err := testMetadata.List(ctx, entity.ListFilter{AccountId: &account, Untagged: true}, nil, 10)
+	if err != nil || len(listed) != 1 || listed[0].ImageId != untagged.ImageId {
+		t.Fatalf("untagged: got %v, %v", ids(listed), err)
+	}
+
+	vid := entity.VideoMetadataType
+	random, err := testMetadata.GetRandom(ctx, accounts, &vid)
+	if err != nil || random == nil || random.ImageId != video.ImageId {
+		t.Fatalf("random video: got %+v, %v", random, err)
+	}
+	if random.EmbeddingList == nil || len(random.EmbeddingList[0].Data) != mockEmbeddingDimensions {
+		t.Fatalf("random video: embeddings not read back: %+v", random.EmbeddingList)
+	}
+
+	if err := testMetadata.DeleteByAccountId(ctx, accounts); err != nil {
+		t.Fatal(err)
+	}
+	if random, err := testMetadata.GetRandom(ctx, accounts, nil); err != nil || random != nil {
+		t.Fatalf("after delete: got %+v, %v", random, err)
+	}
+}

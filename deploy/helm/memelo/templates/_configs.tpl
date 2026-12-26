@@ -100,6 +100,7 @@ temp-storage:
   Secure: {{ .Values.s3.secure }}
 
 metadata-db:
+  Backend: {{ .Values.metadataBackend | default "elastic" }}
   Elastic:
     Addresses:
     Username:
