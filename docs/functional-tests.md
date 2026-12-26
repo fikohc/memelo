@@ -9,7 +9,7 @@ cd services/<service> && go test ./tests/functional_test/
 | service | containers | tests |
 |---|---|---|
 | [auth-service](#auth-service) | Postgres | 6 |
-| [storage-service](#storage-service) | Postgres (ParadeDB), MinIO, Elasticsearch | 66 |
+| [storage-service](#storage-service) | Postgres (ParadeDB), MinIO, Elasticsearch | 67 |
 | [telegram-service](#telegram-service) | Postgres, MinIO | 16 |
 | [ffmpeg-service](#ffmpeg-service) | Postgres | 18 |
 | [youtube-service](#youtube-service) | Postgres | 17 |
@@ -59,6 +59,7 @@ TEST_METADATA_BACKEND=elastic go test ./tests/functional_test/
 | `TestCreateVideoJob_FansOutFfmpegRequestsAndJoins` | A video job sends its ffmpeg requests, waits without a lease, and continues once every response has arrived. |
 | `TestCreateVideoJob_FfmpegFails_RetriedThenFailed` | A failing ffmpeg answer is retried up to the attempt limit, then the job fails with the error. |
 | `TestCreateVideoJob_FrameEmbedder_EmbedsSliceFrames` | With an embedder that takes no video (OpenRouter), FRAMING asks ffmpeg for one frame per slice and EMBEDDING embeds those frames as images. |
+| `TestCreateVideo_EmbeddingsHaveSliceTimesInOrder` | A video's embeddings carry their slice's time range and follow the slices' order, with video and with frame embeddings. |
 | `TestCreateMemeJob_TransientLlmError_RetriedAndSucceeds` | A temporary LLM error is retried with backoff and the job still succeeds. |
 | `TestCreateMemeJob_LlmKeepsFailing_FailsAfterMaxAttempts` | An LLM that keeps failing fails the job after the attempt limit, without retrying forever. |
 | `TestSubmit_SameJobIdTwice_CreatesOneJob` | Submitting the same job id twice (a Kafka redelivery) creates one job. |
