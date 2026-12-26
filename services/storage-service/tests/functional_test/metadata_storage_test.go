@@ -2,11 +2,13 @@ package functional_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
 	"github.com/fikohc/memelo/storage-service/conf"
 	"github.com/fikohc/memelo/storage-service/entity"
+	"github.com/fikohc/memelo/storage-service/storage"
 	"github.com/google/uuid"
 )
 
@@ -301,5 +303,61 @@ func TestMetadata_ListUntagged_RandomAndDeleteByAccount(t *testing.T) {
 	}
 	if random, err := testMetadata.GetRandom(ctx, accounts, nil); err != nil || random != nil {
 		t.Fatalf("after delete: got %+v, %v", random, err)
+	}
+}
+
+// A meme read, saved back and renamed a tag of keeps its vectors: on
+// Elasticsearch 9 a read without them and a save would drop them
+// (TEST_ES_IMAGE=…:9.x for that backend).
+func TestMetadata_ReadAndSaveBack_KeepsVectors(t *testing.T) {
+	resetState(t)
+	ctx := context.Background()
+	acct := accountID("ad00a")
+	accounts := []uuid.UUID{uuid.MustParse(acct)}
+	m := saveMeme(t, acct, 7, withTags("old"), withType(entity.VideoMetadataType),
+		withEmbeddings(unitVector(7), unitVector(8)))
+
+	read := memeDoc(t, acct, m.ImageId.String())
+	for i, e := range read.EmbeddingList {
+		if len(e.Data) != mockEmbeddingDimensions {
+			t.Fatalf("read: embedding %d has %d values, want %d", i, len(e.Data), mockEmbeddingDimensions)
+		}
+	}
+	read.Result = "edited"
+	if err := testMetadata.SaveIfUnchanged(ctx, read); err != nil {
+		t.Fatalf("save back: %v", err)
+	}
+	if err := testMetadata.RenameTag(ctx, "old", "new"); err != nil {
+		t.Fatal(err)
+	}
+
+	after := memeDoc(t, acct, m.ImageId.String())
+	if len(after.EmbeddingList) != 2 {
+		t.Fatalf("after save: %d embeddings, want 2", len(after.EmbeddingList))
+	}
+	for i, e := range after.EmbeddingList {
+		if len(e.Data) != mockEmbeddingDimensions {
+			t.Fatalf("after save: embedding %d has %d values, want %d", i, len(e.Data), mockEmbeddingDimensions)
+		}
+	}
+	dups, _, err := testMetadata.GetDuplicatesByEmbeddingOrderByImageId(ctx, accounts, embeddingOf(unitVector(8)), nil, 0.95, nil, 5)
+	if err != nil || len(dups) != 1 || dups[0].ImageId != m.ImageId {
+		t.Fatalf("vector search after save: got %v, %v", ids(dups), err)
+	}
+}
+
+// Saving an embedding without its vector is refused, so a meme read
+// without them can't overwrite its stored vectors.
+func TestMetadata_Save_EmbeddingWithoutVector_Refused(t *testing.T) {
+	resetState(t)
+	ctx := context.Background()
+	acct := accountID("ad00b")
+	m := saveMeme(t, acct, 1)
+	m.EmbeddingList = append(m.EmbeddingList, entity.EmbeddingItem{Model: "test", Type: "image"})
+	if err := testMetadata.Save(ctx, m); !errors.Is(err, storage.ErrEmbeddingWithoutVector) {
+		t.Fatalf("save: err = %v, want ErrEmbeddingWithoutVector", err)
+	}
+	if got := memeDoc(t, acct, m.ImageId.String()); len(got.EmbeddingList) != 1 || len(got.EmbeddingList[0].Data) == 0 {
+		t.Fatalf("stored meme changed: %+v", got.EmbeddingList)
 	}
 }

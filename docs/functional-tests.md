@@ -9,7 +9,7 @@ cd services/<service> && go test ./tests/functional_test/
 | service | containers | tests |
 |---|---|---|
 | [auth-service](#auth-service) | Postgres | 6 |
-| [storage-service](#storage-service) | Postgres (ParadeDB), MinIO, Elasticsearch | 67 |
+| [storage-service](#storage-service) | Postgres (ParadeDB), MinIO, Elasticsearch | 69 |
 | [telegram-service](#telegram-service) | Postgres, MinIO | 16 |
 | [ffmpeg-service](#ffmpeg-service) | Postgres | 18 |
 | [youtube-service](#youtube-service) | Postgres | 17 |
@@ -34,6 +34,8 @@ The suite runs against one meme metadata backend: Postgres (ParadeDB) by default
 cd services/storage-service
 go test ./tests/functional_test/
 TEST_METADATA_BACKEND=elastic go test ./tests/functional_test/
+# Elasticsearch 9 leaves vectors out of _source by default:
+TEST_METADATA_BACKEND=elastic TEST_ES_IMAGE=elasticsearch:9.3.0 go test ./tests/functional_test/
 ```
 
 ### Metadata storage
@@ -48,6 +50,8 @@ TEST_METADATA_BACKEND=elastic go test ./tests/functional_test/
 | `TestMetadata_DuplicatesByHash_EmptyHashMatchesNothing` | An empty hash finds no duplicates; a hash finds the meme that has it. |
 | `TestMetadata_RenameAndRemoveTag` | Renaming a tag into one a meme already has keeps it once; removing a tag takes it out of every meme. |
 | `TestMetadata_ListUntagged_RandomAndDeleteByAccount` | The untagged listing, a random meme of a type (with its embeddings) and deleting an account's memes. |
+| `TestMetadata_ReadAndSaveBack_KeepsVectors` | A meme read, saved back and renamed a tag of keeps its vectors and is still found by vector search (on Elasticsearch 9 a read without them would drop them). |
+| `TestMetadata_Save_EmbeddingWithoutVector_Refused` | Saving an embedding without its vector is refused and leaves the stored meme as it was. |
 | `TestMetadataCopy_ElasticToPostgres` | The one-off copy keeps every field of every meme and can run twice (Elasticsearch run only). |
 
 ### Meme jobs (state machine)

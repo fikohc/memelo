@@ -36,6 +36,20 @@ var metadataMigrationFS embed.FS
 // was read.
 var ErrDocumentChanged = errors.New("metadata document changed since it was read")
 
+// ErrEmbeddingWithoutVector: a meme to save has an embedding without its
+// vector, as a document read without its vectors would have. Saving it would
+// drop the meme from vector search and duplicate detection.
+var ErrEmbeddingWithoutVector = errors.New("embedding without a vector")
+
+func checkEmbeddingVectors(file *entity.ElasticImageMetaData) error {
+	for i, emb := range file.EmbeddingList {
+		if len(emb.Data) == 0 {
+			return fmt.Errorf("save meme %s: embedding %d: %w", file.ImageId, i, ErrEmbeddingWithoutVector)
+		}
+	}
+	return nil
+}
+
 const imageIdField = "ImageId"
 const createdField = "Created"
 const scoreField = "_score"
@@ -181,6 +195,11 @@ type ElasticMetadataStorageServiceImpl struct {
 	indexName string
 	validate  *validator.Validate
 	slogger   *slog.Logger
+	// source is the _source option of every search: on Elasticsearch 9 and
+	// later it asks for the dense vectors, which exclude_source_vectors
+	// leaves out by default; a document read without them and saved back
+	// would lose them. nil (the default) on 8, which returns them.
+	source types.SourceConfig
 }
 
 func (e *ElasticMetadataStorageServiceImpl) GetByAccountIdOrderByCreated(
@@ -217,6 +236,7 @@ func (e *ElasticMetadataStorageServiceImpl) GetByAccountIdOrderByCreated(
 func (e *ElasticMetadataStorageServiceImpl) runQuery(ctx context.Context, q *types.Query, pageSize int, sortKey entity.ElasticSortKey) (*search.Response, error) {
 	searchRequest := e.client.Search().
 		Index(e.indexName).
+		Source_(e.source).
 		Query(q).
 		Sort(buildSortOptions(sortFieldsCreated, sortorder.Desc)...).
 		Size(pageSize)
@@ -237,34 +257,23 @@ func (e *ElasticMetadataStorageServiceImpl) GetAll(
 	sortKey entity.ElasticSortKey,
 	pageSize int,
 ) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
-	return e.getAll(ctx, sortKey, pageSize, false)
+	return e.getAll(ctx, sortKey, pageSize)
 }
 
-// GetAllWithVectors is GetAll with the embedding vectors. Elasticsearch 9
-// leaves dense vectors out of _source unless asked (exclude_source_vectors);
-// version 8 returns them and doesn't know the option. For the metadata copy.
+// GetAllWithVectors is GetAll, for the metadata copy: every read returns the
+// vectors.
 func (e *ElasticMetadataStorageServiceImpl) GetAllWithVectors(
 	ctx context.Context,
 	sortKey entity.ElasticSortKey,
 	pageSize int,
 ) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
-	info, err := e.client.Info().Do(ctx)
-	if err != nil {
-		return nil, nil, fmt.Errorf("GetAllWithVectors: read elasticsearch version failed: %w", err)
-	}
-	major, _, _ := strings.Cut(info.Version.Int, ".")
-	n, err := strconv.Atoi(major)
-	if err != nil {
-		return nil, nil, fmt.Errorf("GetAllWithVectors: elasticsearch version %q: %w", info.Version.Int, err)
-	}
-	return e.getAll(ctx, sortKey, pageSize, n >= 9)
+	return e.getAll(ctx, sortKey, pageSize)
 }
 
 func (e *ElasticMetadataStorageServiceImpl) getAll(
 	ctx context.Context,
 	sortKey entity.ElasticSortKey,
 	pageSize int,
-	includeVectors bool,
 ) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
 	e.slogger.InfoContext(ctx, "ElasticMetadataStorageServiceImpl.GetAll start",
 		"sortKey", sortKey,
@@ -273,11 +282,9 @@ func (e *ElasticMetadataStorageServiceImpl) getAll(
 
 	searchRequest := e.client.Search().
 		Index(e.indexName).
+		Source_(e.source).
 		Sort(buildSortOptions(sortFieldsImageId, sortorder.Asc)...).
 		Size(pageSize)
-	if includeVectors {
-		searchRequest = searchRequest.Source_(map[string]any{"exclude_vectors": false})
-	}
 
 	if vals := searchAfterValues(sortKey); len(vals) > 0 {
 		searchRequest = searchRequest.SearchAfter(vals...)
@@ -316,6 +323,7 @@ func (e *ElasticMetadataStorageServiceImpl) List(
 
 	searchRequest := e.client.Search().
 		Index(e.indexName).
+		Source_(e.source).
 		Query(&types.Query{Bool: boolQuery}).
 		Sort(buildSortOptions(sortFieldsImageId, sortorder.Asc)...).
 		Size(pageSize)
@@ -362,6 +370,7 @@ func (e *ElasticMetadataStorageServiceImpl) GetDuplicatesByEmbeddingOrderByImage
 
 	searchReq := e.client.Search().
 		Index(e.indexName).
+		Source_(e.source).
 		Knn(*knnQuery).
 		Sort(buildSortOptions(sortFieldsImageId, sortorder.Asc)...).
 		TrackScores(true).
@@ -450,6 +459,7 @@ func (e *ElasticMetadataStorageServiceImpl) GetById(ctx context.Context, account
 
 	result, err := e.client.Search().
 		Index(e.indexName).
+		Source_(e.source).
 		Query(query).
 		SeqNoPrimaryTerm(true).
 		Do(ctx)
@@ -501,6 +511,7 @@ func (e *ElasticMetadataStorageServiceImpl) GetDuplicatesByHash(
 
 	searchRequest := e.client.Search().
 		Index(e.indexName).
+		Source_(e.source).
 		Query(query).
 		Sort(buildSortOptions(sortFieldsImageId, sortorder.Desc)...).
 		Size(pageSize)
@@ -552,6 +563,7 @@ func (e *ElasticMetadataStorageServiceImpl) SearchHybridOrderByScore(
 
 	searchReq := e.client.Search().
 		Index(e.indexName).
+		Source_(e.source).
 		Query(bm25Query).
 		Knn(*knnQuery).
 		Sort(buildSortOptions(sortFieldsScore, sortorder.Desc)...).
@@ -595,6 +607,9 @@ func (e *ElasticMetadataStorageServiceImpl) SaveIfUnchanged(ctx context.Context,
 }
 
 func (e *ElasticMetadataStorageServiceImpl) save(ctx context.Context, file *entity.ElasticImageMetaData, ifUnchanged bool) error {
+	if err := checkEmbeddingVectors(file); err != nil {
+		return err
+	}
 	file.Updated = time.Now().UnixMicro()
 
 	req := e.client.
@@ -801,6 +816,7 @@ func (e *ElasticMetadataStorageServiceImpl) GetRandom(
 
 	countResp, err := e.client.Search().
 		Index(e.indexName).
+		Source_(e.source).
 		Query(query).
 		Size(0).
 		Do(ctx)
@@ -815,6 +831,7 @@ func (e *ElasticMetadataStorageServiceImpl) GetRandom(
 	offset := rand.Intn(int(total))
 	resp, err := e.client.Search().
 		Index(e.indexName).
+		Source_(e.source).
 		Query(query).
 		From(offset).
 		Size(1).
@@ -874,13 +891,39 @@ func NewElasticMetadataStorage(
 		return nil, fmt.Errorf("create metadata migrator failed: %w", err)
 	}
 
+	source, err := vectorSourceConfig(context.Background(), es8)
+	if err != nil {
+		return nil, err
+	}
+	logger.InfoContext(context.Background(), "Elastic source option", "requestVectors", source != nil)
+
 	return &ElasticMetadataStorageServiceImpl{
 		ElasticMigrator: migrator,
 		client:          es8,
 		indexName:       config.Index,
 		validate:        validate,
 		slogger:         logger,
+		source:          source,
 	}, nil
+}
+
+// vectorSourceConfig is the _source option that returns the dense vectors:
+// exclude_vectors false from Elasticsearch 9 on, nil (the default) before,
+// where the option is unknown and the vectors are returned anyway.
+func vectorSourceConfig(ctx context.Context, client *elasticsearch8.TypedClient) (types.SourceConfig, error) {
+	info, err := client.Info().Do(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read elasticsearch version failed: %w", err)
+	}
+	major, _, _ := strings.Cut(info.Version.Int, ".")
+	n, err := strconv.Atoi(major)
+	if err != nil {
+		return nil, fmt.Errorf("elasticsearch version %q: %w", info.Version.Int, err)
+	}
+	if n >= 9 {
+		return map[string]any{"exclude_vectors": false}, nil
+	}
+	return nil, nil
 }
 
 // NewMetadataStorageService is the backend metadata-db.Backend names. Both

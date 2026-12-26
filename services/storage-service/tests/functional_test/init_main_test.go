@@ -32,7 +32,8 @@ const (
 
 // testMetadataBackend is the metadata backend under test: TEST_METADATA_BACKEND
 // (elastic | postgres), postgres by default. Run the suite once per backend
-// while both exist.
+// while both exist. TEST_ES_IMAGE overrides the Elasticsearch image, e.g. a
+// 9.x one, which leaves vectors out of _source by default.
 var testMetadataBackend = func() string {
 	if b := os.Getenv("TEST_METADATA_BACKEND"); b != "" {
 		return b
@@ -65,8 +66,11 @@ func TestMain(m *testing.M) {
 	// Start Elasticsearch, only for its backend
 	var esAddress string
 	if testMetadataBackend == conf.MetadataBackendElastic {
-		esContainer, err := tcElastic.Run(ctx,
-			"docker.elastic.co/elasticsearch/elasticsearch:8.16.2",
+		esImage := os.Getenv("TEST_ES_IMAGE")
+		if esImage == "" {
+			esImage = "docker.elastic.co/elasticsearch/elasticsearch:8.16.2"
+		}
+		esContainer, err := tcElastic.Run(ctx, esImage,
 			testcontainers.WithEnv(map[string]string{
 				"xpack.security.enabled": "false",
 			}),
