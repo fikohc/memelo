@@ -137,7 +137,7 @@ embedder:
   provider: gemini
   gemini:
     apiEndpoint: ""
-    model: "gemini-embedding-2-preview"
+    model: "gemini-embedding-2"
   openrouter:
     apiEndpoint: ""
     model: ""
