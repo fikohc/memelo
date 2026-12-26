@@ -952,7 +952,7 @@ func (e *ElasticMetadataStorageServiceImpl) RenameTag(ctx context.Context, oldNa
 }
 
 func (e *ElasticMetadataStorageServiceImpl) RemoveTag(ctx context.Context, name string) error {
-	return e.updateTagged(ctx, name, removeTagScript, map[string]string{"name": name})
+	return e.updateTagged(ctx, name, removeTagScript, map[string]string{argName: name})
 }
 
 // updateTagged runs script on every meme that has the tag.

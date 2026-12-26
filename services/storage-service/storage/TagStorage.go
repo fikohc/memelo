@@ -67,7 +67,7 @@ func (s *tagStorage) List(ctx context.Context) ([]entity.Tag, error) {
 }
 
 func (s *tagStorage) GetById(ctx context.Context, id uuid.UUID) (*entity.Tag, error) {
-	return s.one(ctx, "get", getTagSql, map[string]any{"id": id})
+	return s.one(ctx, "get", getTagSql, map[string]any{argId: id})
 }
 
 func (s *tagStorage) Create(ctx context.Context, tag entity.Tag) (*entity.Tag, error) {
@@ -79,12 +79,12 @@ func (s *tagStorage) Update(ctx context.Context, tag entity.Tag) (*entity.Tag, e
 }
 
 func (s *tagStorage) Delete(ctx context.Context, id uuid.UUID) (*entity.Tag, error) {
-	return s.one(ctx, "delete", deleteTagSql, map[string]any{"id": id})
+	return s.one(ctx, "delete", deleteTagSql, map[string]any{argId: id})
 }
 
 func tagArgs(tag entity.Tag) map[string]any {
 	return map[string]any{
-		"id": tag.Id, "name": tag.Name, "description": tag.Description, "threshold": tag.Threshold,
+		argId: tag.Id, argName: tag.Name, "description": tag.Description, "threshold": tag.Threshold,
 	}
 }
 

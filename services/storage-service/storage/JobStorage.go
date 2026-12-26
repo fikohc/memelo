@@ -217,6 +217,11 @@ const (
 	argTerminal = "terminal"
 	argPending  = "pending"
 	argSent     = "sent"
+	argAccounts = "accounts"
+	argType     = "type"
+	argTags     = "tags"
+	argAfter    = "after"
+	argName     = "name"
 )
 
 type JobStorageImpl struct {
