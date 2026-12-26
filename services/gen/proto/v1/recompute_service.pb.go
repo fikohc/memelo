@@ -170,10 +170,11 @@ func (x *RecomputeOptions) GetComputeTags() bool {
 	return false
 }
 
-// RecomputeRequest recomputes one meme of the account from its stored original.
+// RecomputeRequest recomputes one meme of one of the accounts from its stored
+// original. The job runs as the account the meme belongs to.
 type RecomputeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	AccountIds    []string               `protobuf:"bytes,1,rep,name=account_ids,json=accountIds,proto3" json:"account_ids,omitempty"`
 	MemeId        string                 `protobuf:"bytes,2,opt,name=meme_id,json=memeId,proto3" json:"meme_id,omitempty"`
 	Options       *RecomputeOptions      `protobuf:"bytes,3,opt,name=options,proto3" json:"options,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -210,11 +211,11 @@ func (*RecomputeRequest) Descriptor() ([]byte, []int) {
 	return file_proto_v1_recompute_service_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *RecomputeRequest) GetAccountId() string {
+func (x *RecomputeRequest) GetAccountIds() []string {
 	if x != nil {
-		return x.AccountId
+		return x.AccountIds
 	}
-	return ""
+	return nil
 }
 
 func (x *RecomputeRequest) GetMemeId() string {
@@ -364,10 +365,10 @@ const file_proto_v1_recompute_service_proto_rawDesc = "" +
 	"\x10check_duplicates\x18\x05 \x01(\bR\x0fcheckDuplicates\x120\n" +
 	"\x14update_storage_items\x18\x06 \x01(\bR\x12updateStorageItems\x122\n" +
 	"\x15include_manual_edited\x18\a \x01(\bR\x13includeManualEdited\x12!\n" +
-	"\fcompute_tags\x18\b \x01(\bR\vcomputeTags\"\x87\x01\n" +
-	"\x10RecomputeRequest\x12\x1d\n" +
-	"\n" +
-	"account_id\x18\x01 \x01(\tR\taccountId\x12\x17\n" +
+	"\fcompute_tags\x18\b \x01(\bR\vcomputeTags\"\x89\x01\n" +
+	"\x10RecomputeRequest\x12\x1f\n" +
+	"\vaccount_ids\x18\x01 \x03(\tR\n" +
+	"accountIds\x12\x17\n" +
 	"\ameme_id\x18\x02 \x01(\tR\x06memeId\x12;\n" +
 	"\aoptions\x18\x03 \x01(\v2!.proto.memelo.v1.RecomputeOptionsR\aoptions\"%\n" +
 	"\fRecomputeJob\x12\x15\n" +

@@ -13,7 +13,7 @@ import (
 func editTags(t *testing.T, acct, id string, tags ...string) (*v1.MemeDto, error) {
 	t.Helper()
 	resp, err := testClient().UpdateMeme(context.Background(), &v1.UpdateMemeRequest{
-		AccountId: acct, Id: id, Tags: &v1.TagNames{Names: tags},
+		AccountIds: []string{acct}, Id: id, Tags: &v1.TagNames{Names: tags},
 	})
 	return resp.GetResult(), err
 }

@@ -80,7 +80,7 @@ func (c *TestClient) createMeme(ctx context.Context, accountID string, media ent
 	if res.Status == entity.JobStatusDuplicate {
 		status = v1.CreateMemeStatus_STATUS_DUPLICATE
 	}
-	meme, err := c.search.GetMeme(ctx, &v1.GetMemeRequest{AccountId: accountID, Id: res.Result.MemeId.String()})
+	meme, err := c.search.GetMeme(ctx, &v1.GetMemeRequest{AccountIds: []string{accountID}, Id: res.Result.MemeId.String()})
 	if err != nil {
 		return nil, fmt.Errorf("get created meme: %w", err)
 	}
@@ -105,7 +105,7 @@ func (c *TestClient) UpdateMediaFromBytes(ctx context.Context, accountID, memeID
 	if _, err := runJob(ctx, updateMediaJob(accountId, memeId, media, field, input)); err != nil {
 		return nil, err
 	}
-	meme, err := c.search.GetMeme(ctx, &v1.GetMemeRequest{AccountId: accountID, Id: memeID})
+	meme, err := c.search.GetMeme(ctx, &v1.GetMemeRequest{AccountIds: []string{accountID}, Id: memeID})
 	if err != nil {
 		return nil, fmt.Errorf("get updated meme: %w", err)
 	}
@@ -197,12 +197,12 @@ func (c *TestClient) SearchMemeWithType(ctx context.Context, accountID, query st
 }
 
 func (c *TestClient) DeleteAll(ctx context.Context, accountID string) error {
-	_, err := c.search.DeleteAll(ctx, &v1.DeleteAllRequest{AccountId: accountID})
+	_, err := c.search.DeleteAll(ctx, &v1.DeleteAllRequest{AccountIds: []string{accountID}})
 	return err
 }
 
 func (c *TestClient) DeleteMeme(ctx context.Context, accountID, memeID string) error {
-	_, err := c.search.DeleteMeme(ctx, &v1.DeleteMemeRequest{AccountId: accountID, Id: memeID})
+	_, err := c.search.DeleteMeme(ctx, &v1.DeleteMemeRequest{AccountIds: []string{accountID}, Id: memeID})
 	return err
 }
 
@@ -244,7 +244,7 @@ func (c *TestClient) SearchMemeWithTags(ctx context.Context, accountID, query st
 }
 
 func (c *TestClient) GetMeme(ctx context.Context, accountID, memeID string) (*v1.MemeDto, error) {
-	resp, err := c.search.GetMeme(ctx, &v1.GetMemeRequest{AccountId: accountID, Id: memeID})
+	resp, err := c.search.GetMeme(ctx, &v1.GetMemeRequest{AccountIds: []string{accountID}, Id: memeID})
 	if err != nil {
 		return nil, err
 	}

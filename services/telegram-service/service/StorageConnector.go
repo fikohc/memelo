@@ -45,8 +45,8 @@ type StorageConnectorImpl struct {
 
 func (s *StorageConnectorImpl) DeleteMeme(ctx context.Context, accountId uuid.UUID, memeId uuid.UUID) error {
 	_, err := s.cl.DeleteMeme(ctx, &v1.DeleteMemeRequest{
-		AccountId: accountId.String(),
-		Id:        memeId.String(),
+		AccountIds: []string{accountId.String()},
+		Id:         memeId.String(),
 	})
 	if err != nil {
 		return fmt.Errorf("DeleteMeme failed: accountId=%s memeId=%s %w", accountId, memeId, err)
@@ -112,7 +112,7 @@ func (s *StorageConnectorImpl) ProcessSearchQuery(
 }
 
 func (s *StorageConnectorImpl) GetMeme(ctx context.Context, accountId uuid.UUID, memeId uuid.UUID) (*entity.MemeCreateResult, error) {
-	response, err := s.cl.GetMeme(ctx, &v1.GetMemeRequest{AccountId: accountId.String(), Id: memeId.String()})
+	response, err := s.cl.GetMeme(ctx, &v1.GetMemeRequest{AccountIds: []string{accountId.String()}, Id: memeId.String()})
 	if err != nil {
 		return nil, fmt.Errorf("storageService: get meme failed: memeId=%s: %w", memeId, err)
 	}
@@ -165,8 +165,8 @@ func (s *StorageConnectorImpl) GetRandomMeme(ctx context.Context, accountId uuid
 
 func (s *StorageConnectorImpl) StartRecomputeById(ctx context.Context, accountId uuid.UUID, memeId uuid.UUID) error {
 	_, err := s.recomputeCl.StartRecompute(ctx, &v1.RecomputeRequest{
-		AccountId: accountId.String(),
-		MemeId:    memeId.String(),
+		AccountIds: []string{accountId.String()},
+		MemeId:     memeId.String(),
 		Options: &v1.RecomputeOptions{
 			ComputeExtractor:   true,
 			ComputeEmbedding:   true,

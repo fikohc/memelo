@@ -20,6 +20,24 @@ type MemeResponse struct {
 	Edited          bool     `json:"edited"`
 	Tags            []string `json:"tags"`
 	TagsEdited      bool     `json:"tags_edited"`
+	// Editable: the meme is in the logged-in user's own account, so they may
+	// change and delete it.
+	Editable bool `json:"editable"`
+}
+
+// UserResponse is a logged-in user.
+type UserResponse struct {
+	UserId   string `json:"user_id"`
+	Username string `json:"username"`
+}
+
+// MeResponse is the logged-in user; user is null for an anonymous visitor.
+type MeResponse struct {
+	User *UserResponse `json:"user"`
+}
+
+func userToResponse(p service.Principal) UserResponse {
+	return UserResponse{UserId: p.UserId.String(), Username: p.Username}
 }
 
 type TagResponse struct {
@@ -47,7 +65,7 @@ type UploadUrlResponse struct {
 	Token      string            `json:"token"`
 }
 
-func memeToResponse(m service.MemeResult) MemeResponse {
+func memeToResponse(m service.MemeResult, editable bool) MemeResponse {
 	return MemeResponse{
 		Id:              m.Id,
 		Caption:         m.Caption,
@@ -66,6 +84,7 @@ func memeToResponse(m service.MemeResult) MemeResponse {
 		Edited:          m.Edited,
 		Tags:            nonNil(m.Tags),
 		TagsEdited:      m.TagsEdited,
+		Editable:        editable,
 	}
 }
 
@@ -85,10 +104,10 @@ func nonNil(s []string) []string {
 	return s
 }
 
-func searchToResponse(s *service.SearchResult) SearchResponse {
+func searchToResponse(s *service.SearchResult, editable func(service.MemeResult) bool) SearchResponse {
 	memes := make([]MemeResponse, len(s.Memes))
 	for i, m := range s.Memes {
-		memes[i] = memeToResponse(m)
+		memes[i] = memeToResponse(m, editable(m))
 	}
 	resp := SearchResponse{Memes: memes}
 	if s.NextPage != nil {
@@ -126,7 +145,7 @@ type JobResponse struct {
 	Meme      *MemeResponse `json:"meme,omitempty"`
 }
 
-func jobToResponse(j *service.JobResult) JobResponse {
+func jobToResponse(j *service.JobResult, editable func(service.MemeResult) bool) JobResponse {
 	resp := JobResponse{
 		Id:        j.Id,
 		Type:      j.Type,
@@ -138,7 +157,7 @@ func jobToResponse(j *service.JobResult) JobResponse {
 		MemeId:    j.MemeId,
 	}
 	if j.Meme != nil {
-		m := memeToResponse(*j.Meme)
+		m := memeToResponse(*j.Meme, editable(*j.Meme))
 		resp.Meme = &m
 	}
 	return resp

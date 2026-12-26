@@ -14,9 +14,10 @@ import (
 const exportPageSize = 100
 
 type ExportService interface {
-	// Export streams a "ready to pack" dtos of all exists images in database with metadataService
+	// Export streams a "ready to pack" dtos of all exists images in database with metadataService.
+	// accountIds limits it to those accounts (nil: all); id to one meme of them.
 	Export(ctx context.Context,
-		accountId *uuid.UUID,
+		accountIds []uuid.UUID,
 		id *uuid.UUID,
 		callback func(ctx context.Context, items []ExportItem) error,
 	) error
@@ -36,12 +37,12 @@ type ExportServiceImpl struct {
 
 func (e *ExportServiceImpl) Export(
 	ctx context.Context,
-	accountId *uuid.UUID,
+	accountIds []uuid.UUID,
 	id *uuid.UUID,
 	callback func(ctx context.Context, items []ExportItem) error,
 ) error {
 	if id != nil {
-		item, err := e.metadataStorageService.GetById(ctx, []uuid.UUID{*accountId}, *id)
+		item, err := e.metadataStorageService.GetById(ctx, accountIds, *id)
 		if err != nil {
 			return fmt.Errorf("export: query metadataService item failed: %w", err)
 		}
@@ -63,8 +64,8 @@ func (e *ExportServiceImpl) Export(
 		var nextKey entity.ElasticSortKey
 		var err error
 
-		if accountId != nil {
-			page, nextKey, err = e.metadataStorageService.GetByAccountIdOrderByCreated(ctx, []uuid.UUID{*accountId}, entity.SearchFilter{}, sortKey, exportPageSize)
+		if len(accountIds) > 0 {
+			page, nextKey, err = e.metadataStorageService.GetByAccountIdOrderByCreated(ctx, accountIds, entity.SearchFilter{}, sortKey, exportPageSize)
 		} else {
 			page, nextKey, err = e.metadataStorageService.GetAll(ctx, sortKey, exportPageSize)
 		}

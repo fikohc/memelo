@@ -31,6 +31,8 @@ type MemeResult struct {
 	Tags []string `json:"tags"`
 	// TagsEdited: the tags were edited by hand.
 	TagsEdited bool `json:"tags_edited"`
+	// AccountId is the account the meme belongs to.
+	AccountId string `json:"account_id"`
 }
 
 // TagResult is a tag of the vocabulary.
@@ -59,12 +61,14 @@ type SearchResult struct {
 	NextPage *Pagination  `json:"next_page"`
 }
 
+// StorageProxy is storage-service's memes. Every call finds memes only in
+// accountIds; a meme of another account is not found (connect.CodeNotFound).
 type StorageProxy interface {
 	// Search finds memes matching the query that have all the tags.
-	Search(ctx context.Context, accountId, query string, tags []string, metadataType *string, afterId *Pagination, limit int32) (*SearchResult, error)
-	GetMeme(ctx context.Context, accountId, id string) (*MemeResult, error)
-	UpdateMeme(ctx context.Context, accountId, id string, params UpdateParams) (*MemeResult, error)
-	DeleteMeme(ctx context.Context, accountId, id string) error
+	Search(ctx context.Context, accountIds []string, query string, tags []string, metadataType *string, afterId *Pagination, limit int32) (*SearchResult, error)
+	GetMeme(ctx context.Context, accountIds []string, id string) (*MemeResult, error)
+	UpdateMeme(ctx context.Context, accountIds []string, id string, params UpdateParams) (*MemeResult, error)
+	DeleteMeme(ctx context.Context, accountIds []string, id string) error
 	// ListTags is the tag vocabulary.
 	ListTags(ctx context.Context) ([]TagResult, error)
 }
@@ -83,9 +87,9 @@ func NewStorageProxy(cfg *conf.Config) (StorageProxy, error) {
 	}, nil
 }
 
-func (s *storageProxy) Search(ctx context.Context, accountId, query string, tags []string, metadataType *string, afterId *Pagination, limit int32) (*SearchResult, error) {
+func (s *storageProxy) Search(ctx context.Context, accountIds []string, query string, tags []string, metadataType *string, afterId *Pagination, limit int32) (*SearchResult, error) {
 	req := &v1.SearchMemeRequest{
-		AccountIds: []string{accountId},
+		AccountIds: accountIds,
 		Query:      query,
 		Tags:       tags,
 		PageSize:   limit,
@@ -118,8 +122,8 @@ func (s *storageProxy) Search(ctx context.Context, accountId, query string, tags
 	return result, nil
 }
 
-func (s *storageProxy) GetMeme(ctx context.Context, accountId, id string) (*MemeResult, error) {
-	resp, err := s.searchCl.GetMeme(ctx, &v1.GetMemeRequest{AccountId: accountId, Id: id})
+func (s *storageProxy) GetMeme(ctx context.Context, accountIds []string, id string) (*MemeResult, error) {
+	resp, err := s.searchCl.GetMeme(ctx, &v1.GetMemeRequest{AccountIds: accountIds, Id: id})
 	if err != nil {
 		return nil, fmt.Errorf("get meme failed: %w", err)
 	}
@@ -127,10 +131,10 @@ func (s *storageProxy) GetMeme(ctx context.Context, accountId, id string) (*Meme
 	return &result, nil
 }
 
-func (s *storageProxy) UpdateMeme(ctx context.Context, accountId, id string, params UpdateParams) (*MemeResult, error) {
+func (s *storageProxy) UpdateMeme(ctx context.Context, accountIds []string, id string, params UpdateParams) (*MemeResult, error) {
 	req := &v1.UpdateMemeRequest{
-		Id:        id,
-		AccountId: accountId,
+		Id:         id,
+		AccountIds: accountIds,
 	}
 	req.Caption = params.Caption
 	req.OnScreenText = params.OnScreenText
@@ -148,8 +152,8 @@ func (s *storageProxy) UpdateMeme(ctx context.Context, accountId, id string, par
 	return &result, nil
 }
 
-func (s *storageProxy) DeleteMeme(ctx context.Context, accountId, id string) error {
-	_, err := s.searchCl.DeleteMeme(ctx, &v1.DeleteMemeRequest{AccountId: accountId, Id: id})
+func (s *storageProxy) DeleteMeme(ctx context.Context, accountIds []string, id string) error {
+	_, err := s.searchCl.DeleteMeme(ctx, &v1.DeleteMemeRequest{AccountIds: accountIds, Id: id})
 	if err != nil {
 		return fmt.Errorf("delete meme failed: %w", err)
 	}
@@ -169,6 +173,7 @@ func dtoToResult(dto *v1.MemeDto) MemeResult {
 		AudioTranscript: dto.GetAudioTranscript(),
 		AudioTrack:      dto.GetAudioTrack(),
 		Tags:            dto.GetTags(),
+		AccountId:       dto.GetAccountId(),
 	}
 	if thumb := dto.GetImageThumbnail(); thumb != nil {
 		r.ThumbnailURL = thumb.GetUrl()

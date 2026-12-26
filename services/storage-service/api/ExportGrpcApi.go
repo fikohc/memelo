@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -19,18 +20,23 @@ type ExportServiceApi struct {
 }
 
 func (e ExportServiceApi) ExportImages(ctx context.Context, request *v1.ExportRequest, c *connect.ServerStream[v1.ExportResponseChunk]) error {
-	var accountId *uuid.UUID
+	var accountIds []uuid.UUID
 	var id *uuid.UUID
 	var err error
 
-	accountId, err = helper.AccountIdUuid(request)
-	if err != nil {
-		return fmt.Errorf("account id uuid: %w", err)
+	// No account ids exports every account.
+	if len(request.AccountIds) > 0 {
+		if accountIds, err = parseAccountIds(request.AccountIds); err != nil {
+			return connect.NewError(connect.CodeInvalidArgument, err)
+		}
 	}
 
 	id, err = helper.IdUuid(request)
 	if err != nil {
-		return fmt.Errorf("account id uuid: %w", err)
+		return fmt.Errorf("id uuid: %w", err)
+	}
+	if id != nil && len(accountIds) == 0 {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("account_ids are required to export one meme"))
 	}
 
 	e.slogger.InfoContext(ctx, "Export: started")
@@ -84,7 +90,7 @@ func (e ExportServiceApi) ExportImages(ctx context.Context, request *v1.ExportRe
 		return nil
 	}
 
-	err = e.service.Export(ctx, accountId, id, callback)
+	err = e.service.Export(ctx, accountIds, id, callback)
 	if err != nil {
 		return fmt.Errorf("export failed: %w", err)
 	}

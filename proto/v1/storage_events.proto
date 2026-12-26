@@ -20,6 +20,8 @@ message StorageJobRequestEvent {
   // request with the job_id of an existing job runs nothing new; for a
   // finished job its result is published again.
   string job_id = 1;
+  // account_id is the one account the job acts as: create_meme stores the
+  // meme in it; update_media and recompute find the meme only in it.
   string account_id = 2;
   oneof request {
     CreateMeme create_meme = 3;

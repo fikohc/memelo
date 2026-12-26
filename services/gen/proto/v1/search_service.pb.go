@@ -373,9 +373,10 @@ func (x *CreateMemeResponse) GetStatus() CreateMemeStatus {
 }
 
 type GetMemeRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	AccountId     string                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// account_ids: the meme is found only if it belongs to one of them.
+	AccountIds    []string `protobuf:"bytes,2,rep,name=account_ids,json=accountIds,proto3" json:"account_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -417,11 +418,11 @@ func (x *GetMemeRequest) GetId() string {
 	return ""
 }
 
-func (x *GetMemeRequest) GetAccountId() string {
+func (x *GetMemeRequest) GetAccountIds() []string {
 	if x != nil {
-		return x.AccountId
+		return x.AccountIds
 	}
-	return ""
+	return nil
 }
 
 type GetMemeResponse struct {
@@ -469,9 +470,10 @@ func (x *GetMemeResponse) GetResult() *MemeDto {
 }
 
 type DeleteMemeRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// account_ids: the meme is deleted only if it belongs to one of them.
+	AccountIds    []string `protobuf:"bytes,1,rep,name=account_ids,json=accountIds,proto3" json:"account_ids,omitempty"`
+	Id            string   `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -506,11 +508,11 @@ func (*DeleteMemeRequest) Descriptor() ([]byte, []int) {
 	return file_proto_v1_search_service_proto_rawDescGZIP(), []int{7}
 }
 
-func (x *DeleteMemeRequest) GetAccountId() string {
+func (x *DeleteMemeRequest) GetAccountIds() []string {
 	if x != nil {
-		return x.AccountId
+		return x.AccountIds
 	}
-	return ""
+	return nil
 }
 
 func (x *DeleteMemeRequest) GetId() string {
@@ -573,7 +575,8 @@ type UpdateMemeRequest struct {
 	AudioTrack         *string                `protobuf:"bytes,5,opt,name=audio_track,json=audioTrack,proto3,oneof" json:"audio_track,omitempty"`
 	Original           *MediaDataDto          `protobuf:"bytes,6,opt,name=original,proto3,oneof" json:"original,omitempty"`
 	Thumbnail          *MediaDataDto          `protobuf:"bytes,7,opt,name=thumbnail,proto3,oneof" json:"thumbnail,omitempty"`
-	AccountId          string                 `protobuf:"bytes,8,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	// account_ids: the meme is updated only if it belongs to one of them.
+	AccountIds []string `protobuf:"bytes,8,rep,name=account_ids,json=accountIds,proto3" json:"account_ids,omitempty"`
 	// tags, when set, replace the meme's tags and mark them hand-edited, so
 	// automatic tagging keeps them. Added names must be in the vocabulary.
 	Tags          *TagNames `protobuf:"bytes,9,opt,name=tags,proto3,oneof" json:"tags,omitempty"`
@@ -660,11 +663,11 @@ func (x *UpdateMemeRequest) GetThumbnail() *MediaDataDto {
 	return nil
 }
 
-func (x *UpdateMemeRequest) GetAccountId() string {
+func (x *UpdateMemeRequest) GetAccountIds() []string {
 	if x != nil {
-		return x.AccountId
+		return x.AccountIds
 	}
-	return ""
+	return nil
 }
 
 func (x *UpdateMemeRequest) GetTags() *TagNames {
@@ -891,19 +894,19 @@ const file_proto_v1_search_service_proto_rawDesc = "" +
 	"\x06_video\"\x81\x01\n" +
 	"\x12CreateMemeResponse\x120\n" +
 	"\x06result\x18\x01 \x01(\v2\x18.proto.memelo.v1.MemeDtoR\x06result\x129\n" +
-	"\x06status\x18\x02 \x01(\x0e2!.proto.memelo.v1.CreateMemeStatusR\x06status\"?\n" +
+	"\x06status\x18\x02 \x01(\x0e2!.proto.memelo.v1.CreateMemeStatusR\x06status\"A\n" +
 	"\x0eGetMemeRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
-	"\n" +
-	"account_id\x18\x02 \x01(\tR\taccountId\"C\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
+	"\vaccount_ids\x18\x02 \x03(\tR\n" +
+	"accountIds\"C\n" +
 	"\x0fGetMemeResponse\x120\n" +
-	"\x06result\x18\x01 \x01(\v2\x18.proto.memelo.v1.MemeDtoR\x06result\"B\n" +
-	"\x11DeleteMemeRequest\x12\x1d\n" +
-	"\n" +
-	"account_id\x18\x01 \x01(\tR\taccountId\x12\x0e\n" +
+	"\x06result\x18\x01 \x01(\v2\x18.proto.memelo.v1.MemeDtoR\x06result\"D\n" +
+	"\x11DeleteMemeRequest\x12\x1f\n" +
+	"\vaccount_ids\x18\x01 \x03(\tR\n" +
+	"accountIds\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"$\n" +
 	"\x12DeleteMemeResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x89\x04\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x8b\x04\n" +
 	"\x11UpdateMemeRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12)\n" +
 	"\x0eon_screen_text\x18\x02 \x01(\tH\x00R\fonScreenText\x88\x01\x01\x124\n" +
@@ -912,9 +915,9 @@ const file_proto_v1_search_service_proto_rawDesc = "" +
 	"\vaudio_track\x18\x05 \x01(\tH\x03R\n" +
 	"audioTrack\x88\x01\x01\x12>\n" +
 	"\boriginal\x18\x06 \x01(\v2\x1d.proto.memelo.v1.MediaDataDtoH\x04R\boriginal\x88\x01\x01\x12@\n" +
-	"\tthumbnail\x18\a \x01(\v2\x1d.proto.memelo.v1.MediaDataDtoH\x05R\tthumbnail\x88\x01\x01\x12\x1d\n" +
-	"\n" +
-	"account_id\x18\b \x01(\tR\taccountId\x122\n" +
+	"\tthumbnail\x18\a \x01(\v2\x1d.proto.memelo.v1.MediaDataDtoH\x05R\tthumbnail\x88\x01\x01\x12\x1f\n" +
+	"\vaccount_ids\x18\b \x03(\tR\n" +
+	"accountIds\x122\n" +
 	"\x04tags\x18\t \x01(\v2\x19.proto.memelo.v1.TagNamesH\x06R\x04tags\x88\x01\x01B\x11\n" +
 	"\x0f_on_screen_textB\x16\n" +
 	"\x14_audio_transcriptionB\n" +

@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS integration_webapp_basic_username_lower_idx;

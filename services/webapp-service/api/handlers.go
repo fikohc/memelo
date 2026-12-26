@@ -10,29 +10,46 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
-	"github.com/fikohc/memelo/webapp/conf"
 	"github.com/fikohc/memelo/webapp/service"
 	"github.com/labstack/echo/v4"
 )
 
 var typeTagRe = regexp.MustCompile(`(?i)\s*-type:(image|video)\s*`)
 
+// Handlers serve the memes. Everybody reads the public account and a user
+// also their own; the handlers that change memes run behind RequireUser and
+// change only the user's own account.
 type Handlers struct {
-	proxy     service.StorageProxy
-	upload    service.UploadService
-	jobs      service.MemeJobService
-	accountId string
-	log       *slog.Logger
+	proxy    service.StorageProxy
+	upload   service.UploadService
+	jobs     service.MemeJobService
+	accounts service.Accounts
+	log      *slog.Logger
 }
 
-func NewHandlers(proxy service.StorageProxy, upload service.UploadService, jobs service.MemeJobService, cfg *conf.Config) *Handlers {
+func NewHandlers(proxy service.StorageProxy, upload service.UploadService, jobs service.MemeJobService, accounts service.Accounts) *Handlers {
 	return &Handlers{
-		proxy:     proxy,
-		upload:    upload,
-		jobs:      jobs,
-		accountId: cfg.Account.Id,
-		log:       slog.With("component", "api_handlers"),
+		proxy:    proxy,
+		upload:   upload,
+		jobs:     jobs,
+		accounts: accounts,
+		log:      slog.With("component", "api_handlers"),
 	}
+}
+
+// user is the logged-in user of a handler behind RequireUser.
+func user(c echo.Context) (service.Principal, error) {
+	p := principalOf(c)
+	if p == nil {
+		return service.Principal{}, echo.NewHTTPError(http.StatusUnauthorized, "login required")
+	}
+	return *p, nil
+}
+
+// editable reports whether the request's user may change a meme.
+func (h *Handlers) editable(c echo.Context) func(service.MemeResult) bool {
+	p := principalOf(c)
+	return func(m service.MemeResult) bool { return h.accounts.Owns(p, m.AccountId) }
 }
 
 func (h *Handlers) Health(c echo.Context) error {
@@ -65,12 +82,12 @@ func (h *Handlers) SearchMemes(c echo.Context) error {
 	}
 
 	tags := searchTags(c.QueryParams()["tag"])
-	result, err := h.proxy.Search(c.Request().Context(), h.accountId, query, tags, metadataType, pagination, limit)
+	result, err := h.proxy.Search(c.Request().Context(), h.accounts.Read(principalOf(c)), query, tags, metadataType, pagination, limit)
 	if err != nil {
 		h.log.Error("search failed", "error", err)
 		return echo.NewHTTPError(http.StatusBadGateway, "upstream search failed")
 	}
-	return c.JSON(http.StatusOK, searchToResponse(result))
+	return c.JSON(http.StatusOK, searchToResponse(result, h.editable(c)))
 }
 
 func (h *Handlers) GetUploadUrl(c echo.Context) error {
@@ -104,7 +121,11 @@ func (h *Handlers) ParseByToken(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing token")
 	}
 
-	jobId, err := h.jobs.SubmitCreate(c.Request().Context(), h.accountId, body.Token)
+	p, err := user(c)
+	if err != nil {
+		return err
+	}
+	jobId, err := h.jobs.SubmitCreate(c.Request().Context(), p, body.Token)
 	if err != nil {
 		return h.submitError("create meme", err)
 	}
@@ -113,7 +134,11 @@ func (h *Handlers) ParseByToken(c echo.Context) error {
 
 // GetJob reports a meme job; the browser polls it until done or failed.
 func (h *Handlers) GetJob(c echo.Context) error {
-	result, err := h.jobs.GetJob(c.Request().Context(), h.accountId, c.Param("id"))
+	p, err := user(c)
+	if err != nil {
+		return err
+	}
+	result, err := h.jobs.GetJob(c.Request().Context(), p, c.Param("id"))
 	if errors.Is(err, service.ErrJobNotFound) {
 		return echo.NewHTTPError(http.StatusNotFound, "job not found")
 	}
@@ -121,7 +146,7 @@ func (h *Handlers) GetJob(c echo.Context) error {
 		h.log.Error("get job failed", "error", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "get job failed")
 	}
-	return c.JSON(http.StatusOK, jobToResponse(result))
+	return c.JSON(http.StatusOK, jobToResponse(result, h.editable(c)))
 }
 
 func (h *Handlers) submitError(op string, err error) error {
@@ -140,7 +165,7 @@ func (h *Handlers) submitError(op string, err error) error {
 
 func (h *Handlers) GetMeme(c echo.Context) error {
 	id := c.Param("id")
-	result, err := h.proxy.GetMeme(c.Request().Context(), h.accountId, id)
+	result, err := h.proxy.GetMeme(c.Request().Context(), h.accounts.Read(principalOf(c)), id)
 	if err != nil {
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			return echo.NewHTTPError(http.StatusNotFound, "meme not found")
@@ -148,10 +173,14 @@ func (h *Handlers) GetMeme(c echo.Context) error {
 		h.log.Error("get meme failed", "error", err)
 		return echo.NewHTTPError(http.StatusBadGateway, "upstream error")
 	}
-	return c.JSON(http.StatusOK, memeToResponse(*result))
+	return c.JSON(http.StatusOK, memeToResponse(*result, h.editable(c)(*result)))
 }
 
 func (h *Handlers) UpdateMeme(c echo.Context) error {
+	p, err := user(c)
+	if err != nil {
+		return err
+	}
 	id := c.Param("id")
 	if id == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing id")
@@ -176,7 +205,7 @@ func (h *Handlers) UpdateMeme(c echo.Context) error {
 		AudioTrack:      body.AudioTrack,
 		Tags:            body.Tags,
 	}
-	result, err := h.proxy.UpdateMeme(c.Request().Context(), h.accountId, id, params)
+	result, err := h.proxy.UpdateMeme(c.Request().Context(), h.accounts.Write(p), id, params)
 	if connect.CodeOf(err) == connect.CodeInvalidArgument {
 		var ce *connect.Error
 		if errors.As(err, &ce) {
@@ -191,15 +220,23 @@ func (h *Handlers) UpdateMeme(c echo.Context) error {
 		h.log.Error("update meme failed", "error", err)
 		return echo.NewHTTPError(http.StatusBadGateway, "upstream update failed")
 	}
-	return c.JSON(http.StatusOK, memeToResponse(*result))
+	return c.JSON(http.StatusOK, memeToResponse(*result, h.editable(c)(*result)))
 }
 
 func (h *Handlers) DeleteMeme(c echo.Context) error {
+	p, err := user(c)
+	if err != nil {
+		return err
+	}
 	id := c.Param("id")
 	if id == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing id")
 	}
-	if err := h.proxy.DeleteMeme(c.Request().Context(), h.accountId, id); err != nil {
+	err = h.proxy.DeleteMeme(c.Request().Context(), h.accounts.Write(p), id)
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return echo.NewHTTPError(http.StatusNotFound, "meme not found")
+	}
+	if err != nil {
 		h.log.Error("delete meme failed", "error", err)
 		return echo.NewHTTPError(http.StatusBadGateway, "upstream delete failed")
 	}
@@ -207,11 +244,15 @@ func (h *Handlers) DeleteMeme(c echo.Context) error {
 }
 
 func (h *Handlers) RecomputeMeme(c echo.Context) error {
+	p, err := user(c)
+	if err != nil {
+		return err
+	}
 	id := c.Param("id")
 	if id == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing id")
 	}
-	jobId, err := h.jobs.SubmitRecompute(c.Request().Context(), h.accountId, id)
+	jobId, err := h.jobs.SubmitRecompute(c.Request().Context(), p, id)
 	if err != nil {
 		return h.submitError("recompute meme", err)
 	}
@@ -219,6 +260,10 @@ func (h *Handlers) RecomputeMeme(c echo.Context) error {
 }
 
 func (h *Handlers) UpdateMemeMedia(c echo.Context) error {
+	p, err := user(c)
+	if err != nil {
+		return err
+	}
 	id := c.Param("id")
 	if id == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing id")
@@ -236,7 +281,7 @@ func (h *Handlers) UpdateMemeMedia(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing token")
 	}
 
-	jobId, err := h.jobs.SubmitUpdateMedia(c.Request().Context(), h.accountId, id, field, body.Token)
+	jobId, err := h.jobs.SubmitUpdateMedia(c.Request().Context(), p, id, field, body.Token)
 	if err != nil {
 		return h.submitError("update meme media", err)
 	}

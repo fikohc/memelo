@@ -31,8 +31,9 @@ type SearchResult struct {
 // UpdateMemeInput changes the text fields of a meme. Its media is replaced by
 // update_media jobs, submitted via Kafka.
 type UpdateMemeInput struct {
-	Id              uuid.UUID
-	AccountId       uuid.UUID
+	Id uuid.UUID
+	// AccountIds: the meme is updated only if it belongs to one of them.
+	AccountIds      []uuid.UUID
 	OnScreenText    *string
 	AudioTranscript *string
 	Caption         *string
@@ -44,10 +45,11 @@ type UpdateMemeInput struct {
 
 type MemeCrudService interface {
 	SearchMeme(ctx context.Context, accountIds []uuid.UUID, query string, filter entity.SearchFilter, afterId *PipelineAfterID, size int) (*SearchResult, error)
-	GetMeme(ctx context.Context, accountId uuid.UUID, id uuid.UUID) (*MetadataWithUrls, error)
+	// GetMeme, DeleteMeme: ErrMemeNotFound unless the meme belongs to one of accountIds.
+	GetMeme(ctx context.Context, accountIds []uuid.UUID, id uuid.UUID) (*MetadataWithUrls, error)
 	UpdateMeme(ctx context.Context, input UpdateMemeInput) (*MetadataWithUrls, error)
-	DeleteMeme(ctx context.Context, accountId uuid.UUID, id uuid.UUID) error
-	DeleteAll(ctx context.Context, accountId uuid.UUID) error
+	DeleteMeme(ctx context.Context, accountIds []uuid.UUID, id uuid.UUID) error
+	DeleteAll(ctx context.Context, accountIds []uuid.UUID) error
 	GetRandomMeme(ctx context.Context, accountIds []uuid.UUID, mediaType entity.MetadataType) (*MetadataWithUrls, error)
 }
 
@@ -77,7 +79,7 @@ func (m *MemeCrudServiceImpl) SearchMeme(ctx context.Context, accountIds []uuid.
 }
 
 func (m *MemeCrudServiceImpl) UpdateMeme(ctx context.Context, input UpdateMemeInput) (*MetadataWithUrls, error) {
-	existing, err := m.metadataStorageService.GetById(ctx, []uuid.UUID{input.AccountId}, input.Id)
+	existing, err := m.metadataStorageService.GetById(ctx, input.AccountIds, input.Id)
 	if err != nil {
 		return nil, fmt.Errorf("get metadata failed: %w", err)
 	}
@@ -137,8 +139,8 @@ func (m *MemeCrudServiceImpl) UpdateMeme(ctx context.Context, input UpdateMemeIn
 	return results[0], nil
 }
 
-func (m *MemeCrudServiceImpl) GetMeme(ctx context.Context, accountId uuid.UUID, id uuid.UUID) (*MetadataWithUrls, error) {
-	existing, err := m.metadataStorageService.GetById(ctx, []uuid.UUID{accountId}, id)
+func (m *MemeCrudServiceImpl) GetMeme(ctx context.Context, accountIds []uuid.UUID, id uuid.UUID) (*MetadataWithUrls, error) {
+	existing, err := m.metadataStorageService.GetById(ctx, accountIds, id)
 	if err != nil {
 		return nil, fmt.Errorf("get metadata failed: %w", err)
 	}
@@ -171,13 +173,13 @@ func (m *MemeCrudServiceImpl) GetRandomMeme(ctx context.Context, accountIds []uu
 	return results[0], nil
 }
 
-func (m *MemeCrudServiceImpl) DeleteMeme(ctx context.Context, accountId uuid.UUID, id uuid.UUID) error {
-	metadata, err := m.metadataStorageService.GetById(ctx, []uuid.UUID{accountId}, id)
+func (m *MemeCrudServiceImpl) DeleteMeme(ctx context.Context, accountIds []uuid.UUID, id uuid.UUID) error {
+	metadata, err := m.metadataStorageService.GetById(ctx, accountIds, id)
 	if err != nil {
 		return fmt.Errorf("get metadataService failed: %w", err)
 	}
 	if metadata == nil {
-		return fmt.Errorf("meme not found: %s", id)
+		return fmt.Errorf("%w: %s", ErrMemeNotFound, id)
 	}
 
 	err1 := m.imageStorageService.Delete(ctx, metadata.S3Id, storageMediaType(metadata.Type, SavedOriginal))
@@ -186,17 +188,16 @@ func (m *MemeCrudServiceImpl) DeleteMeme(ctx context.Context, accountId uuid.UUI
 		return fmt.Errorf("delete image failed: %w", err)
 	}
 
-	if err = m.metadataStorageService.DeleteById(ctx, []uuid.UUID{accountId}, id); err != nil {
+	if err = m.metadataStorageService.DeleteById(ctx, accountIds, id); err != nil {
 		return fmt.Errorf("delete metadataService failed: %w", err)
 	}
 
 	return nil
 }
 
-func (m *MemeCrudServiceImpl) DeleteAll(ctx context.Context, accountId uuid.UUID) error {
+func (m *MemeCrudServiceImpl) DeleteAll(ctx context.Context, accountIds []uuid.UUID) error {
 	const pageSize = 100
 	var sortKey entity.ElasticSortKey
-	accountIds := []uuid.UUID{accountId}
 
 	for {
 		results, nextKey, err := m.metadataStorageService.GetByAccountIdOrderByCreated(ctx, accountIds, entity.SearchFilter{}, sortKey, pageSize)

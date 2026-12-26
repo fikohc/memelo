@@ -44,7 +44,7 @@ func waitForRecompute(t *testing.T, ctx context.Context, c *TestClient, jobID st
 
 func startRecompute(t *testing.T, acct, memeId string, opts *v1.RecomputeOptions) string {
 	t.Helper()
-	job, err := testClient().StartRecompute(context.Background(), &v1.RecomputeRequest{AccountId: acct, MemeId: memeId, Options: opts})
+	job, err := testClient().StartRecompute(context.Background(), &v1.RecomputeRequest{AccountIds: []string{acct}, MemeId: memeId, Options: opts})
 	if err != nil {
 		t.Fatalf("start recompute of %s: %v", memeId, err)
 	}
@@ -85,7 +85,7 @@ func patchMeme(t *testing.T, acct, id string, change func(*entity.ElasticImageMe
 
 func editCaption(t *testing.T, acct, id, caption string) {
 	t.Helper()
-	if _, err := testClient().UpdateMeme(context.Background(), &v1.UpdateMemeRequest{AccountId: acct, Id: id, Caption: &caption}); err != nil {
+	if _, err := testClient().UpdateMeme(context.Background(), &v1.UpdateMemeRequest{AccountIds: []string{acct}, Id: id, Caption: &caption}); err != nil {
 		t.Fatalf("edit meme %s: %v", id, err)
 	}
 }
@@ -207,12 +207,12 @@ func TestRecompute_InvalidRequests(t *testing.T) {
 		req  *v1.RecomputeRequest
 		code connect.Code
 	}{
-		"no options":    {&v1.RecomputeRequest{AccountId: acct, MemeId: id}, connect.CodeInvalidArgument},
-		"no option set": {&v1.RecomputeRequest{AccountId: acct, MemeId: id, Options: &v1.RecomputeOptions{IncludeManualEdited: true}}, connect.CodeInvalidArgument},
-		"bad meme id":   {&v1.RecomputeRequest{AccountId: acct, MemeId: "nope", Options: &v1.RecomputeOptions{ComputeTags: true}}, connect.CodeInvalidArgument},
-		"bad account":   {&v1.RecomputeRequest{AccountId: "nope", MemeId: id, Options: &v1.RecomputeOptions{ComputeTags: true}}, connect.CodeInvalidArgument},
-		"unknown meme":  {&v1.RecomputeRequest{AccountId: acct, MemeId: uuid.NewString(), Options: &v1.RecomputeOptions{ComputeTags: true}}, connect.CodeNotFound},
-		"other account": {&v1.RecomputeRequest{AccountId: accountID("ec0ff"), MemeId: id, Options: &v1.RecomputeOptions{ComputeTags: true}}, connect.CodeNotFound},
+		"no options":    {&v1.RecomputeRequest{AccountIds: []string{acct}, MemeId: id}, connect.CodeInvalidArgument},
+		"no option set": {&v1.RecomputeRequest{AccountIds: []string{acct}, MemeId: id, Options: &v1.RecomputeOptions{IncludeManualEdited: true}}, connect.CodeInvalidArgument},
+		"bad meme id":   {&v1.RecomputeRequest{AccountIds: []string{acct}, MemeId: "nope", Options: &v1.RecomputeOptions{ComputeTags: true}}, connect.CodeInvalidArgument},
+		"bad account":   {&v1.RecomputeRequest{AccountIds: []string{"nope"}, MemeId: id, Options: &v1.RecomputeOptions{ComputeTags: true}}, connect.CodeInvalidArgument},
+		"unknown meme":  {&v1.RecomputeRequest{AccountIds: []string{acct}, MemeId: uuid.NewString(), Options: &v1.RecomputeOptions{ComputeTags: true}}, connect.CodeNotFound},
+		"other account": {&v1.RecomputeRequest{AccountIds: []string{accountID("ec0ff")}, MemeId: id, Options: &v1.RecomputeOptions{ComputeTags: true}}, connect.CodeNotFound},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

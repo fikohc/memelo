@@ -76,24 +76,28 @@ export default function MemeCard({ meme, onClick, isEdited, onRecompute, onDownl
             >
               Open
             </button>
-            <button
-              onClick={() => { setMenuOpen(false); onRecompute() }}
-              className="w-full text-left px-3 py-2 text-sm text-white hover:bg-gray-700"
-            >
-              Recompute
-            </button>
+            {meme.editable && (
+              <button
+                onClick={() => { setMenuOpen(false); onRecompute() }}
+                className="w-full text-left px-3 py-2 text-sm text-white hover:bg-gray-700"
+              >
+                Recompute
+              </button>
+            )}
             <button
               onClick={() => { setMenuOpen(false); onDownload() }}
               className="w-full text-left px-3 py-2 text-sm text-white hover:bg-gray-700"
             >
               Download
             </button>
-            <button
-              onClick={() => { setMenuOpen(false); onDelete() }}
-              className="w-full text-left px-3 py-2 text-sm text-red-400 hover:bg-gray-700"
-            >
-              Delete
-            </button>
+            {meme.editable && (
+              <button
+                onClick={() => { setMenuOpen(false); onDelete() }}
+                className="w-full text-left px-3 py-2 text-sm text-red-400 hover:bg-gray-700"
+              >
+                Delete
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -43,3 +43,7 @@ func (c *TestClient) AuthorizeTelegram(ctx context.Context, telegramId int64) (*
 func (c *TestClient) AuthorizeWebappBasic(ctx context.Context, username, password string) (*v1.WebappBasicAuthorizeResponse, error) {
 	return c.webappBasic.Authorize(ctx, &v1.WebappBasicAuthorizeRequest{Username: username, Password: password})
 }
+
+func (c *TestClient) RegisterWebappBasic(ctx context.Context, username, password string) (*v1.WebappBasicRegisterResponse, error) {
+	return c.webappBasic.Register(ctx, &v1.WebappBasicRegisterRequest{Username: username, Password: password})
+}

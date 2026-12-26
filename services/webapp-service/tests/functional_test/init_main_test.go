@@ -18,6 +18,7 @@ import (
 	"github.com/fikohc/memelo/webapp/service"
 	"github.com/fikohc/memelo/webapp/service/job"
 	webstorage "github.com/fikohc/memelo/webapp/storage"
+	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -29,8 +30,16 @@ import (
 const (
 	testTempBucket = "test-temp"
 	testJwtSecret  = "test-secret"
-	testAccount    = "00000000-0000-0000-0000-000000000000"
+	// testAccount is the public account.
+	testAccount = "00000000-0000-0000-0000-000000000000"
 )
+
+// testUser submits the jobs, in an account of their own.
+var testUser = service.Principal{
+	UserId:    uuid.MustParse("11111111-1111-1111-1111-111111111111"),
+	AccountId: uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+	Username:  "tester",
+}
 
 var (
 	testStorage     = &fakeStorage{}
@@ -87,6 +96,8 @@ func TestMain(m *testing.M) {
 		Postgres: &conf.PostgresConfig{Dsn: pgDsn},
 		Account:  &conf.AccountConfig{Id: testAccount},
 		Jwt:      &conf.JwtConfig{Secret: testJwtSecret},
+		// Not connected: the job tests don't log in.
+		AuthService: &conf.AuthServiceConfig{Uri: "http://unused:7006"},
 		TempStorage: &commonconfig.MediaStorageConfig{
 			Endpoint: minioEndpoint, AccessKey: minioContainer.Username, SecretKey: minioContainer.Password, Bucket: testTempBucket,
 		},
@@ -129,6 +140,7 @@ func startApp(cfg *conf.Config) (func(), error) {
 		fx.Provide(func() job.RequestSender { return testStorage }),
 		fx.Provide(func() service.StorageProxy { return testProxy }),
 		fx.Provide(service.NewUploadService),
+		fx.Provide(service.NewAccounts),
 		fx.Provide(service.NewMemeJobService),
 		fx.Populate(&testJobs, &testEngine, &testMemeJobs),
 	)

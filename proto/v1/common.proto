@@ -35,6 +35,8 @@ message MemeDto {
   repeated string tags = 13;
   // tags_edited: the tags were edited by hand; automatic tagging keeps them.
   bool tags_edited = 14;
+  // account_id is the account the meme belongs to.
+  string account_id = 15;
 }
 message PipelinePagination {
   string searcher = 1;
@@ -42,7 +44,8 @@ message PipelinePagination {
 }
 
 message DeleteAllRequest {
-  string account_id = 1;
+  // account_ids: every meme of these accounts is deleted.
+  repeated string account_ids = 1;
 }
 
 message DeleteAllResponse {}

@@ -117,6 +117,104 @@ func (x *WebappBasicAuthorizeResponse) GetResult() *AuthResult {
 	return nil
 }
 
+// WebappBasicRegisterRequest creates a user with its own account and a
+// username/password login. The user gets no permissions.
+type WebappBasicRegisterRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	Password      string                 `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WebappBasicRegisterRequest) Reset() {
+	*x = WebappBasicRegisterRequest{}
+	mi := &file_proto_v1_integration_webapp_basic_service_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WebappBasicRegisterRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WebappBasicRegisterRequest) ProtoMessage() {}
+
+func (x *WebappBasicRegisterRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_integration_webapp_basic_service_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WebappBasicRegisterRequest.ProtoReflect.Descriptor instead.
+func (*WebappBasicRegisterRequest) Descriptor() ([]byte, []int) {
+	return file_proto_v1_integration_webapp_basic_service_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *WebappBasicRegisterRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *WebappBasicRegisterRequest) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+type WebappBasicRegisterResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Result        *AuthResult            `protobuf:"bytes,1,opt,name=result,proto3" json:"result,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WebappBasicRegisterResponse) Reset() {
+	*x = WebappBasicRegisterResponse{}
+	mi := &file_proto_v1_integration_webapp_basic_service_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WebappBasicRegisterResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WebappBasicRegisterResponse) ProtoMessage() {}
+
+func (x *WebappBasicRegisterResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v1_integration_webapp_basic_service_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WebappBasicRegisterResponse.ProtoReflect.Descriptor instead.
+func (*WebappBasicRegisterResponse) Descriptor() ([]byte, []int) {
+	return file_proto_v1_integration_webapp_basic_service_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *WebappBasicRegisterResponse) GetResult() *AuthResult {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
 var File_proto_v1_integration_webapp_basic_service_proto protoreflect.FileDescriptor
 
 const file_proto_v1_integration_webapp_basic_service_proto_rawDesc = "" +
@@ -126,9 +224,15 @@ const file_proto_v1_integration_webapp_basic_service_proto_rawDesc = "" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\"S\n" +
 	"\x1cWebappBasicAuthorizeResponse\x123\n" +
-	"\x06result\x18\x01 \x01(\v2\x1b.proto.memelo.v1.AuthResultR\x06result2\x89\x01\n" +
+	"\x06result\x18\x01 \x01(\v2\x1b.proto.memelo.v1.AuthResultR\x06result\"T\n" +
+	"\x1aWebappBasicRegisterRequest\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
+	"\bpassword\x18\x02 \x01(\tR\bpassword\"R\n" +
+	"\x1bWebappBasicRegisterResponse\x123\n" +
+	"\x06result\x18\x01 \x01(\v2\x1b.proto.memelo.v1.AuthResultR\x06result2\xf0\x01\n" +
 	"\x1dIntegrationWebappBasicService\x12h\n" +
-	"\tAuthorize\x12,.proto.memelo.v1.WebappBasicAuthorizeRequest\x1a-.proto.memelo.v1.WebappBasicAuthorizeResponseB\xbe\x01\n" +
+	"\tAuthorize\x12,.proto.memelo.v1.WebappBasicAuthorizeRequest\x1a-.proto.memelo.v1.WebappBasicAuthorizeResponse\x12e\n" +
+	"\bRegister\x12+.proto.memelo.v1.WebappBasicRegisterRequest\x1a,.proto.memelo.v1.WebappBasicRegisterResponseB\xbe\x01\n" +
 	"\x13com.proto.memelo.v1B\"IntegrationWebappBasicServiceProtoP\x01Z%github.com/fikohc/memelo/gen/proto/v1\xa2\x02\x03PMX\xaa\x02\x0fProto.Memelo.V1\xca\x02\x0fProto\\Memelo\\V1\xe2\x02\x1bProto\\Memelo\\V1\\GPBMetadata\xea\x02\x11Proto::Memelo::V1b\x06proto3"
 
 var (
@@ -143,21 +247,26 @@ func file_proto_v1_integration_webapp_basic_service_proto_rawDescGZIP() []byte {
 	return file_proto_v1_integration_webapp_basic_service_proto_rawDescData
 }
 
-var file_proto_v1_integration_webapp_basic_service_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_proto_v1_integration_webapp_basic_service_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_proto_v1_integration_webapp_basic_service_proto_goTypes = []any{
 	(*WebappBasicAuthorizeRequest)(nil),  // 0: proto.memelo.v1.WebappBasicAuthorizeRequest
 	(*WebappBasicAuthorizeResponse)(nil), // 1: proto.memelo.v1.WebappBasicAuthorizeResponse
-	(*AuthResult)(nil),                   // 2: proto.memelo.v1.AuthResult
+	(*WebappBasicRegisterRequest)(nil),   // 2: proto.memelo.v1.WebappBasicRegisterRequest
+	(*WebappBasicRegisterResponse)(nil),  // 3: proto.memelo.v1.WebappBasicRegisterResponse
+	(*AuthResult)(nil),                   // 4: proto.memelo.v1.AuthResult
 }
 var file_proto_v1_integration_webapp_basic_service_proto_depIdxs = []int32{
-	2, // 0: proto.memelo.v1.WebappBasicAuthorizeResponse.result:type_name -> proto.memelo.v1.AuthResult
-	0, // 1: proto.memelo.v1.IntegrationWebappBasicService.Authorize:input_type -> proto.memelo.v1.WebappBasicAuthorizeRequest
-	1, // 2: proto.memelo.v1.IntegrationWebappBasicService.Authorize:output_type -> proto.memelo.v1.WebappBasicAuthorizeResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	4, // 0: proto.memelo.v1.WebappBasicAuthorizeResponse.result:type_name -> proto.memelo.v1.AuthResult
+	4, // 1: proto.memelo.v1.WebappBasicRegisterResponse.result:type_name -> proto.memelo.v1.AuthResult
+	0, // 2: proto.memelo.v1.IntegrationWebappBasicService.Authorize:input_type -> proto.memelo.v1.WebappBasicAuthorizeRequest
+	2, // 3: proto.memelo.v1.IntegrationWebappBasicService.Register:input_type -> proto.memelo.v1.WebappBasicRegisterRequest
+	1, // 4: proto.memelo.v1.IntegrationWebappBasicService.Authorize:output_type -> proto.memelo.v1.WebappBasicAuthorizeResponse
+	3, // 5: proto.memelo.v1.IntegrationWebappBasicService.Register:output_type -> proto.memelo.v1.WebappBasicRegisterResponse
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_proto_v1_integration_webapp_basic_service_proto_init() }
@@ -172,7 +281,7 @@ func file_proto_v1_integration_webapp_basic_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v1_integration_webapp_basic_service_proto_rawDesc), len(file_proto_v1_integration_webapp_basic_service_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

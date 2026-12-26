@@ -7,6 +7,11 @@ server:
 storage-service:
   Uri: "http://localhost:7001"
 
+auth-service:
+  Uri: "http://localhost:7006"
+
+# The public account: anonymous visitors search it, and every user sees it
+# besides their own account.
 account:
   Id: "00000000-0000-0000-0000-000000000000"
 
@@ -20,6 +25,8 @@ temp-storage:
 
 jwt:
   Secret: "change-me-in-production"
+  # How long a login lasts.
+  SessionTtlHours: 720
 
 frontend:
   BaseUrl:

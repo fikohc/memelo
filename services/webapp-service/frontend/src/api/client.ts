@@ -1,6 +1,68 @@
 const _cfg = (window as Window & { __MEMELO_CONFIG__?: { baseUrl?: string } }).__MEMELO_CONFIG__
 const BASE = _cfg?.baseUrl ? _cfg.baseUrl.replace(/\/$/, '') + '/' : ''
 
+/** Thrown when a call needs a logged-in user and there is none (HTTP 401). */
+export class LoginRequiredError extends Error {
+  constructor() {
+    super('login required')
+    this.name = 'LoginRequiredError'
+  }
+}
+
+/** The error of a failed call: LoginRequiredError for a 401, else what failed. */
+function failure(res: Response, what: string): Error {
+  if (res.status === 401) return new LoginRequiredError()
+  return new Error(`${what} failed: ${res.status}`)
+}
+
+/** The server's message of a failed call, e.g. why a signup was refused. */
+async function messageOf(res: Response): Promise<string | null> {
+  const body = await res.json().catch(() => null) as { message?: string } | null
+  return body?.message ?? null
+}
+
+export interface User {
+  user_id: string
+  username: string
+}
+
+/** The logged-in user, or null for an anonymous visitor. */
+export async function me(): Promise<User | null> {
+  const res = await fetch(`${BASE}api/auth/me`)
+  if (!res.ok) throw failure(res, 'get user')
+  const body: { user: User | null } = await res.json()
+  return body.user
+}
+
+async function credentialsCall(path: string, username: string, password: string, what: string): Promise<User> {
+  const res = await fetch(`${BASE}api/auth/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  })
+  if (!res.ok) {
+    // 400, 401 and 409 say what was wrong, fit to show the user.
+    const message = res.status < 500 ? await messageOf(res) : null
+    throw new Error(message ?? `${what} failed: ${res.status}`)
+  }
+  return res.json()
+}
+
+/** Logs a user in; the server keeps the login in an HttpOnly cookie. */
+export function login(username: string, password: string): Promise<User> {
+  return credentialsCall('login', username, password, 'login')
+}
+
+/** Creates a user with an account of their own and logs them in. */
+export function signup(username: string, password: string): Promise<User> {
+  return credentialsCall('signup', username, password, 'signup')
+}
+
+export async function logout(): Promise<void> {
+  const res = await fetch(`${BASE}api/auth/logout`, { method: 'POST' })
+  if (!res.ok) throw failure(res, 'logout')
+}
+
 export interface Meme {
   id: string
   caption: string
@@ -21,6 +83,8 @@ export interface Meme {
   tags?: string[]
   // tags_edited: the tags were edited by hand; automatic tagging keeps them.
   tags_edited?: boolean
+  // editable: the meme is the logged-in user's own; they may change and delete it.
+  editable: boolean
 }
 
 export interface Tag {
@@ -80,7 +144,7 @@ export async function getUploadUrl(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mime, length }),
   })
-  if (!res.ok) throw new Error(`get upload url failed: ${res.status}`)
+  if (!res.ok) throw failure(res, 'get upload url')
   return res.json()
 }
 
@@ -140,7 +204,7 @@ async function submitJob(url: string, token: string, what: string): Promise<JobS
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token }),
   })
-  if (!res.ok) throw new Error(`${what} failed: ${res.status}`)
+  if (!res.ok) throw failure(res, what)
   return res.json()
 }
 
@@ -151,7 +215,7 @@ export function parseByToken(token: string): Promise<JobSubmitted> {
 
 export async function getJob(id: string): Promise<Job> {
   const res = await fetch(`${BASE}api/jobs/${id}`)
-  if (!res.ok) throw new Error(`get job failed: ${res.status}`)
+  if (!res.ok) throw failure(res, 'get job')
   return res.json()
 }
 
@@ -169,8 +233,8 @@ export async function waitForJob(id: string, onStatus?: (status: JobStatus) => v
     try {
       job = await getJob(id)
     } catch (e) {
-      // A dropped poll is retried until the timeout.
-      if (Date.now() > deadline) throw e
+      // A dropped poll is retried until the timeout; a lost login is not.
+      if (e instanceof LoginRequiredError || Date.now() > deadline) throw e
     }
     if (job) {
       onStatus?.(job.status)
@@ -198,16 +262,17 @@ export async function updateMeme(
     body: JSON.stringify(fields),
   })
   if (!res.ok) {
+    if (res.status === 401) throw new LoginRequiredError()
     // A 400 names what was wrong, e.g. a tag that is not in the vocabulary.
-    const body = await res.json().catch(() => null) as { message?: string } | null
-    throw new Error(res.status === 400 && body?.message ? body.message : `update meme failed: ${res.status}`)
+    const message = res.status === 400 ? await messageOf(res) : null
+    throw new Error(message ?? `update meme failed: ${res.status}`)
   }
   return res.json()
 }
 
 export async function deleteMeme(id: string): Promise<void> {
   const res = await fetch(`${BASE}api/memes/${id}`, { method: 'DELETE' })
-  if (!res.ok) throw new Error(`delete meme failed: ${res.status}`)
+  if (!res.ok) throw failure(res, 'delete meme')
 }
 
 /**
@@ -216,7 +281,7 @@ export async function deleteMeme(id: string): Promise<void> {
  */
 export async function recomputeMeme(id: string): Promise<Meme | null> {
   const res = await fetch(`${BASE}api/memes/${id}/recompute`, { method: 'POST' })
-  if (!res.ok) throw new Error(`recompute meme failed: ${res.status}`)
+  if (!res.ok) throw failure(res, 'recompute meme')
   const submitted: JobSubmitted = await res.json()
   const job = await waitForJob(submitted.job_id)
   if (job.failed) throw new Error(`recompute meme failed: ${job.error ?? 'unknown error'}`)

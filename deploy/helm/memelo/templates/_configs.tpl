@@ -360,6 +360,10 @@ server:
 storage-service:
   Uri: "http://storage-service:{{ (index .Values.services "storage-service").port }}"
 
+auth-service:
+  Uri: "http://auth-service:{{ (index .Values.services "auth-service").port }}"
+
+# The public account: anonymous visitors search it, every user sees it too.
 account:
   Id: "{{ .Values.secrets.webappAccountId }}"
 
@@ -372,6 +376,8 @@ temp-storage:
 
 jwt:
   Secret: "{{ .Values.secrets.webappJwtSecret }}"
+  # How long a webapp login lasts.
+  SessionTtlHours: {{ .Values.webapp.sessionTtlHours }}
 
 frontend:
   BaseUrl: {{ .Values.webapp.baseUrl }}

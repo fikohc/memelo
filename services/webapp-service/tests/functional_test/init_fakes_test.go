@@ -20,6 +20,7 @@ import (
 // sentRequest is a request a job sent.
 type sentRequest struct {
 	RequestId   uuid.UUID
+	AccountId   uuid.UUID
 	Type        entity.JobType
 	MediaType   entity.MediaType
 	Field       entity.MediaField
@@ -57,7 +58,7 @@ func (f *fakeStorage) Sent(upload string) []sentRequest {
 
 func (f *fakeStorage) Send(ctx context.Context, j *entity.Job) error {
 	r := sentRequest{
-		RequestId: *j.RequestId, Type: j.Type, MediaType: j.MediaType, Field: j.Field, MemeId: j.MemeId, InputS3Path: j.InputS3Path,
+		RequestId: *j.RequestId, AccountId: j.AccountId, Type: j.Type, MediaType: j.MediaType, Field: j.Field, MemeId: j.MemeId, InputS3Path: j.InputS3Path,
 	}
 	_, err := testMinioClient.StatObject(ctx, testTempBucket, r.InputS3Path, minio.StatObjectOptions{})
 	r.InputExisted = err == nil
@@ -88,12 +89,21 @@ func storedAs(state entity.ResponseState, memeId uuid.UUID) responder {
 // --- storage-service's gRPC reads ---------------------------------------------
 
 // fakeProxy serves GetMeme: memes exist unless missing; video memes are the
-// ids in videos.
+// ids in videos. The memes belong to testUser; it records the account ids of
+// the last GetMeme.
 type fakeProxy struct {
 	service.StorageProxy
-	mu      sync.Mutex
-	missing map[string]bool
-	videos  map[string]bool
+	mu         sync.Mutex
+	missing    map[string]bool
+	videos     map[string]bool
+	lastGetIds []string
+}
+
+// LastGetIds are the account ids of the last GetMeme.
+func (p *fakeProxy) LastGetIds() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.lastGetIds
 }
 
 func (p *fakeProxy) AddVideo(id uuid.UUID) {
@@ -114,9 +124,10 @@ func (p *fakeProxy) Remove(id uuid.UUID) {
 	p.missing[id.String()] = true
 }
 
-func (p *fakeProxy) GetMeme(_ context.Context, _ string, id string) (*service.MemeResult, error) {
+func (p *fakeProxy) GetMeme(_ context.Context, accountIds []string, id string) (*service.MemeResult, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.lastGetIds = accountIds
 	if p.missing[id] {
 		return nil, connect.NewError(connect.CodeNotFound, nil)
 	}
@@ -124,7 +135,7 @@ func (p *fakeProxy) GetMeme(_ context.Context, _ string, id string) (*service.Me
 	if p.videos[id] {
 		typ = "video"
 	}
-	return &service.MemeResult{Id: id, Type: typ, Caption: "caption of " + id[:8]}, nil
+	return &service.MemeResult{Id: id, Type: typ, Caption: "caption of " + id[:8], AccountId: testUser.AccountId.String()}, nil
 }
 
 // --- uploads, tokens, waits -----------------------------------------------------

@@ -49,7 +49,7 @@ Creating a meme, replacing a meme's media and recomputing a meme run as persiste
 
 ### Recompute
 
-- One meme per job (`recompute_item`; batches were removed): gRPC `StartRecompute(account_id, meme_id, options)` + `GetRecomputeJobStatus`, or Kafka `StorageJobRequestEvent.recompute` (the webapp). `RecomputeService.NewRecomputeJob` / the Kafka mapping reject a request with no compute option; gRPC answers InvalidArgument / NotFound. Every job has the media job deadline.
+- One meme per job (`recompute_item`; batches were removed): gRPC `StartRecompute(account_ids, meme_id, options)` + `GetRecomputeJobStatus` (the job runs as the meme's own account), or Kafka `StorageJobRequestEvent.recompute` (the webapp). `RecomputeService.NewRecomputeJob` / the Kafka mapping reject a request with no compute option; gRPC answers InvalidArgument / NotFound. Every job has the media job deadline.
 - Nothing is re-encoded: NEW copies the stored original to temp (ffmpeg reads the temp bucket only) and uses it as `OriginalPath`; ENCODING doesn't apply, and SAVING never rewrites the stored original. NEW seeds the stored hash, embedding, size and creation time; the hash is computed (and saved) only for a meme without one.
 - The edit flag guards every editable field (the extracted text, the thumbnail): for an `Edited` meme without `include_manual_edited` (`JobData.Guarded`), EXTRACTING, music recognition and the thumbnail don't run and SAVING doesn't write them; embedding, tags and duplicates still run. Only editable options → the job is SKIPPED. `Edited` is cleared only when SAVING overwrote an editable field.
 - SAVING re-reads the meme, re-checks the edit flag and writes with `SaveIfUnchanged` (ES `if_seq_no`/`if_primary_term`); a concurrent change (`storage.ErrDocumentChanged`) makes the engine re-run SAVING on a fresh read.
@@ -104,6 +104,13 @@ Uploading a meme, replacing a meme's original or thumbnail, and recomputing a me
 - Flow: NEW → STORING → DONE (or FAILED), one flow for all `type`s (`create_meme` | `update_media` | `recompute`). NEW takes the upload over (a recompute has none) in the job scope (`WrapInternalS3Path`, reserved internal in `job_object`); STORING sends `StorageJobRequestEvent` (`create_meme`, `update_media` or `recompute`) and waits for `storage.job.response`. States are in `service/JobStates.go`, fx group `webapp_job_states`.
 - `app.JobModule()` is the engine and states; `app.Module()` the service and API; `app.KafkaTransport()` the producer and the consumer. Functional tests (`tests/functional_test`) run `JobModule` on real Postgres and MinIO with a fake storage-service.
 
+## webapp-service logins
+
+- Users sign up and log in with a username and password kept by auth-service (`IntegrationWebappBasicService.Register` / `Authorize`; table `integration_webapp_basic`, usernames lowercase and unique ignoring case, bcrypt). Signup creates the user and its own account, with no permissions.
+- The login is an HS256 JWT (`typ: session`, `sub` user, `acc` account; `jwt.Secret`, which also signs upload tokens, kept apart by `typ`) in the HttpOnly, SameSite=Lax cookie `memelo_session` (path = `frontend.BaseUrl`, Secure over https). `service/session_service.go` signs and checks it; `api/auth_middleware.go` reads it into the request (`principalOf`), an invalid one counts as anonymous. Logout clears the cookie; tokens are not revoked. Routes: `api/routes.go`.
+- `account.Id` is the **public account** (empty: the nil UUID). `service.Accounts`: an anonymous visitor reads only it; a user reads their own account and the public one, and writes only their own. Every change (upload, edit, media, recompute, delete, job status) is behind `RequireUser` (401) and sends `account_ids = [own]`, so a public meme is NotFound (404). Meme responses carry `editable` (own meme); the frontend shows edit controls only then. Jobs record `account_id` (own) and `user_id`.
+- Permission codes (`CREATE`, `DELETE`, …) are not checked by the webapp yet.
+
 ## Owned S3 objects (job ledger)
 
 Every service with jobs (storage, telegram, webapp, ffmpeg, youtube) tracks the temp objects its jobs create the same way.
@@ -115,6 +122,10 @@ Every service with jobs (storage, telegram, webapp, ffmpeg, youtube) tracks the 
 - **Cleanup** is a scheduler step in every service, the only thing that deletes job objects: `ClaimUncleaned` leases finished, uncleaned jobs whose objects are due (`FOR UPDATE SKIP LOCKED`), `CleanJobObjects` deletes them, `FinishCleanup` releases the lease and sets the job's `cleaned` flag once it owns no reserved object. The status keeps the job's outcome. On an error the lease lapses and a later tick goes on. A `Reserve` on a cleaned job (a late run) makes it uncleaned again, in the same SQL. ffmpeg and youtube answer a cleaned, not-failed job with `CLEANED`.
 - **Purge**: storage, telegram and webapp purge only `cleaned` jobs, since the cascade would drop the ledger rows of undeleted objects; ffmpeg and youtube purge no rows.
 - Caller inputs and other services' outputs are never in a ledger and never deleted by a job. The exception is webapp: the browser's upload is its own input, so its job takes it over and deletes it. A create job reserves the meme's media objects before saving; DONE releases them to the meme. `update_media` and recompute overwrite media in place and reserve nothing.
+
+## Accounts (storage-service)
+
+Every meme belongs to one account (`AccountId`, `MemeDto.account_id`). The gRPC reads and writes take `account_ids` (search, random, get, update, delete, delete-all, recompute; export: empty = all) and find a meme only in one of them; a meme of another account is NotFound. A job acts as one account: `StorageJobRequestEvent.account_id` is single (create stores the meme in it, update_media / recompute find the meme only in it).
 
 ## Elasticsearch / MetadataStorage
 

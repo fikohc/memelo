@@ -192,7 +192,9 @@ type MemeDto struct {
 	//  repeated TimeCodeResultData result_data_by_time = 12;
 	Tags []string `protobuf:"bytes,13,rep,name=tags,proto3" json:"tags,omitempty"`
 	// tags_edited: the tags were edited by hand; automatic tagging keeps them.
-	TagsEdited    bool `protobuf:"varint,14,opt,name=tags_edited,json=tagsEdited,proto3" json:"tags_edited,omitempty"`
+	TagsEdited bool `protobuf:"varint,14,opt,name=tags_edited,json=tagsEdited,proto3" json:"tags_edited,omitempty"`
+	// account_id is the account the meme belongs to.
+	AccountId     string `protobuf:"bytes,15,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -311,6 +313,13 @@ func (x *MemeDto) GetTagsEdited() bool {
 	return false
 }
 
+func (x *MemeDto) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
 type PipelinePagination struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Searcher      string                 `protobuf:"bytes,1,opt,name=searcher,proto3" json:"searcher,omitempty"`
@@ -364,8 +373,9 @@ func (x *PipelinePagination) GetSortingAfter() []string {
 }
 
 type DeleteAllRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// account_ids: every meme of these accounts is deleted.
+	AccountIds    []string `protobuf:"bytes,1,rep,name=account_ids,json=accountIds,proto3" json:"account_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -400,11 +410,11 @@ func (*DeleteAllRequest) Descriptor() ([]byte, []int) {
 	return file_proto_v1_common_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *DeleteAllRequest) GetAccountId() string {
+func (x *DeleteAllRequest) GetAccountIds() []string {
 	if x != nil {
-		return x.AccountId
+		return x.AccountIds
 	}
-	return ""
+	return nil
 }
 
 type DeleteAllResponse struct {
@@ -460,7 +470,7 @@ const file_proto_v1_common_proto_rawDesc = "" +
 	"imageWidth\x88\x01\x01\x12&\n" +
 	"\fimage_height\x18\x03 \x01(\x05H\x01R\vimageHeight\x88\x01\x01B\x0e\n" +
 	"\f_image_widthB\x0f\n" +
-	"\r_image_height\"\xab\x03\n" +
+	"\r_image_height\"\xca\x03\n" +
 	"\aMemeDto\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -477,13 +487,15 @@ const file_proto_v1_common_proto_rawDesc = "" +
 	"\x06edited\x18\v \x01(\bR\x06edited\x12\x12\n" +
 	"\x04tags\x18\r \x03(\tR\x04tags\x12\x1f\n" +
 	"\vtags_edited\x18\x0e \x01(\bR\n" +
-	"tagsEdited\"U\n" +
+	"tagsEdited\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x0f \x01(\tR\taccountId\"U\n" +
 	"\x12PipelinePagination\x12\x1a\n" +
 	"\bsearcher\x18\x01 \x01(\tR\bsearcher\x12#\n" +
-	"\rsorting_after\x18\x02 \x03(\tR\fsortingAfter\"1\n" +
-	"\x10DeleteAllRequest\x12\x1d\n" +
-	"\n" +
-	"account_id\x18\x01 \x01(\tR\taccountId\"\x13\n" +
+	"\rsorting_after\x18\x02 \x03(\tR\fsortingAfter\"3\n" +
+	"\x10DeleteAllRequest\x12\x1f\n" +
+	"\vaccount_ids\x18\x01 \x03(\tR\n" +
+	"accountIds\"\x13\n" +
 	"\x11DeleteAllResponseB\xa7\x01\n" +
 	"\x13com.proto.memelo.v1B\vCommonProtoP\x01Z%github.com/fikohc/memelo/gen/proto/v1\xa2\x02\x03PMX\xaa\x02\x0fProto.Memelo.V1\xca\x02\x0fProto\\Memelo\\V1\xe2\x02\x1bProto\\Memelo\\V1\\GPBMetadata\xea\x02\x11Proto::Memelo::V1b\x06proto3"
 

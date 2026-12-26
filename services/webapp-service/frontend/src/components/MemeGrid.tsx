@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Meme } from '../api/client'
 import { useMediaStore } from '../store/mediaStore'
+import { useAuthStore } from '../store/authStore'
 import MemeCard from './MemeCard'
 
 const ROW_HEIGHT = 220
@@ -66,6 +67,8 @@ export default function MemeGrid({ query, tags, onSelect, onRecompute, onDownloa
   const { memes, loading, load, loadMore } = useMediaStore(
     useShallow(s => ({ memes: s.memes, loading: s.loading, load: s.load, loadMore: s.loadMore }))
   )
+  // Only a logged-in user can upload.
+  const canUpload = useAuthStore(s => s.user !== null)
   const sentinelRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const [containerWidth, setContainerWidth] = useState(0)
@@ -103,7 +106,7 @@ export default function MemeGrid({ query, tags, onSelect, onRecompute, onDownloa
     <div ref={containerRef}>
       {!loading && memes.length === 0 ? (
         <div className="flex items-center justify-center h-64 text-gray-500">
-          {query || tags.length ? 'No memes found.' : 'No memes yet. Upload one!'}
+          {query || tags.length ? 'No memes found.' : canUpload ? 'No memes yet. Upload one!' : 'No memes yet.'}
         </div>
       ) : (
         <div className="flex flex-col" style={{ gap: GUTTER }}>

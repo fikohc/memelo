@@ -188,6 +188,8 @@ telegram:
 webapp:
   # webapp-service is now served at its own domain root, no shared proxy prefix.
   baseUrl: "/"
+  # How long a webapp login lasts.
+  sessionTtlHours: 720
 
 permissions:
   createAllowed: []

@@ -19,9 +19,9 @@ type RecomputeGrpcApiImpl struct {
 }
 
 func (r *RecomputeGrpcApiImpl) StartRecompute(ctx context.Context, req *v1.RecomputeRequest) (*v1.RecomputeJob, error) {
-	accountId, err := uuid.Parse(req.AccountId)
+	accountIds, err := parseAccountIds(req.AccountIds)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("account_id must be a UUID: %q", req.AccountId))
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	memeId, err := uuid.Parse(req.MemeId)
 	if err != nil {
@@ -31,7 +31,7 @@ func (r *RecomputeGrpcApiImpl) StartRecompute(ctx context.Context, req *v1.Recom
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("options are required"))
 	}
 
-	jobId, err := r.recomputeService.Start(ctx, accountId, memeId, RecomputeOptionsFromProto(req.Options))
+	jobId, err := r.recomputeService.Start(ctx, accountIds, memeId, RecomputeOptionsFromProto(req.Options))
 	switch {
 	case errors.Is(err, service.ErrNothingToRecompute):
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)

@@ -19,7 +19,7 @@ func TestCreateImage_DoneWithMeme_UploadDeleted(t *testing.T) {
 	path, token := upload(t, "image/jpeg")
 	testStorage.Set(path, storedAs(entity.ResponseStateDone, memeId))
 
-	jobId, err := testMemeJobs.SubmitCreate(ctx, testAccount, token)
+	jobId, err := testMemeJobs.SubmitCreate(ctx, testUser, token)
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
@@ -33,7 +33,7 @@ func TestCreateImage_DoneWithMeme_UploadDeleted(t *testing.T) {
 	if len(sent) != 1 || sent[0].Type != entity.JobTypeCreateMeme || sent[0].MediaType != entity.MediaTypeImage || !sent[0].InputExisted {
 		t.Fatalf("requests = %+v, want one create_meme request for the image, sent while the upload existed", sent)
 	}
-	got, err := testMemeJobs.GetJob(ctx, testAccount, jobId)
+	got, err := testMemeJobs.GetJob(ctx, testUser, jobId)
 	if err != nil || !got.Done || got.Failed || got.MemeId != memeId.String() || got.Meme == nil || got.Meme.Id != memeId.String() {
 		t.Fatalf("GetJob = %+v, %v; want done with the meme", got, err)
 	}
@@ -46,7 +46,7 @@ func TestCreateVideo_SentAsVideo(t *testing.T) {
 	path, token := upload(t, "video/mp4")
 	testStorage.Set(path, storedAs(entity.ResponseStateDone, uuid.New()))
 
-	jobId, err := testMemeJobs.SubmitCreate(context.Background(), testAccount, token)
+	jobId, err := testMemeJobs.SubmitCreate(context.Background(), testUser, token)
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
@@ -62,12 +62,12 @@ func TestCreate_Duplicate(t *testing.T) {
 	path, token := upload(t, "image/png")
 	testStorage.Set(path, storedAs(entity.ResponseStateDuplicate, existing))
 
-	jobId, err := testMemeJobs.SubmitCreate(ctx, testAccount, token)
+	jobId, err := testMemeJobs.SubmitCreate(ctx, testUser, token)
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
 	waitFinished(t, parseId(t, jobId))
-	got, err := testMemeJobs.GetJob(ctx, testAccount, jobId)
+	got, err := testMemeJobs.GetJob(ctx, testUser, jobId)
 	if err != nil || !got.Done || !got.Duplicate || got.MemeId != existing.String() || got.Meme == nil {
 		t.Fatalf("GetJob = %+v, %v; want done, duplicate of %s", got, err, existing)
 	}
@@ -80,7 +80,7 @@ func TestStorageFailed_JobFailedWithError_UploadDeleted(t *testing.T) {
 		return &entity.JobResponse{State: entity.ResponseStateFailed, Error: "unsupported image"}
 	})
 
-	jobId, err := testMemeJobs.SubmitCreate(ctx, testAccount, token)
+	jobId, err := testMemeJobs.SubmitCreate(ctx, testUser, token)
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestStorageFailed_JobFailedWithError_UploadDeleted(t *testing.T) {
 	if j.Status != entity.JobStatusFailed || j.Error != "storage failed: unsupported image" {
 		t.Fatalf("job = %s %q, want failed with storage's error", j.Status, j.Error)
 	}
-	got, err := testMemeJobs.GetJob(ctx, testAccount, jobId)
+	got, err := testMemeJobs.GetJob(ctx, testUser, jobId)
 	if err != nil || got.Done || !got.Failed || got.Meme != nil || got.Error != j.Error {
 		t.Fatalf("GetJob = %+v, %v; want failed with the error", got, err)
 	}
@@ -105,7 +105,7 @@ func TestUpdateMedia_Thumbnail_Done(t *testing.T) {
 	path, token := upload(t, "image/jpeg")
 	testStorage.Set(path, storedAs(entity.ResponseStateDone, memeId))
 
-	jobId, err := testMemeJobs.SubmitUpdateMedia(ctx, testAccount, memeId.String(), "thumbnail", token)
+	jobId, err := testMemeJobs.SubmitUpdateMedia(ctx, testUser, memeId.String(), "thumbnail", token)
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
@@ -130,16 +130,16 @@ func TestUpdateMedia_Rejected(t *testing.T) {
 	testProxy.Remove(missing)
 	_, token := upload(t, "image/jpeg")
 
-	if _, err := testMemeJobs.SubmitUpdateMedia(ctx, testAccount, uuid.NewString(), "audio", token); !errors.Is(err, service.ErrInvalidRequest) {
+	if _, err := testMemeJobs.SubmitUpdateMedia(ctx, testUser, uuid.NewString(), "audio", token); !errors.Is(err, service.ErrInvalidRequest) {
 		t.Errorf("bad field: err = %v, want invalid request", err)
 	}
-	if _, err := testMemeJobs.SubmitUpdateMedia(ctx, testAccount, "not-a-uuid", "original", token); !errors.Is(err, service.ErrInvalidRequest) {
+	if _, err := testMemeJobs.SubmitUpdateMedia(ctx, testUser, "not-a-uuid", "original", token); !errors.Is(err, service.ErrInvalidRequest) {
 		t.Errorf("bad meme id: err = %v, want invalid request", err)
 	}
-	if _, err := testMemeJobs.SubmitUpdateMedia(ctx, testAccount, missing.String(), "original", token); err == nil {
+	if _, err := testMemeJobs.SubmitUpdateMedia(ctx, testUser, missing.String(), "original", token); err == nil {
 		t.Error("missing meme: want an error")
 	}
-	if _, err := testMemeJobs.SubmitCreate(ctx, testAccount, "garbage"); !errors.Is(err, service.ErrInvalidToken) {
+	if _, err := testMemeJobs.SubmitCreate(ctx, testUser, "garbage"); !errors.Is(err, service.ErrInvalidToken) {
 		t.Errorf("bad token: err = %v, want invalid token", err)
 	}
 }
@@ -149,12 +149,12 @@ func TestSameTokenTwice_OneJob(t *testing.T) {
 	path, token := upload(t, "image/jpeg")
 	testStorage.Set(path, storedAs(entity.ResponseStateDone, uuid.New()))
 
-	first, err := testMemeJobs.SubmitCreate(ctx, testAccount, token)
+	first, err := testMemeJobs.SubmitCreate(ctx, testUser, token)
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
 	waitFinished(t, parseId(t, first))
-	second, err := testMemeJobs.SubmitCreate(ctx, testAccount, token)
+	second, err := testMemeJobs.SubmitCreate(ctx, testUser, token)
 	if err != nil || second != first {
 		t.Fatalf("second submit = %s, %v; want the same job %s", second, err, first)
 	}
@@ -167,16 +167,20 @@ func TestGetJob_OtherAccountOrUnknown_NotFound(t *testing.T) {
 	ctx := context.Background()
 	path, token := upload(t, "image/jpeg")
 	testStorage.Set(path, storedAs(entity.ResponseStateDone, uuid.New()))
-	jobId, err := testMemeJobs.SubmitCreate(ctx, testAccount, token)
+	jobId, err := testMemeJobs.SubmitCreate(ctx, testUser, token)
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
-	for name, c := range map[string][2]string{
-		"other account": {uuid.NewString(), jobId},
-		"unknown job":   {testAccount, uuid.NewString()},
-		"not an id":     {testAccount, "x"},
+	other := service.Principal{UserId: uuid.New(), AccountId: uuid.New(), Username: "other"}
+	for name, c := range map[string]struct {
+		p  service.Principal
+		id string
+	}{
+		"other account": {other, jobId},
+		"unknown job":   {testUser, uuid.NewString()},
+		"not an id":     {testUser, "x"},
 	} {
-		if _, err := testMemeJobs.GetJob(ctx, c[0], c[1]); !errors.Is(err, service.ErrJobNotFound) {
+		if _, err := testMemeJobs.GetJob(ctx, c.p, c.id); !errors.Is(err, service.ErrJobNotFound) {
 			t.Errorf("%s: err = %v, want not found", name, err)
 		}
 	}
@@ -193,7 +197,7 @@ func TestUnansweredRequest_ResentWithSameId(t *testing.T) {
 		return &entity.JobResponse{State: entity.ResponseStateDone, MemeId: &memeId}
 	})
 
-	jobId, err := testMemeJobs.SubmitCreate(context.Background(), testAccount, token)
+	jobId, err := testMemeJobs.SubmitCreate(context.Background(), testUser, token)
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
@@ -211,7 +215,7 @@ func TestDuplicateResponse_Ignored(t *testing.T) {
 	memeId := uuid.New()
 	path, token := upload(t, "image/jpeg")
 	testStorage.Set(path, storedAs(entity.ResponseStateDone, memeId))
-	jobId, err := testMemeJobs.SubmitCreate(ctx, testAccount, token)
+	jobId, err := testMemeJobs.SubmitCreate(ctx, testUser, token)
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
@@ -234,7 +238,7 @@ func TestOverdueJob_Failed(t *testing.T) {
 	path, token := upload(t, "image/jpeg")
 	testStorage.Set(path, nil) // storage never answers
 
-	jobId, err := testMemeJobs.SubmitCreate(context.Background(), testAccount, token)
+	jobId, err := testMemeJobs.SubmitCreate(context.Background(), testUser, token)
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
@@ -257,7 +261,7 @@ func TestUploadOwnedByOtherJob_Failed(t *testing.T) {
 	memeId := uuid.New()
 	path, token := upload(t, "image/jpeg")
 	testStorage.Set(path, storedAs(entity.ResponseStateDone, memeId))
-	first, err := testMemeJobs.SubmitCreate(ctx, testAccount, token)
+	first, err := testMemeJobs.SubmitCreate(ctx, testUser, token)
 	if err != nil {
 		t.Fatalf("submit: %v", err)
 	}
@@ -265,7 +269,7 @@ func TestUploadOwnedByOtherJob_Failed(t *testing.T) {
 
 	// The same upload for a media update: a job of its own, but the upload
 	// is the create job's.
-	second, err := testMemeJobs.SubmitUpdateMedia(ctx, testAccount, memeId.String(), "original", token)
+	second, err := testMemeJobs.SubmitUpdateMedia(ctx, testUser, memeId.String(), "original", token)
 	if err != nil {
 		t.Fatalf("submit update: %v", err)
 	}
@@ -280,7 +284,7 @@ func TestStaleLeaseHolder_WriteRejected(t *testing.T) {
 	later := time.Now().Add(time.Hour)
 	j := &entity.Job{
 		Id: uuid.New(), Type: entity.JobTypeCreateMeme, MediaType: entity.MediaTypeImage, Status: entity.JobStatusNew,
-		AccountId: uuid.MustParse(testAccount), InputS3Path: "uploads/stale.jpg", RunAfter: later, Deadline: &later,
+		AccountId: testUser.AccountId, InputS3Path: "uploads/stale.jpg", RunAfter: later, Deadline: &later,
 	}
 	if _, created, err := testJobs.Create(ctx, j); err != nil || !created {
 		t.Fatalf("create: %v", err)
@@ -303,5 +307,50 @@ func TestStaleLeaseHolder_WriteRejected(t *testing.T) {
 	got, _ := testJobs.Get(ctx, j.Id)
 	if got.Error == "stale write" || got.LockedBy != nil {
 		t.Fatalf("job = %q locked by %v", got.Error, got.LockedBy)
+	}
+}
+
+// A job runs as the user's own account and records the user; the meme a
+// media or recompute job changes is looked up in the user's account only.
+func TestJobs_RunAsTheUsersOwnAccount(t *testing.T) {
+	ctx := context.Background()
+	path, token := upload(t, "image/jpeg")
+	testStorage.Set(path, storedAs(entity.ResponseStateDone, uuid.New()))
+	jobId, err := testMemeJobs.SubmitCreate(ctx, testUser, token)
+	if err != nil {
+		t.Fatalf("submit create: %v", err)
+	}
+	j := waitFinished(t, parseId(t, jobId))
+	if j.AccountId != testUser.AccountId || j.UserId == nil || *j.UserId != testUser.UserId {
+		t.Errorf("create job account %s user %v, want %s and %s", j.AccountId, j.UserId, testUser.AccountId, testUser.UserId)
+	}
+	if sent := testStorage.Sent(path); len(sent) != 1 || sent[0].AccountId != testUser.AccountId {
+		t.Errorf("requests = %+v, want one sent as the user's account", sent)
+	}
+	var stored uuid.UUID
+	if err := testDb.QueryRow("SELECT user_id FROM webapp_job WHERE id = $1", j.Id).Scan(&stored); err != nil || stored != testUser.UserId {
+		t.Errorf("stored user_id = %s (%v), want %s", stored, err, testUser.UserId)
+	}
+
+	own := []string{testUser.AccountId.String()}
+	memeId := uuid.New()
+	path, token = upload(t, "image/jpeg")
+	testStorage.Set(path, storedAs(entity.ResponseStateDone, memeId))
+	if _, err := testMemeJobs.SubmitUpdateMedia(ctx, testUser, memeId.String(), "original", token); err != nil {
+		t.Fatalf("submit update media: %v", err)
+	}
+	if got := testProxy.LastGetIds(); len(got) != 1 || got[0] != own[0] {
+		t.Errorf("update media looked the meme up in %v, want %v", got, own)
+	}
+	jobId, err = testMemeJobs.SubmitRecompute(ctx, testUser, memeId.String())
+	if err != nil {
+		t.Fatalf("submit recompute: %v", err)
+	}
+	if got := testProxy.LastGetIds(); len(got) != 1 || got[0] != own[0] {
+		t.Errorf("recompute looked the meme up in %v, want %v", got, own)
+	}
+	j, err = testJobs.Get(ctx, parseId(t, jobId))
+	if err != nil || j.UserId == nil || *j.UserId != testUser.UserId || j.AccountId != testUser.AccountId {
+		t.Errorf("recompute job = %+v (%v), want the user's", j, err)
 	}
 }
