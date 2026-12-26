@@ -338,7 +338,7 @@ func (r *memeRow) toEntity() (*entity.ElasticImageMetaData, error) {
 		{"result_per_video_slices", r.ResultPerVideoSlices, &m.ResultPerVideoSlices},
 		{"thumb_size", r.ThumbSize, &m.ThumbSize},
 		{"image_size", r.ImageSize, &m.ImageSize},
-		{"tags", r.Tags, &m.Tags},
+		{argTags, r.Tags, &m.Tags},
 		{"embedding_list", r.EmbeddingList, &m.EmbeddingList},
 	}
 	for _, f := range fields {
@@ -478,10 +478,10 @@ func memeArgs(file *entity.ElasticImageMetaData) (map[string]any, error) {
 		"image_id":    file.ImageId,
 		"s3_id":       file.S3Id,
 		"account_id":  file.AccountId,
-		"type":        string(file.Type),
+		argType:       string(file.Type),
 		"hash":        file.Hash,
 		"result":      file.Result,
-		"tags":        pgTextArray(file.Tags),
+		argTags:       pgTextArray(file.Tags),
 		"edited":      file.Edited,
 		"tags_edited": file.TagsEdited,
 		"created":     file.Created,
@@ -503,7 +503,7 @@ func memeArgs(file *entity.ElasticImageMetaData) (map[string]any, error) {
 }
 
 func (p *PostgresMetadataStorageServiceImpl) GetById(ctx context.Context, accountIds []uuid.UUID, id uuid.UUID) (*entity.ElasticImageMetaData, error) {
-	results, err := p.query(ctx, p.db, pgGetByIdSql, map[string]any{"id": id, "accounts": pgUuidArray(accountIds)})
+	results, err := p.query(ctx, p.db, pgGetByIdSql, map[string]any{argId: id, argAccounts: pgUuidArray(accountIds)})
 	if err != nil {
 		return nil, fmt.Errorf("GetById failed: id: %s error: %w", id, err)
 	}
@@ -518,7 +518,7 @@ func (p *PostgresMetadataStorageServiceImpl) GetAll(
 	sortKey entity.ElasticSortKey,
 	pageSize int,
 ) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
-	results, err := p.query(ctx, p.db, pgGetAllSql, map[string]any{"after": cursorId(sortKey, 0), "limit": pageSize})
+	results, err := p.query(ctx, p.db, pgGetAllSql, map[string]any{argAfter: cursorId(sortKey, 0), argLimit: pageSize})
 	if err != nil {
 		return nil, nil, fmt.Errorf("GetAll query failed: %w", err)
 	}
@@ -536,11 +536,11 @@ func (p *PostgresMetadataStorageServiceImpl) List(
 		account = *filter.AccountId
 	}
 	results, err := p.query(ctx, p.db, pgListSql, map[string]any{
-		"type":     typeArg(filter.Type),
+		argType:    typeArg(filter.Type),
 		"account":  account,
 		"untagged": filter.Untagged,
-		"after":    cursorId(sortKey, 0),
-		"limit":    pageSize,
+		argAfter:   cursorId(sortKey, 0),
+		argLimit:   pageSize,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("List query failed: %w", err)
@@ -565,12 +565,12 @@ func (p *PostgresMetadataStorageServiceImpl) GetByAccountIdOrderByCreated(
 		}
 	}
 	results, err := p.query(ctx, p.db, pgByAccountOrderByCreatedSql, map[string]any{
-		"accounts":      pgUuidArray(accountIds),
-		"type":          typeArg(filter.Type),
-		"tags":          tagsArg(filter.Tags),
+		argAccounts:     pgUuidArray(accountIds),
+		argType:         typeArg(filter.Type),
+		argTags:         tagsArg(filter.Tags),
 		"after_created": afterCreated,
 		"after_id":      afterId,
-		"limit":         pageSize,
+		argLimit:        pageSize,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("search by account id failed: accountIds=%v sortKey=%v: %w", accountIds, sortKey, err)
@@ -597,11 +597,11 @@ func (p *PostgresMetadataStorageServiceImpl) GetDuplicatesByHash(
 		return []*entity.ElasticImageMetaData{}, nil, nil
 	}
 	results, err := p.query(ctx, p.db, pgDuplicatesByHashSql, map[string]any{
-		"accounts": pgUuidArray(accountIds),
-		"hash":     hash,
-		"exclude":  pgUuidArray(excludeIds),
-		"after":    cursorId(sortKey, 0),
-		"limit":    pageSize,
+		argAccounts: pgUuidArray(accountIds),
+		"hash":      hash,
+		"exclude":   pgUuidArray(excludeIds),
+		argAfter:    cursorId(sortKey, 0),
+		argLimit:    pageSize,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("GetDuplicatesByHash failed: hash: %s error: %w", hash, err)
@@ -629,12 +629,12 @@ func (p *PostgresMetadataStorageServiceImpl) GetDuplicatesByEmbeddingOrderByImag
 		}
 		results, err = p.query(ctx, tx, pgDuplicatesByEmbeddingSql, map[string]any{
 			"q":          q,
-			"accounts":   pgUuidArray(accountIds),
+			argAccounts:  pgUuidArray(accountIds),
 			"exclude":    pgUuidArray(excludeIds),
 			"candidates": pgKnnCandidates,
 			"k":          pageSize,
 			"threshold":  threshold,
-			"after":      cursorId(sortKey, 0),
+			argAfter:     cursorId(sortKey, 0),
 		})
 		return err
 	})
@@ -679,15 +679,15 @@ func (p *PostgresMetadataStorageServiceImpl) SearchHybridOrderByScore(
 		return tx.Raw(pgHybridSearchSql, map[string]any{
 			"query":       query,
 			"q":           q,
-			"accounts":    pgUuidArray(accountIds),
-			"type":        typeArg(filter.Type),
-			"tags":        tagsArg(filter.Tags),
+			argAccounts:   pgUuidArray(accountIds),
+			argType:       typeArg(filter.Type),
+			argTags:       tagsArg(filter.Tags),
 			"k":           hybridKnnK,
 			"candidates":  pgKnnCandidates,
 			"rrf":         rrfConstant,
 			"after_score": afterScore,
 			"after_id":    afterId,
-			"limit":       pageSize,
+			argLimit:      pageSize,
 		}).Scan(&rows).Error
 	})
 	if err != nil {
@@ -706,7 +706,7 @@ func (p *PostgresMetadataStorageServiceImpl) SearchHybridOrderByScore(
 }
 
 func (p *PostgresMetadataStorageServiceImpl) DeleteById(ctx context.Context, accountIds []uuid.UUID, id uuid.UUID) error {
-	res := p.db.WithContext(ctx).Exec(pgDeleteByIdSql, map[string]any{"id": id, "accounts": pgUuidArray(accountIds)})
+	res := p.db.WithContext(ctx).Exec(pgDeleteByIdSql, map[string]any{argId: id, argAccounts: pgUuidArray(accountIds)})
 	if res.Error != nil {
 		return fmt.Errorf("DeleteById query failed: %w", res.Error)
 	}
@@ -715,7 +715,7 @@ func (p *PostgresMetadataStorageServiceImpl) DeleteById(ctx context.Context, acc
 }
 
 func (p *PostgresMetadataStorageServiceImpl) DeleteByAccountId(ctx context.Context, accountIds []uuid.UUID) error {
-	res := p.db.WithContext(ctx).Exec(pgDeleteByAccountIdSql, map[string]any{"accounts": pgUuidArray(accountIds)})
+	res := p.db.WithContext(ctx).Exec(pgDeleteByAccountIdSql, map[string]any{argAccounts: pgUuidArray(accountIds)})
 	if res.Error != nil {
 		return fmt.Errorf("DeleteByAccountId query failed: %w", res.Error)
 	}
@@ -728,7 +728,7 @@ func (p *PostgresMetadataStorageServiceImpl) GetRandom(
 	accountIds []uuid.UUID,
 	metadataType *entity.MetadataType,
 ) (*entity.ElasticImageMetaData, error) {
-	args := map[string]any{"accounts": pgUuidArray(accountIds), "type": typeArg(metadataType)}
+	args := map[string]any{argAccounts: pgUuidArray(accountIds), argType: typeArg(metadataType)}
 	var total int64
 	if err := p.db.WithContext(ctx).Raw(pgCountRandomSql, args).Scan(&total).Error; err != nil {
 		return nil, fmt.Errorf("GetRandom: count failed: %w", err)
@@ -759,7 +759,7 @@ func (p *PostgresMetadataStorageServiceImpl) RenameTag(ctx context.Context, oldN
 }
 
 func (p *PostgresMetadataStorageServiceImpl) RemoveTag(ctx context.Context, name string) error {
-	res := p.db.WithContext(ctx).Exec(pgRemoveTagSql, map[string]any{"name": name, "now": time.Now().UnixMicro()})
+	res := p.db.WithContext(ctx).Exec(pgRemoveTagSql, map[string]any{argName: name, "now": time.Now().UnixMicro()})
 	if res.Error != nil {
 		return fmt.Errorf("update tag %q failed: %w", name, res.Error)
 	}
