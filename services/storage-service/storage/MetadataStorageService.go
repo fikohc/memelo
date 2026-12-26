@@ -10,6 +10,7 @@ import (
 	"math/rand"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	elasticsearch8 "github.com/elastic/go-elasticsearch/v8"
@@ -236,6 +237,35 @@ func (e *ElasticMetadataStorageServiceImpl) GetAll(
 	sortKey entity.ElasticSortKey,
 	pageSize int,
 ) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
+	return e.getAll(ctx, sortKey, pageSize, false)
+}
+
+// GetAllWithVectors is GetAll with the embedding vectors. Elasticsearch 9
+// leaves dense vectors out of _source unless asked (exclude_source_vectors);
+// version 8 returns them and doesn't know the option. For the metadata copy.
+func (e *ElasticMetadataStorageServiceImpl) GetAllWithVectors(
+	ctx context.Context,
+	sortKey entity.ElasticSortKey,
+	pageSize int,
+) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
+	info, err := e.client.Info().Do(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("GetAllWithVectors: read elasticsearch version failed: %w", err)
+	}
+	major, _, _ := strings.Cut(info.Version.Int, ".")
+	n, err := strconv.Atoi(major)
+	if err != nil {
+		return nil, nil, fmt.Errorf("GetAllWithVectors: elasticsearch version %q: %w", info.Version.Int, err)
+	}
+	return e.getAll(ctx, sortKey, pageSize, n >= 9)
+}
+
+func (e *ElasticMetadataStorageServiceImpl) getAll(
+	ctx context.Context,
+	sortKey entity.ElasticSortKey,
+	pageSize int,
+	includeVectors bool,
+) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
 	e.slogger.InfoContext(ctx, "ElasticMetadataStorageServiceImpl.GetAll start",
 		"sortKey", sortKey,
 		"pageSize", pageSize,
@@ -245,6 +275,9 @@ func (e *ElasticMetadataStorageServiceImpl) GetAll(
 		Index(e.indexName).
 		Sort(buildSortOptions(sortFieldsImageId, sortorder.Asc)...).
 		Size(pageSize)
+	if includeVectors {
+		searchRequest = searchRequest.Source_(map[string]any{"exclude_vectors": false})
+	}
 
 	if vals := searchAfterValues(sortKey); len(vals) > 0 {
 		searchRequest = searchRequest.SearchAfter(vals...)

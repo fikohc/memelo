@@ -29,9 +29,14 @@ func RunMetadataCopy(cfg *conf.Config) error {
 	if err := to.Migrate(ctx); err != nil {
 		return err
 	}
-	from, err := storage.NewElasticMetadataStorage(cfg, validate)
+	es, err := storage.NewElasticMetadataStorage(cfg, validate)
 	if err != nil {
 		return fmt.Errorf("connect to elasticsearch: %w", err)
 	}
-	return storage.CopyMetadata(ctx, from, to, logger)
+	from, ok := es.(storage.MetadataSource)
+	if !ok {
+		return fmt.Errorf("the elasticsearch backend can't be copied from")
+	}
+	_, err = storage.CopyMetadata(ctx, from, to, logger)
+	return err
 }
