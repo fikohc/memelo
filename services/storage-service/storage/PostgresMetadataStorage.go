@@ -413,6 +413,9 @@ func (p *PostgresMetadataStorageServiceImpl) Import(ctx context.Context, file *e
 }
 
 func (p *PostgresMetadataStorageServiceImpl) save(ctx context.Context, file *entity.ElasticImageMetaData, ifUnchanged bool) error {
+	if err := checkEmbeddingVectors(file); err != nil {
+		return err
+	}
 	args, err := memeArgs(file)
 	if err != nil {
 		return err

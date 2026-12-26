@@ -1,7 +1,9 @@
 package functional_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"reflect"
 	"testing"
@@ -40,17 +42,14 @@ func TestMetadataCopy_ElasticToPostgres(t *testing.T) {
 	}
 	saved = append(saved, video)
 	// An embedding without a vector is dropped; a meme with no vector at all
-	// is not copied.
+	// is not copied. Save refuses such memes, so they are written to the
+	// index directly, as the documents that lost their vectors were.
 	partial := saveMeme(t, acct, 60)
 	partial.EmbeddingList = append(partial.EmbeddingList, entity.EmbeddingItem{Model: "test", Type: "image"})
-	if err := testMetadata.Save(ctx, partial); err != nil {
-		t.Fatal(err)
-	}
+	indexRawEs(t, partial)
 	noVector := saveMeme(t, acct, 61, withEmbeddings())
 	noVector.EmbeddingList = []entity.EmbeddingItem{{Model: "test", Type: "image"}}
-	if err := testMetadata.Save(ctx, noVector); err != nil {
-		t.Fatal(err)
-	}
+	indexRawEs(t, noVector)
 
 	db, err := storage.NewGormDb(testCfg)
 	if err != nil {
@@ -88,5 +87,24 @@ func TestMetadataCopy_ElasticToPostgres(t *testing.T) {
 		if !reflect.DeepEqual(fromEs, fromPg) {
 			t.Errorf("meme %s differs:\nelastic:  %+v\npostgres: %+v", want.ImageId, fromEs, fromPg)
 		}
+	}
+}
+
+// indexRawEs writes a meme document to the test index as it is, without the
+// checks of the metadata storage.
+func indexRawEs(t *testing.T, m *entity.ElasticImageMetaData) {
+	t.Helper()
+	body, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := testEsClient.Index(testEsMetadataIndex, bytes.NewReader(body),
+		testEsClient.Index.WithDocumentID(m.ImageId.String()), testEsClient.Index.WithRefresh("true"))
+	if err != nil {
+		t.Fatalf("index meme %s: %v", m.ImageId, err)
+	}
+	defer res.Body.Close()
+	if res.IsError() {
+		t.Fatalf("index meme %s: %s", m.ImageId, res.Status())
 	}
 }
