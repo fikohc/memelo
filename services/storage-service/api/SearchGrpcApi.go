@@ -40,11 +40,11 @@ type SearchServiceApi struct {
 }
 
 func (api *SearchServiceApi) UpdateMeme(ctx context.Context, req *v1.UpdateMemeRequest) (*v1.UpdateMemeResponse, error) {
-	ctx = context.WithValue(ctx, key.AccountId, req.AccountId)
+	ctx = context.WithValue(ctx, key.AccountId, strings.Join(req.AccountIds, ","))
 
-	accountId, err := uuid.Parse(req.AccountId)
+	accountIds, err := parseAccountIds(req.AccountIds)
 	if err != nil {
-		return nil, fmt.Errorf("error parsing AccountId: %w", err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
 	id, err := uuid.Parse(req.Id)
@@ -59,7 +59,7 @@ func (api *SearchServiceApi) UpdateMeme(ctx context.Context, req *v1.UpdateMemeR
 
 	result, err := api.crud.UpdateMeme(ctx, service.UpdateMemeInput{
 		Id:              id,
-		AccountId:       accountId,
+		AccountIds:      accountIds,
 		OnScreenText:    req.OnScreenText,
 		AudioTranscript: req.AudioTranscription,
 		Caption:         req.Caption,
@@ -81,33 +81,33 @@ func (api *SearchServiceApi) UpdateMeme(ctx context.Context, req *v1.UpdateMemeR
 }
 
 func (api *SearchServiceApi) DeleteAll(ctx context.Context, request *v1.DeleteAllRequest) (*v1.DeleteAllResponse, error) {
-	ctx = context.WithValue(ctx, key.AccountId, request.AccountId)
+	ctx = context.WithValue(ctx, key.AccountId, strings.Join(request.AccountIds, ","))
 
-	api.slogger.InfoContext(ctx, "DeleteAll request", "accountId", request.AccountId)
+	api.slogger.InfoContext(ctx, "DeleteAll request", "accountIds", request.AccountIds)
 
-	accountIdUuid, err := uuid.Parse(request.AccountId)
+	accountIds, err := parseAccountIds(request.AccountIds)
 	if err != nil {
-		return nil, fmt.Errorf("error parsing AccountId: %w", err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
-	if err = api.crud.DeleteAll(ctx, accountIdUuid); err != nil {
-		api.slogger.ErrorContext(ctx, "DeleteAll error", "accountId", request.AccountId, "err", err)
+	if err = api.crud.DeleteAll(ctx, accountIds); err != nil {
+		api.slogger.ErrorContext(ctx, "DeleteAll error", "accountIds", request.AccountIds, "err", err)
 		return nil, err
 	}
 
-	api.slogger.InfoContext(ctx, "DeleteAll success", "accountId", request.AccountId)
+	api.slogger.InfoContext(ctx, "DeleteAll success", "accountIds", request.AccountIds)
 
 	return &v1.DeleteAllResponse{}, nil
 }
 
 func (api *SearchServiceApi) DeleteMeme(ctx context.Context, request *v1.DeleteMemeRequest) (*v1.DeleteMemeResponse, error) {
-	ctx = context.WithValue(ctx, key.AccountId, request.AccountId)
+	ctx = context.WithValue(ctx, key.AccountId, strings.Join(request.AccountIds, ","))
 
 	api.slogger.InfoContext(ctx, "DeleteMeme request", "id", request.Id)
 
-	accountIdUuid, err := uuid.Parse(request.AccountId)
+	accountIds, err := parseAccountIds(request.AccountIds)
 	if err != nil {
-		return nil, fmt.Errorf("error parsing AccountId: %w", err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
 	idUuid, err := uuid.Parse(request.Id)
@@ -115,7 +115,11 @@ func (api *SearchServiceApi) DeleteMeme(ctx context.Context, request *v1.DeleteM
 		return nil, fmt.Errorf("error parsing Id: %w", err)
 	}
 
-	if err = api.crud.DeleteMeme(ctx, accountIdUuid, idUuid); err != nil {
+	err = api.crud.DeleteMeme(ctx, accountIds, idUuid)
+	if errors.Is(err, service.ErrMemeNotFound) {
+		return nil, connect.NewError(connect.CodeNotFound, err)
+	}
+	if err != nil {
 		api.slogger.ErrorContext(ctx, "DeleteMeme error", "id", request.Id, "err", err)
 		return nil, err
 	}
@@ -141,6 +145,7 @@ func (api *SearchServiceApi) metadataToMemeDto(urls *service.MetadataWithUrls) *
 		Edited:     urls.Metadata.Edited,
 		Tags:       urls.Metadata.Tags,
 		TagsEdited: urls.Metadata.TagsEdited,
+		AccountId:  urls.Metadata.AccountId.String(),
 	}
 
 	if urls.Metadata.ImageSize != nil {
@@ -226,11 +231,11 @@ func (api *SearchServiceApi) CreateMeme(context.Context, *v1.CreateMemeRequest) 
 }
 
 func (api *SearchServiceApi) GetMeme(ctx context.Context, req *v1.GetMemeRequest) (*v1.GetMemeResponse, error) {
-	ctx = context.WithValue(ctx, key.AccountId, req.AccountId)
+	ctx = context.WithValue(ctx, key.AccountId, strings.Join(req.AccountIds, ","))
 
-	accountId, err := uuid.Parse(req.AccountId)
+	accountIds, err := parseAccountIds(req.AccountIds)
 	if err != nil {
-		return nil, fmt.Errorf("error parsing AccountId: %w", err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
 	id, err := uuid.Parse(req.Id)
@@ -239,7 +244,7 @@ func (api *SearchServiceApi) GetMeme(ctx context.Context, req *v1.GetMemeRequest
 	}
 
 	api.slogger.InfoContext(ctx, "GetMeme request", "id", id)
-	result, err := api.crud.GetMeme(ctx, accountId, id)
+	result, err := api.crud.GetMeme(ctx, accountIds, id)
 	if errors.Is(err, service.ErrMemeNotFound) {
 		return nil, connect.NewError(connect.CodeNotFound, err)
 	}

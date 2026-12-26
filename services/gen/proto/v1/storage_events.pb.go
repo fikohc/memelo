@@ -185,7 +185,9 @@ type StorageJobRequestEvent struct {
 	// job_id is the idempotency key chosen by the caller and must be a UUID: a
 	// request with the job_id of an existing job runs nothing new; for a
 	// finished job its result is published again.
-	JobId     string `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	JobId string `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	// account_id is the one account the job acts as: create_meme stores the
+	// meme in it; update_media and recompute find the meme only in it.
 	AccountId string `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
 	// Types that are valid to be assigned to Request:
 	//

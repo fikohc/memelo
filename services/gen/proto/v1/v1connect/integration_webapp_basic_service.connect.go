@@ -37,12 +37,18 @@ const (
 	// IntegrationWebappBasicServiceAuthorizeProcedure is the fully-qualified name of the
 	// IntegrationWebappBasicService's Authorize RPC.
 	IntegrationWebappBasicServiceAuthorizeProcedure = "/proto.memelo.v1.IntegrationWebappBasicService/Authorize"
+	// IntegrationWebappBasicServiceRegisterProcedure is the fully-qualified name of the
+	// IntegrationWebappBasicService's Register RPC.
+	IntegrationWebappBasicServiceRegisterProcedure = "/proto.memelo.v1.IntegrationWebappBasicService/Register"
 )
 
 // IntegrationWebappBasicServiceClient is a client for the
 // proto.memelo.v1.IntegrationWebappBasicService service.
 type IntegrationWebappBasicServiceClient interface {
 	Authorize(context.Context, *v1.WebappBasicAuthorizeRequest) (*v1.WebappBasicAuthorizeResponse, error)
+	// Register answers InvalidArgument for a bad username or password and
+	// AlreadyExists for a taken username.
+	Register(context.Context, *v1.WebappBasicRegisterRequest) (*v1.WebappBasicRegisterResponse, error)
 }
 
 // NewIntegrationWebappBasicServiceClient constructs a client for the
@@ -63,12 +69,19 @@ func NewIntegrationWebappBasicServiceClient(httpClient connect.HTTPClient, baseU
 			connect.WithSchema(integrationWebappBasicServiceMethods.ByName("Authorize")),
 			connect.WithClientOptions(opts...),
 		),
+		register: connect.NewClient[v1.WebappBasicRegisterRequest, v1.WebappBasicRegisterResponse](
+			httpClient,
+			baseURL+IntegrationWebappBasicServiceRegisterProcedure,
+			connect.WithSchema(integrationWebappBasicServiceMethods.ByName("Register")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // integrationWebappBasicServiceClient implements IntegrationWebappBasicServiceClient.
 type integrationWebappBasicServiceClient struct {
 	authorize *connect.Client[v1.WebappBasicAuthorizeRequest, v1.WebappBasicAuthorizeResponse]
+	register  *connect.Client[v1.WebappBasicRegisterRequest, v1.WebappBasicRegisterResponse]
 }
 
 // Authorize calls proto.memelo.v1.IntegrationWebappBasicService.Authorize.
@@ -80,10 +93,22 @@ func (c *integrationWebappBasicServiceClient) Authorize(ctx context.Context, req
 	return nil, err
 }
 
+// Register calls proto.memelo.v1.IntegrationWebappBasicService.Register.
+func (c *integrationWebappBasicServiceClient) Register(ctx context.Context, req *v1.WebappBasicRegisterRequest) (*v1.WebappBasicRegisterResponse, error) {
+	response, err := c.register.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // IntegrationWebappBasicServiceHandler is an implementation of the
 // proto.memelo.v1.IntegrationWebappBasicService service.
 type IntegrationWebappBasicServiceHandler interface {
 	Authorize(context.Context, *v1.WebappBasicAuthorizeRequest) (*v1.WebappBasicAuthorizeResponse, error)
+	// Register answers InvalidArgument for a bad username or password and
+	// AlreadyExists for a taken username.
+	Register(context.Context, *v1.WebappBasicRegisterRequest) (*v1.WebappBasicRegisterResponse, error)
 }
 
 // NewIntegrationWebappBasicServiceHandler builds an HTTP handler from the service implementation.
@@ -99,10 +124,18 @@ func NewIntegrationWebappBasicServiceHandler(svc IntegrationWebappBasicServiceHa
 		connect.WithSchema(integrationWebappBasicServiceMethods.ByName("Authorize")),
 		connect.WithHandlerOptions(opts...),
 	)
+	integrationWebappBasicServiceRegisterHandler := connect.NewUnaryHandlerSimple(
+		IntegrationWebappBasicServiceRegisterProcedure,
+		svc.Register,
+		connect.WithSchema(integrationWebappBasicServiceMethods.ByName("Register")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/proto.memelo.v1.IntegrationWebappBasicService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case IntegrationWebappBasicServiceAuthorizeProcedure:
 			integrationWebappBasicServiceAuthorizeHandler.ServeHTTP(w, r)
+		case IntegrationWebappBasicServiceRegisterProcedure:
+			integrationWebappBasicServiceRegisterHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -114,4 +147,8 @@ type UnimplementedIntegrationWebappBasicServiceHandler struct{}
 
 func (UnimplementedIntegrationWebappBasicServiceHandler) Authorize(context.Context, *v1.WebappBasicAuthorizeRequest) (*v1.WebappBasicAuthorizeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("proto.memelo.v1.IntegrationWebappBasicService.Authorize is not implemented"))
+}
+
+func (UnimplementedIntegrationWebappBasicServiceHandler) Register(context.Context, *v1.WebappBasicRegisterRequest) (*v1.WebappBasicRegisterResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("proto.memelo.v1.IntegrationWebappBasicService.Register is not implemented"))
 }

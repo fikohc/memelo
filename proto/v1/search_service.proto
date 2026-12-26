@@ -44,7 +44,8 @@ message CreateMemeResponse {
 
 message GetMemeRequest{
   string id = 1;
-  string account_id = 2;
+  // account_ids: the meme is found only if it belongs to one of them.
+  repeated string account_ids = 2;
 }
 
 message GetMemeResponse {
@@ -52,7 +53,8 @@ message GetMemeResponse {
 }
 
 message DeleteMemeRequest {
-  string account_id = 1;
+  // account_ids: the meme is deleted only if it belongs to one of them.
+  repeated string account_ids = 1;
   string id = 2;
 }
 
@@ -68,7 +70,8 @@ message UpdateMemeRequest {
   optional string audio_track = 5;
   optional MediaDataDto original = 6;
   optional MediaDataDto thumbnail = 7;
-  string account_id = 8;
+  // account_ids: the meme is updated only if it belongs to one of them.
+  repeated string account_ids = 8;
   // tags, when set, replace the meme's tags and mark them hand-edited, so
   // automatic tagging keeps them. Added names must be in the vocabulary.
   optional TagNames tags = 9;

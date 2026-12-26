@@ -8,7 +8,10 @@ import (
 
 func validConfig() *Config {
 	return &Config{
-		Postgres: &PostgresConfig{Dsn: "postgres://x"},
+		AuthService: &AuthServiceConfig{Uri: "http://auth-service:7006"},
+		Jwt:         &JwtConfig{Secret: "secret"},
+		Account:     &AccountConfig{Id: "00000000-0000-0000-0000-000000000000"},
+		Postgres:    &PostgresConfig{Dsn: "postgres://x"},
 		Kafka: &KafkaConfig{
 			Config:               commonkafka.Config{Brokers: "kafka:9092"},
 			GroupId:              "webapp-service",
@@ -25,6 +28,11 @@ func TestValidate(t *testing.T) {
 		t.Fatalf("valid config: %v", err)
 	}
 	cases := map[string]func(*Config){
+		"no auth":      func(c *Config) { c.AuthService = nil },
+		"no auth uri":  func(c *Config) { c.AuthService.Uri = "" },
+		"no jwt":       func(c *Config) { c.Jwt = nil },
+		"no secret":    func(c *Config) { c.Jwt.Secret = "" },
+		"bad account":  func(c *Config) { c.Account.Id = "public" },
 		"no postgres":  func(c *Config) { c.Postgres = nil },
 		"no dsn":       func(c *Config) { c.Postgres.Dsn = "" },
 		"no kafka":     func(c *Config) { c.Kafka = nil },
@@ -34,6 +42,16 @@ func TestValidate(t *testing.T) {
 		"no job":       func(c *Config) { c.Job = nil },
 		"short lease":  func(c *Config) { c.Job.LeaseSeconds = 2 },
 		"no workers":   func(c *Config) { c.Job.Workers = 0 },
+	}
+	for name, mutate := range map[string]func(*Config){
+		"no account":       func(c *Config) { c.Account = nil },
+		"empty account id": func(c *Config) { c.Account.Id = "" },
+	} {
+		c := validConfig()
+		mutate(c)
+		if err := c.Validate(); err != nil || c.PublicAccountId() != "00000000-0000-0000-0000-000000000000" {
+			t.Errorf("%s: err = %v, public account = %q; want the nil UUID", name, err, c.PublicAccountId())
+		}
 	}
 	for name, mutate := range cases {
 		c := validConfig()

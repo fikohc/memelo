@@ -22,9 +22,10 @@ const (
 )
 
 type ExportRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AccountId     *string                `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3,oneof" json:"account_id,omitempty"`
-	Id            *string                `protobuf:"bytes,2,opt,name=id,proto3,oneof" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// account_ids limits the export to these accounts; empty exports all.
+	AccountIds    []string `protobuf:"bytes,1,rep,name=account_ids,json=accountIds,proto3" json:"account_ids,omitempty"`
+	Id            *string  `protobuf:"bytes,2,opt,name=id,proto3,oneof" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -59,11 +60,11 @@ func (*ExportRequest) Descriptor() ([]byte, []int) {
 	return file_proto_v1_export_service_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *ExportRequest) GetAccountId() string {
-	if x != nil && x.AccountId != nil {
-		return *x.AccountId
+func (x *ExportRequest) GetAccountIds() []string {
+	if x != nil {
+		return x.AccountIds
 	}
-	return ""
+	return nil
 }
 
 func (x *ExportRequest) GetId() string {
@@ -281,12 +282,11 @@ var File_proto_v1_export_service_proto protoreflect.FileDescriptor
 
 const file_proto_v1_export_service_proto_rawDesc = "" +
 	"\n" +
-	"\x1dproto/v1/export_service.proto\x12\x0fproto.memelo.v1\x1a\x15proto/v1/common.proto\"^\n" +
-	"\rExportRequest\x12\"\n" +
-	"\n" +
-	"account_id\x18\x01 \x01(\tH\x00R\taccountId\x88\x01\x01\x12\x13\n" +
-	"\x02id\x18\x02 \x01(\tH\x01R\x02id\x88\x01\x01B\r\n" +
-	"\v_account_idB\x05\n" +
+	"\x1dproto/v1/export_service.proto\x12\x0fproto.memelo.v1\x1a\x15proto/v1/common.proto\"L\n" +
+	"\rExportRequest\x12\x1f\n" +
+	"\vaccount_ids\x18\x01 \x03(\tR\n" +
+	"accountIds\x12\x13\n" +
+	"\x02id\x18\x02 \x01(\tH\x00R\x02id\x88\x01\x01B\x05\n" +
 	"\x03_id\"R\n" +
 	"\x0eExportImageDto\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x14\n" +

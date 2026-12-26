@@ -84,8 +84,14 @@ func Module() fx.Option {
 			return webstorage.RunMigrations(cfg, slog.With("service", "Migrator"))
 		}),
 		fx.Provide(service.NewUploadService),
+		fx.Provide(service.NewAccounts),
+		fx.Provide(service.NewAuthConnector),
+		fx.Provide(service.NewSessionService),
+		fx.Provide(service.NewAuthService),
 		fx.Provide(service.NewMemeJobService),
+		fx.Provide(api.NewSessions),
 		fx.Provide(api.NewHandlers),
+		fx.Provide(api.NewAuthHandlers),
 		fx.Provide(func(c *conf.Config) (net.Listener, error) {
 			return net.Listen("tcp", c.Server.ListenAddress)
 		}),
@@ -104,7 +110,7 @@ func KafkaTransport() fx.Option {
 	)
 }
 
-func startup(lc fx.Lifecycle, ln net.Listener, h *api.Handlers, dist embed.FS, cfg *conf.Config) {
+func startup(lc fx.Lifecycle, ln net.Listener, h *api.Handlers, auth *api.AuthHandlers, sessions *api.Sessions, dist embed.FS, cfg *conf.Config) {
 	distFS, err := fs.Sub(dist, "frontend/dist")
 	if err != nil {
 		panic(err)
@@ -130,17 +136,7 @@ func startup(lc fx.Lifecycle, ln net.Listener, h *api.Handlers, dist embed.FS, c
 	e.Use(middleware.Logger())
 	e.Use(middleware.Recover())
 
-	e.GET("/api/memes", h.SearchMemes)
-	e.POST("/api/memes/get-upload-url", h.GetUploadUrl)
-	e.POST("/api/memes/parse-by-token", h.ParseByToken)
-	e.GET("/api/memes/:id", h.GetMeme)
-	e.PATCH("/api/memes/:id", h.UpdateMeme)
-	e.DELETE("/api/memes/:id", h.DeleteMeme)
-	e.POST("/api/memes/:id/recompute", h.RecomputeMeme)
-	e.POST("/api/memes/:id/update-media/:field", h.UpdateMemeMedia)
-	e.GET("/api/jobs/:id", h.GetJob)
-	e.GET("/api/tags", h.ListTags)
-	e.GET("/api/health", h.Health)
+	api.RegisterRoutes(e, h, auth, sessions)
 
 	e.GET("/*", func(c echo.Context) error {
 		return c.HTMLBlob(http.StatusOK, indexHTML)

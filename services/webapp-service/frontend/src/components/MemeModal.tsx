@@ -92,11 +92,13 @@ interface TagEditorProps {
   edited: boolean
   onSave: (tags: string[]) => Promise<void>
   onTagClick?: (tag: string) => void
+  // readOnly hides the editor, for a meme of another account.
+  readOnly?: boolean
 }
 
 // TagEditor shows the meme's tags as chips (a click searches for the tag);
 // the pencil edits them: only vocabulary tags can be added, Save stores them.
-function TagEditor({ tags, edited, onSave, onTagClick }: TagEditorProps) {
+function TagEditor({ tags, edited, onSave, onTagClick, readOnly }: TagEditorProps) {
   const vocabulary = useMediaStore(s => s.vocabulary)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(tags)
@@ -142,7 +144,7 @@ function TagEditor({ tags, edited, onSave, onTagClick }: TagEditorProps) {
             </span>
           )}
         </span>
-        {!editing && (
+        {!editing && !readOnly && (
           <button
             onClick={() => { setDraft(tags); setText(''); setEditing(true) }}
             className="text-gray-500 hover:text-purple-400 transition-colors p-0.5"
@@ -152,7 +154,7 @@ function TagEditor({ tags, edited, onSave, onTagClick }: TagEditorProps) {
           </button>
         )}
       </div>
-      {editing ? (
+      {editing && !readOnly ? (
         <div
           className="space-y-1"
           onKeyDown={e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.stopPropagation(); cancel() } }}
@@ -346,6 +348,11 @@ export default function MemeModal({ index, onClose, onTagClick, onPrev, onNext, 
 
   if (!meme) return null
 
+  // Only the user's own memes can be changed; the others are read-only.
+  const editable = meme.editable
+  const recompute = editable ? onRecompute : undefined
+  const remove = editable ? onDelete : undefined
+
   const handleFieldSave = async (key: EditableField, value: string) => {
     const updated = await updateMemeApi(meme.id, { [key]: value })
     updateMemeInStore(updated)
@@ -450,7 +457,7 @@ export default function MemeModal({ index, onClose, onTagClick, onPrev, onNext, 
               <span className="text-xs bg-yellow-500/20 text-yellow-400 rounded px-1.5 py-0.5">Edited</span>
             )}
           </div>
-          {(onRecompute || onDownload || onDelete) && (
+          {(recompute || onDownload || remove) && (
             <div className="relative" ref={dropdownRef}>
               <button
                 onClick={() => setDropdownOpen(o => !o)}
@@ -461,9 +468,9 @@ export default function MemeModal({ index, onClose, onTagClick, onPrev, onNext, 
               </button>
               {dropdownOpen && (
                 <div className="absolute right-0 top-full mt-1 w-36 bg-gray-800 border border-gray-700 rounded-lg shadow-xl overflow-hidden z-10">
-                  {onRecompute && (
+                  {recompute && (
                     <button
-                      onClick={() => { setDropdownOpen(false); onRecompute() }}
+                      onClick={() => { setDropdownOpen(false); recompute() }}
                       className="w-full text-left px-3 py-2 text-sm text-white hover:bg-gray-700"
                     >
                       Recompute
@@ -477,9 +484,9 @@ export default function MemeModal({ index, onClose, onTagClick, onPrev, onNext, 
                       Download
                     </button>
                   )}
-                  {onDelete && (
+                  {remove && (
                     <button
-                      onClick={() => { setDropdownOpen(false); onDelete() }}
+                      onClick={() => { setDropdownOpen(false); remove() }}
                       className="w-full text-left px-3 py-2 text-sm text-red-400 hover:bg-gray-700"
                     >
                       Delete
@@ -501,7 +508,7 @@ export default function MemeModal({ index, onClose, onTagClick, onPrev, onNext, 
             copyable
           />
           <TagEditor tags={meme.tags ?? []} edited={meme.tags_edited ?? false}
-                     onSave={handleTagsSave} onTagClick={onTagClick} />
+                     onSave={handleTagsSave} onTagClick={onTagClick} readOnly={!editable} />
           {((['caption', 'on_screen_text', 'audio_transcript', 'audio_track'] as EditableField[])).map(key => (
             <FieldRow
               key={key}
@@ -509,6 +516,7 @@ export default function MemeModal({ index, onClose, onTagClick, onPrev, onNext, 
               value={meme[key] ?? ''}
               fieldKey={key}
               onSave={handleFieldSave}
+              readOnly={!editable}
             />
           ))}
         </div>

@@ -53,7 +53,9 @@ type RecomputeJobStatus struct {
 
 // RecomputeService recomputes one meme as a persistent recompute_item job.
 type RecomputeService interface {
-	Start(ctx context.Context, accountId, memeId uuid.UUID, opts RecomputeOptions) (string, error)
+	// Start recomputes the meme if it belongs to one of accountIds; the job
+	// runs as the meme's own account.
+	Start(ctx context.Context, accountIds []uuid.UUID, memeId uuid.UUID, opts RecomputeOptions) (string, error)
 	GetJobStatus(ctx context.Context, jobId string) (*RecomputeJobStatus, error)
 }
 
@@ -62,8 +64,8 @@ type RecomputeServiceImpl struct {
 	metadata storage.MetadataStorageService
 }
 
-func (r *RecomputeServiceImpl) Start(ctx context.Context, accountId, memeId uuid.UUID, opts RecomputeOptions) (string, error) {
-	j, err := NewRecomputeJob(ctx, r.metadata, uuid.New(), accountId, memeId, opts)
+func (r *RecomputeServiceImpl) Start(ctx context.Context, accountIds []uuid.UUID, memeId uuid.UUID, opts RecomputeOptions) (string, error) {
+	j, err := NewRecomputeJob(ctx, r.metadata, uuid.New(), accountIds, memeId, opts)
 	if err != nil {
 		return "", err
 	}
@@ -74,19 +76,22 @@ func (r *RecomputeServiceImpl) Start(ctx context.Context, accountId, memeId uuid
 	return stored.Id.String(), nil
 }
 
-// NewRecomputeJob builds the recompute_item job of a meme of the account;
-// the meme must exist (its type is the job's media type).
+// NewRecomputeJob builds the recompute_item job of a meme of one of the
+// accounts; the meme must exist (its type is the job's media type). The job
+// runs as the account the meme belongs to.
 func NewRecomputeJob(
 	ctx context.Context,
 	metadata storage.MetadataStorageService,
-	jobId, accountId, memeId uuid.UUID,
+	jobId uuid.UUID,
+	accountIds []uuid.UUID,
+	memeId uuid.UUID,
 	opts RecomputeOptions,
 ) (*entity.Job, error) {
 	o := entity.RecomputeJobOptions(opts)
 	if !o.WritesEditable() && !o.WritesOther() {
 		return nil, ErrNothingToRecompute
 	}
-	doc, err := metadata.GetById(ctx, []uuid.UUID{accountId}, memeId)
+	doc, err := metadata.GetById(ctx, accountIds, memeId)
 	if err != nil {
 		return nil, fmt.Errorf("get meme %s: %w", memeId, err)
 	}
@@ -97,7 +102,7 @@ func NewRecomputeJob(
 		Id:        jobId,
 		Type:      entity.JobTypeRecomputeItem,
 		MediaType: doc.Type,
-		AccountId: accountId,
+		AccountId: doc.AccountId,
 		Params: entity.JobParams{Recompute: &entity.RecomputeParams{
 			RecomputeJobOptions: o,
 			TargetImageId:       &memeId,

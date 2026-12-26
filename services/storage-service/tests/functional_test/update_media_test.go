@@ -215,7 +215,7 @@ func TestSyncMediaRpcs_Rejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create meme: %v", err)
 	}
-	_, err = c.UpdateMeme(ctx, &v1.UpdateMemeRequest{AccountId: acct, Id: created.GetResult().GetId(), Thumbnail: &v1.MediaDataDto{Data: minimalJPEG(2)}})
+	_, err = c.UpdateMeme(ctx, &v1.UpdateMemeRequest{AccountIds: []string{acct}, Id: created.GetResult().GetId(), Thumbnail: &v1.MediaDataDto{Data: minimalJPEG(2)}})
 	var cerr *connect.Error
 	if !errors.As(err, &cerr) || cerr.Code() != connect.CodeInvalidArgument {
 		t.Errorf("UpdateMeme with media: err = %v, want invalid argument", err)

@@ -46,7 +46,7 @@ func TestUpdateMemeTextField(t *testing.T) {
 
 	newText := "hello updated world"
 	updateResp, err := c.UpdateMeme(ctx, &v1.UpdateMemeRequest{
-		AccountId:    acct,
+		AccountIds:   []string{acct},
 		Id:           id,
 		OnScreenText: &newText,
 	})

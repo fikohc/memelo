@@ -43,6 +43,10 @@ func TestMigrations_UpDownUp(t *testing.T) {
 	if n := tables(); n != 2 {
 		t.Fatalf("after up: %d tables, want 2", n)
 	}
+	var userIdColumn int
+	if err := db.QueryRow(`SELECT count(*) FROM information_schema.columns WHERE table_name = 'webapp_job' AND column_name = 'user_id'`).Scan(&userIdColumn); err != nil || userIdColumn != 1 {
+		t.Fatalf("after up: webapp_job.user_id columns = %d (%v), want 1", userIdColumn, err)
+	}
 	if err := m.Down(); err != nil {
 		t.Fatalf("down: %v", err)
 	}

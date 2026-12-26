@@ -81,6 +81,9 @@ type Job struct {
 	MediaType MediaType
 	Status    JobStatus
 	AccountId uuid.UUID `gorm:"type:uuid"`
+	// UserId is the user who submitted the job; nil for jobs from before
+	// logins.
+	UserId *uuid.UUID `gorm:"type:uuid"`
 
 	// InputS3Path is the browser's upload in the temp bucket; the job owns
 	// it (job_object) and its cleanup deletes it.

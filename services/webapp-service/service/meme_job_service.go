@@ -38,31 +38,29 @@ type JobResult struct {
 }
 
 // MemeJobService submits the jobs that create a meme or replace a meme's
-// media from an upload, and reports them.
+// media from an upload, and reports them. A job runs as the user's own
+// account and changes only memes of it; only the user's own jobs are found.
 type MemeJobService interface {
-	SubmitCreate(ctx context.Context, accountId, token string) (jobId string, err error)
-	SubmitUpdateMedia(ctx context.Context, accountId, memeId, field, token string) (jobId string, err error)
+	SubmitCreate(ctx context.Context, p Principal, token string) (jobId string, err error)
+	SubmitUpdateMedia(ctx context.Context, p Principal, memeId, field, token string) (jobId string, err error)
 	// SubmitRecompute recomputes a meme; every call is a new job.
-	SubmitRecompute(ctx context.Context, accountId, memeId string) (jobId string, err error)
-	GetJob(ctx context.Context, accountId, id string) (*JobResult, error)
+	SubmitRecompute(ctx context.Context, p Principal, memeId string) (jobId string, err error)
+	GetJob(ctx context.Context, p Principal, id string) (*JobResult, error)
 }
 
 type memeJobService struct {
-	engine job.Engine
-	upload UploadService
-	proxy  StorageProxy
-	log    *slog.Logger
+	engine   job.Engine
+	upload   UploadService
+	proxy    StorageProxy
+	accounts Accounts
+	log      *slog.Logger
 }
 
-func NewMemeJobService(engine job.Engine, upload UploadService, proxy StorageProxy) MemeJobService {
-	return &memeJobService{engine: engine, upload: upload, proxy: proxy, log: slog.With("service", "meme_job_service")}
+func NewMemeJobService(engine job.Engine, upload UploadService, proxy StorageProxy, accounts Accounts) MemeJobService {
+	return &memeJobService{engine: engine, upload: upload, proxy: proxy, accounts: accounts, log: slog.With("service", "meme_job_service")}
 }
 
-func (s *memeJobService) SubmitCreate(ctx context.Context, accountId, token string) (string, error) {
-	account, err := uuid.Parse(accountId)
-	if err != nil {
-		return "", fmt.Errorf("%w: account id", ErrInvalidRequest)
-	}
+func (s *memeJobService) SubmitCreate(ctx context.Context, p Principal, token string) (string, error) {
 	s3path, mime, err := s.upload.DecodeUploadToken(token)
 	if err != nil {
 		return "", ErrInvalidToken
@@ -71,18 +69,15 @@ func (s *memeJobService) SubmitCreate(ctx context.Context, accountId, token stri
 		Id:          uuid.NewSHA1(jobIdNamespace, []byte("create:"+s3path)),
 		Type:        entity.JobTypeCreateMeme,
 		MediaType:   mediaTypeOf(mime),
-		AccountId:   account,
+		AccountId:   p.AccountId,
+		UserId:      &p.UserId,
 		InputS3Path: s3path,
 		MimeType:    mime,
 	}
 	return s.submit(ctx, j)
 }
 
-func (s *memeJobService) SubmitUpdateMedia(ctx context.Context, accountId, memeId, field, token string) (string, error) {
-	account, err := uuid.Parse(accountId)
-	if err != nil {
-		return "", fmt.Errorf("%w: account id", ErrInvalidRequest)
-	}
+func (s *memeJobService) SubmitUpdateMedia(ctx context.Context, p Principal, memeId, field, token string) (string, error) {
 	meme, err := uuid.Parse(memeId)
 	if err != nil {
 		return "", fmt.Errorf("%w: meme id", ErrInvalidRequest)
@@ -95,8 +90,9 @@ func (s *memeJobService) SubmitUpdateMedia(ctx context.Context, accountId, memeI
 	if err != nil {
 		return "", ErrInvalidToken
 	}
-	// storage-service checks the job's media type against the meme's.
-	current, err := s.proxy.GetMeme(ctx, accountId, memeId)
+	// storage-service checks the job's media type against the meme's. A
+	// meme of another account is not found.
+	current, err := s.proxy.GetMeme(ctx, s.accounts.Write(p), memeId)
 	if err != nil {
 		return "", err
 	}
@@ -104,7 +100,8 @@ func (s *memeJobService) SubmitUpdateMedia(ctx context.Context, accountId, memeI
 		Id:          uuid.NewSHA1(jobIdNamespace, []byte("update:"+memeId+":"+field+":"+s3path)),
 		Type:        entity.JobTypeUpdateMedia,
 		MediaType:   entity.MediaType(current.Type),
-		AccountId:   account,
+		AccountId:   p.AccountId,
+		UserId:      &p.UserId,
 		InputS3Path: s3path,
 		MimeType:    mime,
 		Field:       f,
@@ -113,17 +110,14 @@ func (s *memeJobService) SubmitUpdateMedia(ctx context.Context, accountId, memeI
 	return s.submit(ctx, j)
 }
 
-func (s *memeJobService) SubmitRecompute(ctx context.Context, accountId, memeId string) (string, error) {
-	account, err := uuid.Parse(accountId)
-	if err != nil {
-		return "", fmt.Errorf("%w: account id", ErrInvalidRequest)
-	}
+func (s *memeJobService) SubmitRecompute(ctx context.Context, p Principal, memeId string) (string, error) {
 	meme, err := uuid.Parse(memeId)
 	if err != nil {
 		return "", fmt.Errorf("%w: meme id", ErrInvalidRequest)
 	}
-	// storage-service checks the job's media type against the meme's.
-	current, err := s.proxy.GetMeme(ctx, accountId, memeId)
+	// storage-service checks the job's media type against the meme's. A
+	// meme of another account is not found.
+	current, err := s.proxy.GetMeme(ctx, s.accounts.Write(p), memeId)
 	if err != nil {
 		return "", err
 	}
@@ -131,7 +125,8 @@ func (s *memeJobService) SubmitRecompute(ctx context.Context, accountId, memeId 
 		Id:        uuid.New(),
 		Type:      entity.JobTypeRecompute,
 		MediaType: entity.MediaType(current.Type),
-		AccountId: account,
+		AccountId: p.AccountId,
+		UserId:    &p.UserId,
 		MemeId:    &meme,
 	}
 	return s.submit(ctx, j)
@@ -148,7 +143,7 @@ func (s *memeJobService) submit(ctx context.Context, j *entity.Job) (string, err
 	return stored.Id.String(), nil
 }
 
-func (s *memeJobService) GetJob(ctx context.Context, accountId, id string) (*JobResult, error) {
+func (s *memeJobService) GetJob(ctx context.Context, p Principal, id string) (*JobResult, error) {
 	jobId, err := uuid.Parse(id)
 	if err != nil {
 		return nil, ErrJobNotFound
@@ -160,7 +155,7 @@ func (s *memeJobService) GetJob(ctx context.Context, accountId, id string) (*Job
 	if err != nil {
 		return nil, err
 	}
-	if j.AccountId.String() != accountId {
+	if j.AccountId != p.AccountId {
 		return nil, ErrJobNotFound
 	}
 	r := &JobResult{
@@ -176,7 +171,7 @@ func (s *memeJobService) GetJob(ctx context.Context, accountId, id string) (*Job
 		r.MemeId = j.MemeId.String()
 	}
 	if r.Done && r.MemeId != "" {
-		meme, err := s.proxy.GetMeme(ctx, accountId, r.MemeId)
+		meme, err := s.proxy.GetMeme(ctx, s.accounts.Read(&p), r.MemeId)
 		if err != nil {
 			s.log.WarnContext(ctx, "Get meme of finished job failed", "jobId", j.Id, "memeId", r.MemeId, "error", err)
 		} else {

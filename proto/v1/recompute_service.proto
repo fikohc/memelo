@@ -15,9 +15,10 @@ message RecomputeOptions {
   bool compute_tags = 8;
 }
 
-// RecomputeRequest recomputes one meme of the account from its stored original.
+// RecomputeRequest recomputes one meme of one of the accounts from its stored
+// original. The job runs as the account the meme belongs to.
 message RecomputeRequest {
-  string account_id = 1;
+  repeated string account_ids = 1;
   string meme_id = 2;
   RecomputeOptions options = 3;
 }

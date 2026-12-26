@@ -2,6 +2,9 @@ package conf
 
 import (
 	"fmt"
+	"time"
+
+	"github.com/google/uuid"
 
 	commonconfig "github.com/fikohc/memelo/common/config"
 	commonkafka "github.com/fikohc/memelo/common/kafka"
@@ -12,12 +15,42 @@ type StorageServiceConfig struct {
 	Uri string
 }
 
+// AuthServiceConfig is auth-service, which keeps the users and their logins.
+type AuthServiceConfig struct {
+	Uri string
+}
+
+// AccountConfig names the public account: anonymous visitors search it, and
+// every user sees it besides their own account. Nobody changes it here.
 type AccountConfig struct {
+	// Id is the public account; empty means the nil UUID.
 	Id string
 }
 
+// PublicAccountId is the public account: account.Id, or the nil UUID when
+// it isn't set.
+func (c *Config) PublicAccountId() string {
+	if c.Account == nil || c.Account.Id == "" {
+		return uuid.Nil.String()
+	}
+	return c.Account.Id
+}
+
+// JwtConfig signs the upload tokens and the session tokens.
 type JwtConfig struct {
 	Secret string
+	// SessionTtlHours is how long a login lasts; 0 means DefaultSessionTtlHours.
+	SessionTtlHours int
+}
+
+const DefaultSessionTtlHours = 720
+
+// SessionTtl is how long a login lasts.
+func (j *JwtConfig) SessionTtl() time.Duration {
+	if j.SessionTtlHours <= 0 {
+		return DefaultSessionTtlHours * time.Hour
+	}
+	return time.Duration(j.SessionTtlHours) * time.Hour
 }
 
 type FrontendConfig struct {
@@ -61,6 +94,7 @@ type Config struct {
 	Server         *commonconfig.ServerConfig       `mapstructure:"server"`
 	Log            *commonconfig.LoggingConfig      `mapstructure:"log"`
 	StorageService *StorageServiceConfig            `mapstructure:"storage-service"`
+	AuthService    *AuthServiceConfig               `mapstructure:"auth-service"`
 	Account        *AccountConfig                   `mapstructure:"account"`
 	TempStorage    *commonconfig.MediaStorageConfig `mapstructure:"temp-storage"`
 	Jwt            *JwtConfig                       `mapstructure:"jwt"`
@@ -81,8 +115,17 @@ func NewConfig() (*Config, error) {
 	return cfg, nil
 }
 
-// Validate checks the settings meme jobs need.
+// Validate checks the settings meme jobs and logins need.
 func (c *Config) Validate() error {
+	if c.AuthService == nil || c.AuthService.Uri == "" {
+		return fmt.Errorf("auth-service.Uri is required: users log in through auth-service")
+	}
+	if c.Jwt == nil || c.Jwt.Secret == "" {
+		return fmt.Errorf("jwt.Secret is required: it signs upload and session tokens")
+	}
+	if _, err := uuid.Parse(c.PublicAccountId()); err != nil {
+		return fmt.Errorf("account.Id must be a UUID (the public account): %w", err)
+	}
 	if c.Postgres == nil || c.Postgres.Dsn == "" {
 		return fmt.Errorf("postgres.Dsn is required: jobs are stored in Postgres")
 	}

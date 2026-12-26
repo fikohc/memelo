@@ -13,6 +13,20 @@ message WebappBasicAuthorizeResponse {
   AuthResult result = 1;
 }
 
+// WebappBasicRegisterRequest creates a user with its own account and a
+// username/password login. The user gets no permissions.
+message WebappBasicRegisterRequest {
+  string username = 1;
+  string password = 2;
+}
+
+message WebappBasicRegisterResponse {
+  AuthResult result = 1;
+}
+
 service IntegrationWebappBasicService {
   rpc Authorize(WebappBasicAuthorizeRequest) returns (WebappBasicAuthorizeResponse);
+  // Register answers InvalidArgument for a bad username or password and
+  // AlreadyExists for a taken username.
+  rpc Register(WebappBasicRegisterRequest) returns (WebappBasicRegisterResponse);
 }
