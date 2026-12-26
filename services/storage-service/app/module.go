@@ -155,8 +155,10 @@ func Module() fx.Option {
 			return net.Listen("tcp", c.Server.ListenAddress)
 		}),
 
-		fx.Invoke(fx.Annotate(storage2.RunMigrations, fx.ParamTags(`group:"migrators"`))),
+		// Postgres first: the Postgres metadata backend checks its schema in
+		// the migrators group.
 		fx.Invoke(storage2.RunPostgresMigrations),
+		fx.Invoke(fx.Annotate(storage2.RunMigrations, fx.ParamTags(`group:"migrators"`))),
 		fx.Invoke(startup),
 		fx.Invoke(job.StartJobScheduler),
 	)

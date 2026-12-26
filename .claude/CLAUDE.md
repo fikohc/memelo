@@ -116,11 +116,12 @@ Every service with jobs (storage, telegram, webapp, ffmpeg, youtube) tracks the 
 - **Purge**: storage, telegram and webapp purge only `cleaned` jobs, since the cascade would drop the ledger rows of undeleted objects; ffmpeg and youtube purge no rows.
 - Caller inputs and other services' outputs are never in a ledger and never deleted by a job. The exception is webapp: the browser's upload is its own input, so its job takes it over and deletes it. A create job reserves the meme's media objects before saving; DONE releases them to the meme. `update_media` and recompute overwrite media in place and reserve nothing.
 
-## Elasticsearch / MetadataStorage
+## MetadataStorage (Elasticsearch → Postgres/ParadeDB)
 
-- All paginated queries use search-after with `entity.ElasticSortKey`.
-- The typed ES client (`elasticsearch8.TypedClient`) is used everywhere.
-- `GetById` returns the document's `SeqNo` / `PrimaryTerm` (not stored), for `SaveIfUnchanged`.
+The meme metadata is moving from Elasticsearch to Postgres (ParadeDB: `pg_search` BM25 + `pgvector`) in the storage database. Until the move is done both backends implement `storage.MetadataStorageService`; `metadata-db.Backend` (`elastic`, the default, | `postgres`; env `METADATA_DB_BACKEND`, Helm `metadataBackend`) picks one. `storage-service metadata-copy` copies everything from ES to Postgres once (`storage.CopyMetadata`, idempotent, checks counts per account), with storage-service stopped. Callers see only `entity.ElasticImageMetaData` and the opaque cursor `entity.ElasticSortKey`.
+
+- **Postgres** (`storage/PostgresMetadataStorage.go`, migration `0006_memes`): table `meme`, its embeddings in `meme_embedding` (one row per image / video slice, `vector(1408)`, HNSW; the dimension is checked at startup against `extracting.embedding-dimensions`). Every query is one complete SQL literal; typed params are written `CAST(@x AS type)` (gorm doesn't see `@x::type` as a param) and arrays go as `pgTextArray` / `pgUuidArray` (gorm would expand a slice). Hybrid search is RRF of BM25 (`result &&& q` fuzzy, or `tags ||| q` boosted) and kNN, cursor `[score, id]`. Fuzzy distance 1 and tag boost 2 are constants in the SQL (pg_search type modifiers can't be params), so `search.Fuzziness` / `TagBoost` apply to ES only. Duplicate scores keep ES's `(1+cos)/2` scale. `SaveIfUnchanged` is fenced by the row's `version` (`entity.ElasticImageMetaData.Version`); tag renames bump it. The functional tests run on Postgres by default, `TEST_METADATA_BACKEND=elastic` for ES.
+- **Elasticsearch** (to be removed): all paginated queries use search-after; the typed client (`elasticsearch8.TypedClient`) everywhere; `GetById` returns `SeqNo` / `PrimaryTerm` (not stored) for `SaveIfUnchanged`.
 
 ## Resource closing
 

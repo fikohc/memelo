@@ -32,9 +32,9 @@ Two services need extra credentials to actually do anything (both start fine wit
 | `youtube-service` | 7004 | YouTube link → video download |
 | `ffmpeg-service` | 7005 | Video conversion/thumbnail/slicing worker |
 | `auth-service` | 7006 | User/permission/integration-identity authorization |
-| `elasticsearch` | 9200 | Metadata + vector search |
+| `elasticsearch` | 9200 | Meme metadata + vector search while `METADATA_DB_BACKEND=elastic` (the default during the move to Postgres) |
 | `minio` | 9000 | S3-compatible media storage |
-| `postgres` | 5432 | `auth-service` user/permission data (`auth` database), `youtube-service` download jobs (`youtube` database), `ffmpeg-service` jobs (`ffmpeg` database) |
+| `postgres` | 5432 | `auth-service` user/permission data (`auth` database), `youtube-service` download jobs (`youtube` database), `ffmpeg-service` jobs (`ffmpeg` database); a ParadeDB image (pg_search + pgvector), which also holds storage-service's meme metadata and search with `METADATA_DB_BACKEND=postgres` |
 
 ### Modules
 

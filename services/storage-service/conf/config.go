@@ -34,10 +34,27 @@ func (c *SearchConfig) TagBoostOrDefault() float32 {
 	return c.TagBoost
 }
 
+// Metadata backends: where the meme metadata is stored and searched.
+const (
+	MetadataBackendElastic  = "elastic"
+	MetadataBackendPostgres = "postgres"
+)
+
 type MetadataDbConfig struct {
+	// Backend is elastic (the default) or postgres (ParadeDB, in the
+	// postgres.Dsn database). Kept only while the metadata moves to Postgres.
+	Backend                string
 	Elastic                *elasticsearch8.Config
 	Index                  string
 	EmbeddingMatchTreshold float64
+}
+
+// BackendOrDefault is Backend or elastic.
+func (c *MetadataDbConfig) BackendOrDefault() string {
+	if c == nil || c.Backend == "" {
+		return MetadataBackendElastic
+	}
+	return c.Backend
 }
 
 type ImageConverterConfig struct {
@@ -530,6 +547,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Job == nil {
 		return fmt.Errorf("the job section is required")
+	}
+	if b := c.MetadataDb.BackendOrDefault(); b != MetadataBackendElastic && b != MetadataBackendPostgres {
+		return fmt.Errorf("metadata-db.Backend %q must be %s or %s", b, MetadataBackendElastic, MetadataBackendPostgres)
 	}
 	if c.FfmpegService == nil {
 		return fmt.Errorf("the ffmpeg-service section is required")

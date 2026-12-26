@@ -25,6 +25,7 @@ import (
 	"github.com/gdexlab/go-render/render"
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 //go:embed migrations/metadata
@@ -849,7 +850,13 @@ func NewElasticMetadataStorage(
 	}, nil
 }
 
-func NewMetadataStorageService(cfg *conf.Config, validate *validator.Validate) (MetadataStorageService, error) {
+// NewMetadataStorageService is the backend metadata-db.Backend names. Both
+// implement ElasticMigrating: the Elasticsearch one runs its index
+// migrations, the Postgres one checks its schema.
+func NewMetadataStorageService(cfg *conf.Config, db *gorm.DB, validate *validator.Validate) (MetadataStorageService, error) {
+	if cfg.MetadataDb.BackendOrDefault() == conf.MetadataBackendPostgres {
+		return NewPostgresMetadataStorage(cfg, db, validate), nil
+	}
 	return NewElasticMetadataStorage(cfg, validate)
 }
 
