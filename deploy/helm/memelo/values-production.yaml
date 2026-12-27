@@ -6,6 +6,8 @@ elastic:
   metadataIndex: melo-prod-media-metadata
   tagIndex: melo-prod-tag-metadata
 
+metadataBackend: elastic
+
 postgres:
   authDb: "melo-prod-auth"
   telegramDb: "melo-prod-telegram"

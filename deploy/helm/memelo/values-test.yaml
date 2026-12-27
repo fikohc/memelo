@@ -8,7 +8,7 @@ elastic:
 
 # Where storage-service keeps the meme metadata: elastic, or postgres
 # (ParadeDB, in the storage database). Switched once the copy is done.
-metadataBackend: elastic
+metadataBackend: postgres
 
 postgres:
   authDb: "melo-test-auth"
