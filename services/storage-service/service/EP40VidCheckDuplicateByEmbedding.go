@@ -38,6 +38,7 @@ func (s *CheckDuplicateByEmbeddingVideoPipelineStep) Do(ctx context.Context, inp
 		items, _, err := s.metadata.GetDuplicatesByEmbeddingOrderByImageId(
 			ctx,
 			[]uuid.UUID{inputContext.AccountId},
+			entity.VideoMetadataType,
 			pCtx.Embedding[i],
 			excludeIds,
 			s.searchConfig.SemanticDuplicateThreshold,

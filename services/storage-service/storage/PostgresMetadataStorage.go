@@ -146,12 +146,16 @@ LIMIT @limit`
 
 // The score is on Elasticsearch's cosine scale, (1 + cos) / 2, and is the
 // best over the meme's embeddings (nested kNN), so the duplicate thresholds
-// of the config keep their meaning.
+// of the config keep their meaning. Only memes of @type are candidates; the
+// type is filtered in the scan, so the other type's embeddings don't take
+// candidate slots.
 const pgDuplicatesByEmbeddingSql = `
 WITH nearest AS (
     SELECT e.image_id, e.embedding <=> CAST(@q AS vector) AS distance
     FROM meme_embedding e
+    JOIN meme m ON m.image_id = e.image_id
     WHERE e.account_id = ANY(CAST(@accounts AS uuid[])) AND NOT (e.image_id = ANY(CAST(@exclude AS uuid[])))
+      AND m.type = @type
     ORDER BY e.embedding <=> CAST(@q AS vector)
     LIMIT @candidates
 ), best AS (
@@ -612,6 +616,7 @@ func (p *PostgresMetadataStorageServiceImpl) GetDuplicatesByHash(
 func (p *PostgresMetadataStorageServiceImpl) GetDuplicatesByEmbeddingOrderByImageId(
 	ctx context.Context,
 	accountIds []uuid.UUID,
+	memeType entity.MetadataType,
 	embedding entity.EmbeddingItem,
 	excludeIds []uuid.UUID,
 	threshold float64,
@@ -630,6 +635,7 @@ func (p *PostgresMetadataStorageServiceImpl) GetDuplicatesByEmbeddingOrderByImag
 		results, err = p.query(ctx, tx, pgDuplicatesByEmbeddingSql, map[string]any{
 			"q":          q,
 			argAccounts:  pgUuidArray(accountIds),
+			argType:      string(memeType),
 			"exclude":    pgUuidArray(excludeIds),
 			"candidates": pgKnnCandidates,
 			"k":          pageSize,

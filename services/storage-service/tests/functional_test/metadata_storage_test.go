@@ -196,7 +196,9 @@ func TestMetadata_ListByCreated_SameCreatedPagesOnce(t *testing.T) {
 }
 
 // Duplicates by embedding: the threshold is on the (1+cos)/2 scale, a video
-// matches on its best slice, excluded ids are left out.
+// matches on its best slice, excluded ids are left out, and only memes of the
+// asked type match: the image and the video below share a vector, yet neither
+// is a duplicate of the other.
 func TestMetadata_DuplicatesByEmbedding(t *testing.T) {
 	resetState(t)
 	acct := accountID("ad006")
@@ -205,27 +207,28 @@ func TestMetadata_DuplicatesByEmbedding(t *testing.T) {
 	saveMeme(t, acct, 2, withEmbeddings(unitVector(2)))
 	video := saveMeme(t, acct, 3, withType(entity.VideoMetadataType), withEmbeddings(unitVector(3), unitVector(1)))
 
-	find := func(threshold float64, exclude []uuid.UUID, k int) []uuid.UUID {
+	find := func(memeType entity.MetadataType, threshold float64, exclude []uuid.UUID, k int) []uuid.UUID {
 		res, _, err := testMetadata.GetDuplicatesByEmbeddingOrderByImageId(context.Background(), accounts,
-			embeddingOf(unitVector(1)), exclude, threshold, nil, k)
+			memeType, embeddingOf(unitVector(1)), exclude, threshold, nil, k)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return ids(res)
 	}
-	want := []uuid.UUID{near.ImageId, video.ImageId}
-	slices.SortFunc(want, func(a, b uuid.UUID) int { return slices.Compare([]byte(a.String()), []byte(b.String())) })
-	if got := find(0.95, nil, 30); !slices.Equal(got, want) {
-		t.Fatalf("threshold 0.95: got %v, want %v (by id)", got, want)
+	if got := find(entity.ImageMetadataType, 0.95, nil, 30); !slices.Equal(got, []uuid.UUID{near.ImageId}) {
+		t.Fatalf("images, threshold 0.95: got %v, want only the image %v", got, near.ImageId)
+	}
+	if got := find(entity.VideoMetadataType, 0.95, nil, 30); !slices.Equal(got, []uuid.UUID{video.ImageId}) {
+		t.Fatalf("videos, threshold 0.95: got %v, want only the video %v", got, video.ImageId)
 	}
 	// An orthogonal vector scores (1+0)/2 = 0.5.
-	if got := find(0.49, nil, 30); len(got) != 3 {
-		t.Fatalf("threshold 0.49: got %v, want all three", got)
+	if got := find(entity.ImageMetadataType, 0.49, nil, 30); len(got) != 2 || slices.Contains(got, video.ImageId) {
+		t.Fatalf("images, threshold 0.49: got %v, want both images and not the video", got)
 	}
-	if got := find(0.95, []uuid.UUID{near.ImageId, video.ImageId}, 30); len(got) != 0 {
-		t.Fatalf("all matches excluded: got %v", got)
+	if got := find(entity.ImageMetadataType, 0.95, []uuid.UUID{near.ImageId}, 30); len(got) != 0 {
+		t.Fatalf("images, the match excluded: got %v", got)
 	}
-	if got := find(0.95, nil, 1); len(got) != 1 {
+	if got := find(entity.ImageMetadataType, 0.49, nil, 1); len(got) != 1 {
 		t.Fatalf("k = 1: got %v", got)
 	}
 }
@@ -340,7 +343,8 @@ func TestMetadata_ReadAndSaveBack_KeepsVectors(t *testing.T) {
 			t.Fatalf("after save: embedding %d has %d values, want %d", i, len(e.Data), mockEmbeddingDimensions)
 		}
 	}
-	dups, _, err := testMetadata.GetDuplicatesByEmbeddingOrderByImageId(ctx, accounts, embeddingOf(unitVector(8)), nil, 0.95, nil, 5)
+	dups, _, err := testMetadata.GetDuplicatesByEmbeddingOrderByImageId(ctx, accounts, entity.VideoMetadataType,
+		embeddingOf(unitVector(8)), nil, 0.95, nil, 5)
 	if err != nil || len(dups) != 1 || dups[0].ImageId != m.ImageId {
 		t.Fatalf("vector search after save: got %v, %v", ids(dups), err)
 	}
