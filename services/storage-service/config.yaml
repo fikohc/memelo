@@ -53,7 +53,7 @@ postgres:
   Dsn: "postgres://postgres:postgres@localhost:5432/storage?sslmode=disable"
 
 job:
-  MaxConcurrentJobs: 4
+  MaxConcurrentJobs: 8
   LeaseSeconds: 60
   MaxAttempts: 3
   RetryBackoffSeconds: 5
