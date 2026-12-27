@@ -12,11 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
+// The type tag of a cursor value. New tags go at the end: an offset Telegram
+// hands back was written by an earlier version.
 const (
 	typUint32 = iota
 	typString
 	typUuid
+	// a decimal integer too big for uint32, e.g. a creation time in
+	// microseconds: 8 bytes instead of its 16 digits
+	typUint64
+	// a float, e.g. a search score: 8 bytes instead of its ~20 characters
+	typFloat64
 )
+
+// MaxOffsetLength is the longest next_offset Telegram accepts, in bytes;
+// a longer one fails the whole inline answer (NEXT_OFFSET_INVALID).
+const MaxOffsetLength = 64
 
 func writeStr(w io.Writer, s string) error {
 	err := writeShort(w, uint16(len(s)))
@@ -101,6 +112,18 @@ func readTypObj(r io.Reader) (string, error) {
 			return "", err
 		}
 		return strconv.FormatUint(uint64(i), 10), nil
+	case typUint64:
+		var i uint64
+		if err := binary.Read(r, binary.LittleEndian, &i); err != nil {
+			return "", err
+		}
+		return strconv.FormatUint(i, 10), nil
+	case typFloat64:
+		var f float64
+		if err := binary.Read(r, binary.LittleEndian, &f); err != nil {
+			return "", err
+		}
+		return strconv.FormatFloat(f, 'g', -1, 64), nil
 	default:
 		return "", fmt.Errorf("invalid type %d", typ)
 	}
@@ -129,6 +152,20 @@ func writeTypObj(w io.Writer, data string) error {
 			return err
 		}
 		return writeInt(w, asInt32)
+	}
+	// The binary forms are used only when they read back as the same string
+	// (no leading zeros, no other spelling of the float).
+	if asUint64, err := strconv.ParseUint(data, 10, 64); err == nil && strconv.FormatUint(asUint64, 10) == data {
+		if err := writeByte(w, typUint64); err != nil {
+			return err
+		}
+		return binary.Write(w, binary.LittleEndian, asUint64)
+	}
+	if asFloat, err := strconv.ParseFloat(data, 64); err == nil && strconv.FormatFloat(asFloat, 'g', -1, 64) == data {
+		if err := writeByte(w, typFloat64); err != nil {
+			return err
+		}
+		return binary.Write(w, binary.LittleEndian, asFloat)
 	}
 
 	err = writeByte(w, typString)

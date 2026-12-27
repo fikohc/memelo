@@ -106,6 +106,54 @@ func TestSerializeDeserialize(t *testing.T) {
 				},
 			},
 		},
+		// Cursors of the Postgres metadata backend, from production: a full
+		// float64 RRF score, and a creation time in microseconds.
+		{
+			name: "hybrid score",
+			args: args{
+				p: &entity.PaginationOffset{
+					Searcher: "hybrid_searcher",
+					SortingAfter: []string{
+						"0.012658227848101266",
+						"27905230-1412-42da-b970-8fa24fd7be50",
+					},
+				},
+			},
+		},
+		{
+			name: "hybrid score repeating",
+			args: args{
+				p: &entity.PaginationOffset{
+					Searcher: "hybrid_searcher",
+					SortingAfter: []string{
+						"0.008333333333333333",
+						"c07c2b35-72b4-4e08-9304-a7c5807f01e0",
+					},
+				},
+			},
+		},
+		{
+			name: "all created micros",
+			args: args{
+				p: &entity.PaginationOffset{
+					Searcher: "all_searcher",
+					SortingAfter: []string{
+						"1797720996151481",
+						"e8f2e48c-9445-cab3-2204-33d0a8a31d00",
+					},
+				},
+			},
+		},
+		{
+			// not the shortest spelling of 0.5, so it stays a string
+			name: "float kept as written",
+			args: args{
+				p: &entity.PaginationOffset{
+					Searcher:     "hybrid_searcher",
+					SortingAfter: []string{"0.50", "1e-3"},
+				},
+			},
+		},
 		{
 			name: "nokey",
 			args: args{
