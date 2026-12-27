@@ -33,6 +33,7 @@ var (
 	testTagger      = &MockLlmTagger{}
 	testJobs        storage.JobStorage
 	testMetadata    storage.MetadataStorageService
+	testTextEmb     *storage.TextEmbeddingStorageImpl
 	testObjects     storage.JobObjectStorage
 	testEngine      job.Engine
 	testDb          *sql.DB

@@ -26,6 +26,7 @@ const (
 //  4. publish pending results
 //  5. delete the owned objects of finished jobs
 //  6. purge finished, cleaned jobs past their TTL
+//  7. the housekeeping steps of other parts of the service
 func (e *engineImpl) Tick(ctx context.Context) {
 	steps := []struct {
 		name string
@@ -37,6 +38,12 @@ func (e *engineImpl) Tick(ctx context.Context) {
 		{"publish pending results", e.publishPendingReplies},
 		{"clean finished jobs", e.cleanFinished},
 		{"purge old jobs", e.purge},
+	}
+	for _, h := range e.steps {
+		steps = append(steps, struct {
+			name string
+			fn   func(context.Context) error
+		}{h.Name, h.Run})
 	}
 	for _, s := range steps {
 		if ctx.Err() != nil {
@@ -180,6 +187,33 @@ func (e *engineImpl) purge(ctx context.Context) error {
 	return err
 }
 
+// HousekeepingStep is periodic work of another part of the service that the
+// job scheduler runs on every tick, after its own steps (fx group
+// scheduler_steps). A step decides itself whether it has work to do.
+type HousekeepingStep struct {
+	Name string
+	Run  func(context.Context) error
+	// OnStop runs the step once more when the app stops.
+	OnStop bool
+}
+
+// onStopTimeout bounds the steps run when the app stops.
+const onStopTimeout = 5 * time.Second
+
+// RunOnStop runs the housekeeping steps marked OnStop.
+func (e *engineImpl) RunOnStop(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), onStopTimeout)
+	defer cancel()
+	for _, h := range e.steps {
+		if !h.OnStop {
+			continue
+		}
+		if err := h.Run(ctx); err != nil {
+			e.log.Error("Housekeeping step failed on stop", "step", h.Name, "error", err)
+		}
+	}
+}
+
 // StartJobScheduler runs Engine.Tick periodically while the app runs, the
 // first time at startup, and shuts the engine down when the app stops.
 func StartJobScheduler(lc fx.Lifecycle, cfg *conf.Config, engine Engine) {
@@ -213,6 +247,7 @@ func StartJobScheduler(lc fx.Lifecycle, cfg *conf.Config, engine Engine) {
 			case <-done:
 			case <-stopCtx.Done():
 			}
+			engine.RunOnStop(stopCtx)
 			return engine.Shutdown(stopCtx)
 		},
 	})

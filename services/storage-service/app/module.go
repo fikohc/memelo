@@ -65,12 +65,19 @@ func Module() fx.Option {
 				fx.ResultTags(`name:"raw_embedder"`),
 			),
 		),
+		// Search query embeddings are cached in memory, then in Postgres
+		// (text_embedding); media embeddings go to raw_embedder directly.
+		fx.Provide(storage2.NewTextEmbeddingStorage),
+		fx.Provide(func(s *storage2.TextEmbeddingStorageImpl) ocr.TextEmbeddingCache { return s }),
 		fx.Provide(
 			fx.Annotate(
 				ocr.NewCachedEmbeddingExtractor,
 				fx.ParamTags(`name:"raw_embedder"`),
 			),
 		),
+		fx.Provide(func(c *ocr.CachedEmbeddingExtractor) ocr.LlmEmbeddingExtractor { return c }),
+		schedulerStep(service.NewFlushTextEmbeddingUsageStep),
+		schedulerStep(service.NewEvictTextEmbeddingsStep),
 
 		fx.Provide(newTagger),
 
@@ -134,7 +141,7 @@ func Module() fx.Option {
 		jobState(service.NewUpdateThumbnailJobState),
 		jobState(service.NewUpdateSavingJobState),
 		fx.Provide(fx.Annotate(job.NewRegistry, fx.ParamTags(`group:"job_states"`))),
-		fx.Provide(job.NewEngine),
+		fx.Provide(fx.Annotate(job.NewEngine, fx.ParamTags(``, ``, ``, ``, ``, ``, ``, `group:"scheduler_steps"`))),
 
 		fx.Provide(fx.Annotate(service.NewIdSearcher, fx.ResultTags(`group:"searchers"`))),
 		fx.Provide(fx.Annotate(service.NewHybridSearcher, fx.ResultTags(`group:"searchers"`))),
@@ -171,6 +178,11 @@ func KafkaTransport() fx.Option {
 }
 
 // jobState registers a state of the job state machine.
+// schedulerStep adds a job.HousekeepingStep to the job scheduler's ticks.
+func schedulerStep(constructor any) fx.Option {
+	return fx.Provide(fx.Annotate(constructor, fx.ResultTags(`group:"scheduler_steps"`)))
+}
+
 func jobState(constructor any) fx.Option {
 	return fx.Provide(fx.Annotate(constructor, fx.ResultTags(`group:"job_states"`)))
 }

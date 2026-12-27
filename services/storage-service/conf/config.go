@@ -459,6 +459,41 @@ func (c *JobConfig) ActionWindow() int {
 	return c.ActionMaxInFlight
 }
 
+// TextEmbeddingCacheConfig (text-embedding-cache:) bounds the Postgres cache
+// of search query embeddings (table text_embedding).
+type TextEmbeddingCacheConfig struct {
+	// MaxRows is how many rows eviction keeps, the most used; 0 means the
+	// default, a negative value no limit.
+	MaxRows int `mapstructure:"max-rows"`
+	// EvictIntervalSeconds is how often a pod runs eviction at most; 0 means
+	// the default.
+	EvictIntervalSeconds int `mapstructure:"evict-interval-seconds"`
+}
+
+const (
+	defaultTextEmbeddingCacheMaxRows       = 10000
+	defaultTextEmbeddingCacheEvictInterval = 300
+)
+
+// MaxRowsOrDefault is MaxRows or its default; 0 means no limit.
+func (c *TextEmbeddingCacheConfig) MaxRowsOrDefault() int {
+	switch {
+	case c == nil || c.MaxRows == 0:
+		return defaultTextEmbeddingCacheMaxRows
+	case c.MaxRows < 0:
+		return 0
+	}
+	return c.MaxRows
+}
+
+// EvictInterval is EvictIntervalSeconds or its default.
+func (c *TextEmbeddingCacheConfig) EvictInterval() time.Duration {
+	if c == nil || c.EvictIntervalSeconds <= 0 {
+		return defaultTextEmbeddingCacheEvictInterval * time.Second
+	}
+	return time.Duration(c.EvictIntervalSeconds) * time.Second
+}
+
 // KafkaConfig is required: jobs are submitted and answered, and ffmpeg-service
 // is called, only over Kafka.
 type KafkaConfig struct {
@@ -490,6 +525,8 @@ type Config struct {
 	Postgres       *PostgresConfig                  `mapstructure:"postgres"`
 	Job            *JobConfig                       `mapstructure:"job"`
 	Kafka          *KafkaConfig                     `mapstructure:"kafka"`
+	// TextEmbeddingCache is optional: without it the defaults apply.
+	TextEmbeddingCache *TextEmbeddingCacheConfig `mapstructure:"text-embedding-cache"`
 }
 
 func NewConfig() (*Config, error) {

@@ -48,6 +48,8 @@ type Engine interface {
 
 	// Tick does one round of background work; see Scheduler.
 	Tick(ctx context.Context)
+	// RunOnStop runs the housekeeping steps marked OnStop, once.
+	RunOnStop(ctx context.Context)
 	// Shutdown stops running jobs and releases their leases.
 	Shutdown(ctx context.Context) error
 }
@@ -59,6 +61,7 @@ type engineImpl struct {
 	pub      ResultPublisher
 	objects  storage.JobObjectStorage
 	deleter  storage.ObjectDeleter
+	steps    []HousekeepingStep
 	cfg      *conf.JobConfig
 	owner    string
 	log      *slog.Logger
@@ -84,8 +87,11 @@ func NewEngine(
 	pub ResultPublisher,
 	objects storage.JobObjectStorage,
 	deleter storage.ObjectDeleter,
+	steps []HousekeepingStep,
 ) Engine {
-	return newEngine(cfg.Job, jobStorage, registry, sender, pub, objects, deleter)
+	e := newEngine(cfg.Job, jobStorage, registry, sender, pub, objects, deleter)
+	e.steps = steps
+	return e
 }
 
 func newEngine(

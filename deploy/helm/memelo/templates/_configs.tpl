@@ -128,6 +128,12 @@ job:
   TtlSeconds: 604800
   ActionMaxInFlight: 10
 
+# Postgres cache of search query embeddings (table text_embedding): eviction
+# keeps the max-rows most used (negative: no limit).
+text-embedding-cache:
+  max-rows: 10000
+  evict-interval-seconds: 300
+
 kafka:{{ include "memelo.kafka.connection" . }}
   GroupId: {{ .Values.kafka.groups.storage }}
   RequestTopic: {{ .Values.kafka.topics.storageRequest }}
