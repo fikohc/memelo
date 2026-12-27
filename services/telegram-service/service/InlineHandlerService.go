@@ -106,6 +106,16 @@ func (i *InineHandlerServiceImpl) ProcessQuery(
 		if result.Pagination != nil {
 			nextOffset = util.SerializeOffset(result.Pagination)
 		}
+		// Telegram refuses the whole answer for a longer offset; the user
+		// still gets this page, only without the next ones.
+		if len(nextOffset) > util.MaxOffsetLength {
+			i.log.WarnContext(ctx, "Next offset too long for Telegram, no next page",
+				"userId", userId,
+				"requestId", request.ID,
+				"nextOffset", nextOffset,
+				"length", len(nextOffset))
+			nextOffset = ""
+		}
 
 		i.log.InfoContext(ctx, "Search next offset",
 			"userId", userId,
