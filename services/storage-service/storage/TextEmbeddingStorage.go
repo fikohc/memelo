@@ -21,6 +21,13 @@ func TextEmbeddingId(text string) uuid.UUID {
 	return uuid.NewSHA1(textEmbeddingNamespace, []byte(text))
 }
 
+// Named parameters of the text_embedding queries.
+const (
+	argTextId     = "text_id"
+	argModel      = "model"
+	argDimensions = "dimensions"
+)
+
 // A Postgres hit counts itself.
 const getTextEmbeddingSql = `
 UPDATE text_embedding SET usage_count = usage_count + 1, last_used_at = now()
@@ -60,7 +67,7 @@ func (s *TextEmbeddingStorageImpl) Get(ctx context.Context, text, model string, 
 	var rows []struct {
 		Embedding string `gorm:"column:embedding"`
 	}
-	args := map[string]any{"text_id": TextEmbeddingId(text), "model": model, "dimensions": dims}
+	args := map[string]any{argTextId: TextEmbeddingId(text), argModel: model, argDimensions: dims}
 	if err := s.db.WithContext(ctx).Raw(getTextEmbeddingSql, args).Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("text embedding: get failed: %w", err)
 	}
@@ -85,7 +92,7 @@ func (s *TextEmbeddingStorageImpl) Save(ctx context.Context, text string, dims i
 		return err
 	}
 	args := map[string]any{
-		"text_id": TextEmbeddingId(text), "model": item.Model, "dimensions": dims, "text": text, "embedding": vector,
+		argTextId: TextEmbeddingId(text), argModel: item.Model, argDimensions: dims, "text": text, "embedding": vector,
 	}
 	if err := s.db.WithContext(ctx).Exec(saveTextEmbeddingSql, args).Error; err != nil {
 		return fmt.Errorf("text embedding: save failed: %w", err)
@@ -105,7 +112,7 @@ func (s *TextEmbeddingStorageImpl) AddUsage(ctx context.Context, model string, d
 		ids = append(ids, TextEmbeddingId(text))
 		ns = append(ns, n)
 	}
-	args := map[string]any{"ids": ids, "counts": ns, "model": model, "dimensions": dims}
+	args := map[string]any{"ids": ids, "counts": ns, argModel: model, argDimensions: dims}
 	if err := s.db.WithContext(ctx).Exec(addTextEmbeddingUsageSql, args).Error; err != nil {
 		return fmt.Errorf("text embedding: add usage failed: %w", err)
 	}
