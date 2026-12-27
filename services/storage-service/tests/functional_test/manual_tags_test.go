@@ -27,7 +27,7 @@ func TestUpdateMeme_EditTags(t *testing.T) {
 	createTag(t, "cat", "", nil)
 	createTag(t, "dog", "", nil)
 	// "legacy" is on the meme but no longer in the vocabulary.
-	patchMeme(t, acct, id, func(d *entity.ElasticImageMetaData) { d.Tags = []string{"legacy"} })
+	patchMeme(t, acct, id, func(d *entity.MemeMetadata) { d.Tags = []string{"legacy"} })
 
 	meme, err := editTags(t, acct, id, " Cat ", "legacy", "cat")
 	if err != nil {

@@ -83,7 +83,6 @@ search:
   SemanticDuplicateThreshold: 0.955
   PercentageDuplicatePartsThreshold: 0.7
   SemanticTextSearchThreshold: 0.5
-  Fuzziness: "AUTO:4,8"
 
 media-storage:
   Endpoint: {{ .Values.s3.endpoint }}
@@ -98,25 +97,6 @@ temp-storage:
   SecretKey: {{ .Values.secrets.s3SecretKey }}
   Bucket: {{ .Values.s3.tempBucket }}
   Secure: {{ .Values.s3.secure }}
-
-metadata-db:
-  Backend: {{ .Values.metadataBackend | default "elastic" }}
-  Elastic:
-    Addresses:
-    Username:
-    Password:
-    CloudID: {{ .Values.secrets.elasticCloudId }}
-    ApiKey: {{ .Values.secrets.elasticApiKey }}
-  Index: {{ .Values.elastic.metadataIndex }}
-
-tag-db:
-  Elastic:
-    Addresses:
-    Username:
-    Password:
-    CloudID: {{ .Values.secrets.elasticCloudId }}
-    ApiKey: {{ .Values.secrets.elasticApiKey }}
-  Index: {{ .Values.elastic.tagIndex }}
 
 image-converter:
   ThumbSize: 360

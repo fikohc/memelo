@@ -49,9 +49,11 @@ type UpdateParams struct {
 	Tags *[]string
 }
 
+// Pagination is where a search goes on: storage-service's searcher and its
+// opaque cursor.
 type Pagination struct {
-	Searcher     string   `json:"searcher"`
-	SortingAfter []string `json:"sorting_after"`
+	Searcher string `json:"searcher"`
+	Cursor   string `json:"cursor"`
 }
 
 type SearchResult struct {
@@ -93,8 +95,8 @@ func (s *storageProxy) Search(ctx context.Context, accountId, query string, tags
 	}
 	if afterId != nil && afterId.Searcher != "" {
 		req.AfterId = &v1.PipelinePagination{
-			Searcher:     afterId.Searcher,
-			SortingAfter: afterId.SortingAfter,
+			Searcher: afterId.Searcher,
+			Cursor:   afterId.Cursor,
 		}
 	}
 
@@ -111,8 +113,8 @@ func (s *storageProxy) Search(ctx context.Context, accountId, query string, tags
 	result := &SearchResult{Memes: memes}
 	if last := resp.GetLastId(); last != nil && last.GetSearcher() != "" {
 		result.NextPage = &Pagination{
-			Searcher:     last.GetSearcher(),
-			SortingAfter: last.GetSortingAfter(),
+			Searcher: last.GetSearcher(),
+			Cursor:   last.GetCursor(),
 		}
 	}
 	return result, nil

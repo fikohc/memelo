@@ -2,14 +2,6 @@ s3:
   mediaBucket: melo-test-media
   tempBucket: melo-test-temp
 
-elastic:
-  metadataIndex: melo-test-media-metadata
-  tagIndex: melo-test-tag-metadata
-
-# Where storage-service keeps the meme metadata: elastic, or postgres
-# (ParadeDB, in the storage database). Switched once the copy is done.
-metadataBackend: postgres
-
 postgres:
   authDb: "melo-test-auth"
   telegramDb: "melo-test-telegram"

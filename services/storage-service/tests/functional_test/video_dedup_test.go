@@ -93,7 +93,7 @@ func TestVideoDeduplicationOnlyOneEmbeddingSame(t *testing.T) {
 	staticVec := make([]float32, mockEmbeddingDimensions)
 	staticVec[0] = 1.0
 
-	// Video A: 3 identical embeddings stored in ES.
+	// Video A: 3 identical embeddings stored.
 	testMockEmb.SetVideoEmbeddingsPerCall(3)
 	testMockEmb.UseStaticEmbedding(staticVec)
 

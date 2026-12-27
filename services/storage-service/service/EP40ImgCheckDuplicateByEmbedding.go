@@ -33,14 +33,13 @@ func (s *CheckDuplicateByEmbeddingImgPipelineStep) Do(ctx context.Context, input
 		return fmt.Errorf("embedding is required")
 	}
 
-	items, _, err := s.metadata.GetDuplicatesByEmbeddingOrderByImageId(
+	items, err := s.metadata.GetDuplicatesByEmbeddingOrderByImageId(
 		ctx,
 		[]uuid.UUID{inputContext.AccountId},
 		entity.ImageMetadataType,
 		pCtx.Embedding[0],
 		excludeIds,
 		s.searchConfig.SemanticDuplicateThreshold,
-		nil,
 		1)
 	if err != nil {
 		return fmt.Errorf("error getting items by embedding: %w", err)

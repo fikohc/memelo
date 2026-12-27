@@ -1,24 +1,4 @@
 services:
-  elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.16.2
-    restart: unless-stopped
-    environment:
-      discovery.type: single-node
-      xpack.security.enabled: "false"
-      ES_JAVA_OPTS: ${ELASTIC_JAVA_OPTS:--Xms512m -Xmx512m}
-    ports:
-      - "127.0.0.1:9200:9200"
-    volumes:
-      - "elasticsearch_data:/usr/share/elasticsearch/data"
-    networks:
-      - env
-    healthcheck:
-      test: [ "CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1" ]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-
   minio:
     # minio/minio is no longer published on Docker Hub — this is a
     # drop-in community-maintained build.
@@ -106,13 +86,6 @@ services:
       dockerfile: Dockerfile-storage-service
     image: ghcr.io/fikohc/storage-service:${RELEASE_VERSION:-latest}
     environment:
-      # elastic | postgres: where the meme metadata is stored and searched.
-      METADATA_DB_BACKEND: ${METADATA_DB_BACKEND:-elastic}
-      METADATA_DB_ELASTIC_ADDRESSES: ${ELASTIC_ADDRESSES:-http://elasticsearch:9200}
-      METADATA_DB_ELASTIC_USERNAME: ${ELASTIC_USERNAME:-}
-      METADATA_DB_ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-}
-      METADATA_DB_INDEX: ${METADATA_ELASTIC_INDEX:-memelo-metadata}
-
       MEDIA_STORAGE_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}
       MEDIA_STORAGE_ACCESSKEY: ${MINIO_ACCESS_KEY:-minio123}
       MEDIA_STORAGE_SECRETKEY: ${MINIO_SECRET_KEY:-minio123}
@@ -171,8 +144,6 @@ services:
       retries: 6
       start_period: 20s
     depends_on:
-      elasticsearch:
-        condition: service_healthy
       minio:
         condition: service_healthy
       postgres:
@@ -361,7 +332,6 @@ networks:
   env:
 
 volumes:
-  elasticsearch_data:
   minio_data:
   postgres_data:
   kafka_data:

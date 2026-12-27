@@ -8,18 +8,19 @@ import (
 	"github.com/google/uuid"
 )
 
-// PipelineAfterID is the pagination cursor returned by the search pipeline.
-// SearcherName identifies which searcher to resume on the next call.
-// SortKey is the Elasticsearch search_after cursor for that searcher.
+// PipelineAfterID is the pagination cursor returned by the search pipeline:
+// the searcher to resume on the next call, and that searcher's cursor. Both
+// travel to the clients (Telegram's next_offset is at most 64 bytes), so
+// searcher names are short.
 type PipelineAfterID struct {
 	SearcherName string
-	SortKey      entity.ElasticSortKey
+	Cursor       entity.Cursor
 }
 
 type SearchPipelineStep interface {
 	GetIndex() int
 	GetName() string
-	Search(ctx context.Context, accountIds []uuid.UUID, query string, filter entity.SearchFilter, sortKey entity.ElasticSortKey, size int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error)
+	Search(ctx context.Context, accountIds []uuid.UUID, query string, filter entity.SearchFilter, after entity.Cursor, size int) ([]*entity.MemeMetadata, entity.Cursor, error)
 }
 
 type SearcherBase struct {

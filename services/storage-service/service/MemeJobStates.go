@@ -72,7 +72,7 @@ func writesUnguarded(opts entity.RecomputeJobOptions, d *entity.JobData) bool {
 
 // manuallyEdited: a duplicate's recompute doesn't delete a meme edited by
 // hand (its text, thumbnail or tags) unless it includes edited memes.
-func manuallyEdited(m *entity.ElasticImageMetaData) bool {
+func manuallyEdited(m *entity.MemeMetadata) bool {
 	return m.Edited || m.TagsEdited
 }
 
@@ -168,7 +168,7 @@ func copyStoredOriginal(
 	ctx context.Context,
 	media storage.MediaStorageService,
 	tmp commonservice.TmpDataService,
-	doc *entity.ElasticImageMetaData,
+	doc *entity.MemeMetadata,
 	log *slog.Logger,
 ) (string, error) {
 	raw, err := media.Read(ctx, doc.S3Id, storageMediaType(doc.Type, SavedOriginal))
@@ -233,7 +233,7 @@ func createDuplicate(j *entity.Job, pc *MetadataPipelineContext) job.Outcome {
 
 // olderLoses names the older meme of the pair, by creation time and then by
 // id, so the two memes' recomputes always agree.
-func olderLoses(j *entity.Job, other *entity.ElasticImageMetaData) entity.DuplicateLoser {
+func olderLoses(j *entity.Job, other *entity.MemeMetadata) entity.DuplicateLoser {
 	if j.Data.MemeCreated != other.Created {
 		if j.Data.MemeCreated < other.Created {
 			return entity.DuplicateLoserSelf
@@ -247,7 +247,7 @@ func olderLoses(j *entity.Job, other *entity.ElasticImageMetaData) entity.Duplic
 }
 
 // smallerLoses names the meme of lower resolution; for equal ones the older.
-func smallerLoses(j *entity.Job, self, other entity.Sizes, otherDoc *entity.ElasticImageMetaData) entity.DuplicateLoser {
+func smallerLoses(j *entity.Job, self, other entity.Sizes, otherDoc *entity.MemeMetadata) entity.DuplicateLoser {
 	sp, op := self.Width*self.Height, other.Width*other.Height
 	switch {
 	case sp < op:
@@ -266,7 +266,7 @@ func smallerLoses(j *entity.Job, self, other entity.Sizes, otherDoc *entity.Elas
 func decideDuplicate(
 	ctx context.Context,
 	j *entity.Job,
-	other *entity.ElasticImageMetaData,
+	other *entity.MemeMetadata,
 	loser entity.DuplicateLoser,
 	log *slog.Logger,
 ) job.Outcome {
@@ -574,7 +574,7 @@ func comparing(j *entity.Job) bool {
 
 // getDuplicate reads the duplicate found; nil if it is gone meanwhile, and
 // then the job forgets it.
-func getDuplicate(ctx context.Context, metadata storage.MetadataStorageService, j *entity.Job) (*entity.ElasticImageMetaData, error) {
+func getDuplicate(ctx context.Context, metadata storage.MetadataStorageService, j *entity.Job) (*entity.MemeMetadata, error) {
 	other, err := metadata.GetById(ctx, []uuid.UUID{j.AccountId}, *j.Data.DuplicateId)
 	if err != nil {
 		return nil, fmt.Errorf("get duplicate %s: %w", *j.Data.DuplicateId, err)
@@ -872,7 +872,7 @@ func (s *savingState) saveNew(ctx context.Context, j *entity.Job, pc *MetadataPi
 		}
 	}
 	now := time.Now().UnixMicro()
-	meme := &entity.ElasticImageMetaData{
+	meme := &entity.MemeMetadata{
 		ImageId:   d.ImageId,
 		Type:      j.MediaType,
 		S3Id:      d.S3Id,
@@ -986,7 +986,7 @@ func (s *savingState) saveRecomputed(ctx context.Context, jc *job.JobContext, pc
 // document first, so it leaves search at once, then its objects. The objects
 // are recorded in the job before, so a retry finds them once the document
 // is gone.
-func (s *savingState) deleteMeme(ctx context.Context, jc *job.JobContext, m *entity.ElasticImageMetaData) error {
+func (s *savingState) deleteMeme(ctx context.Context, jc *job.JobContext, m *entity.MemeMetadata) error {
 	s.log.InfoContext(ctx, "recompute: deleting duplicate meme", "imageId", jc.Job.Data.ImageId, "deletedImageId", m.ImageId)
 	jc.Job.Data.DeletingMedia = &entity.DeletingMedia{S3Id: m.S3Id, Type: m.Type}
 	if err := jc.Checkpoint(ctx); err != nil {

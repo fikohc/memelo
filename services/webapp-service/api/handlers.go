@@ -52,8 +52,8 @@ func (h *Handlers) SearchMemes(c echo.Context) error {
 	var pagination *service.Pagination
 	if searcher := c.QueryParam("after_searcher"); searcher != "" {
 		pagination = &service.Pagination{
-			Searcher:     searcher,
-			SortingAfter: c.QueryParams()["after_sorting"],
+			Searcher: searcher,
+			Cursor:   c.QueryParam("after_cursor"),
 		}
 	}
 

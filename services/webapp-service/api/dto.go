@@ -31,9 +31,11 @@ type TagListResponse struct {
 	Tags []TagResponse `json:"tags"`
 }
 
+// PaginationResponse is where the next page starts: send both back as
+// after_searcher and after_cursor. The cursor is opaque.
 type PaginationResponse struct {
-	Searcher     string   `json:"searcher"`
-	SortingAfter []string `json:"sorting_after"`
+	Searcher string `json:"searcher"`
+	Cursor   string `json:"cursor"`
 }
 
 type SearchResponse struct {
@@ -93,8 +95,8 @@ func searchToResponse(s *service.SearchResult) SearchResponse {
 	resp := SearchResponse{Memes: memes}
 	if s.NextPage != nil {
 		resp.NextPage = &PaginationResponse{
-			Searcher:     s.NextPage.Searcher,
-			SortingAfter: s.NextPage.SortingAfter,
+			Searcher: s.NextPage.Searcher,
+			Cursor:   s.NextPage.Cursor,
 		}
 	}
 	return resp

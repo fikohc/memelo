@@ -23,7 +23,7 @@ type ExportService interface {
 }
 
 type ExportItem struct {
-	Metadata       *entity.ElasticImageMetaData
+	Metadata       *entity.MemeMetadata
 	ImageOriginal  []byte
 	ImageThumbnail []byte
 }
@@ -55,12 +55,12 @@ func (e *ExportServiceImpl) Export(
 		return callback(ctx, []ExportItem{*exportedItem})
 	}
 
-	var sortKey entity.ElasticSortKey
+	var sortKey entity.Cursor
 	processed := 0
 
 	for {
-		var page []*entity.ElasticImageMetaData
-		var nextKey entity.ElasticSortKey
+		var page []*entity.MemeMetadata
+		var nextKey entity.Cursor
 		var err error
 
 		if accountId != nil {
@@ -100,7 +100,7 @@ func (e *ExportServiceImpl) Export(
 	return nil
 }
 
-func (e *ExportServiceImpl) exportOne(ctx context.Context, meta *entity.ElasticImageMetaData) (*ExportItem, error) {
+func (e *ExportServiceImpl) exportOne(ctx context.Context, meta *entity.MemeMetadata) (*ExportItem, error) {
 	e.slogger.DebugContext(ctx, "export: processing item", "imageId", meta.ImageId)
 	item := &ExportItem{}
 	// Original image

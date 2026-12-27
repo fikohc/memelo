@@ -2,9 +2,10 @@ package entity
 
 import "github.com/google/uuid"
 
-// ElasticSortKey maps sort field names to their last-result values.
-// Used as a pagination cursor for Elasticsearch search_after.
-type ElasticSortKey []string
+// Cursor is where a paged query goes on: an opaque string that only the
+// query which returned it reads. Empty starts from the beginning; a cursor a
+// query can't read starts over too.
+type Cursor string
 
 // ListFilter restricts a listing of memes. Zero fields match everything.
 type ListFilter struct {

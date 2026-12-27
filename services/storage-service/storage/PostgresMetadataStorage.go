@@ -19,17 +19,21 @@ import (
 	"gorm.io/gorm"
 )
 
-// Postgres (ParadeDB) backend of MetadataStorageService: the meme table, its
+// MetadataStorageService on Postgres (ParadeDB): the meme table, its
 // embeddings in meme_embedding (pgvector), BM25 text search with pg_search.
 //
 // Every query is one complete literal; the column list is repeated in each.
 // The fuzzy distance (1, transpositions cost 1) and the tag boost (2) are
 // constants in the SQL: pg_search takes them as type modifiers, which cannot
-// be query parameters. search.Fuzziness and search.TagBoost apply only to the
-// Elasticsearch backend.
+// be query parameters.
+//
+// Cursors (entity.Cursor), each read only by the query that returned it:
+//   - by id (GetAll, List): the last image id
+//   - newest first (GetByAccountIdOrderByCreated): "<created>:<image id>"
+//   - hybrid search: the number of rows already returned
 
 // pgKnnCandidates is the number of nearest embedding rows read before they are
-// grouped by meme, as Elasticsearch's num_candidates.
+// grouped by meme.
 const pgKnnCandidates = 1000
 
 // rrfConstant is the k of reciprocal rank fusion: score = Σ 1/(k + rank).
@@ -140,13 +144,11 @@ FROM meme m
 WHERE m.account_id = ANY(CAST(@accounts AS uuid[]))
   AND m.hash = @hash
   AND NOT (m.image_id = ANY(CAST(@exclude AS uuid[])))
-  AND (CAST(@after AS uuid) IS NULL OR m.image_id < CAST(@after AS uuid))
 ORDER BY m.image_id DESC
 LIMIT @limit`
 
-// The score is on Elasticsearch's cosine scale, (1 + cos) / 2, and is the
-// best over the meme's embeddings (nested kNN), so the duplicate thresholds
-// of the config keep their meaning. Only memes of @type are candidates; the
+// The score is (1 + cos) / 2, the scale of the duplicate thresholds of the
+// config, and is the best over the meme's embeddings. Only memes of @type are candidates; the
 // type is filtered in the scan, so the other type's embeddings don't take
 // candidate slots.
 const pgDuplicatesByEmbeddingSql = `
@@ -174,12 +176,14 @@ SELECT m.image_id, m.s3_id, m.account_id, m.type, m.hash, m.result, m.result_dat
        b.score
 FROM best b
 JOIN meme m ON m.image_id = b.image_id
-WHERE b.score >= @threshold AND (CAST(@after AS uuid) IS NULL OR m.image_id > CAST(@after AS uuid))
+WHERE b.score >= @threshold
 ORDER BY m.image_id`
 
 // Reciprocal rank fusion of a BM25 list (all words of the query in the text,
 // fuzzy, or any word in the tags, boosted) and a kNN list (best embedding of
 // each meme); a meme in either list is a hit. Both lists take the filters.
+// Pages go by OFFSET: every page computes the whole fused list again, and a
+// new meme moves the RRF scores as much as the positions.
 const pgHybridSearchSql = `
 WITH bm25 AS (
     SELECT s.image_id, row_number() OVER (ORDER BY s.score DESC, s.image_id) AS rank
@@ -228,8 +232,8 @@ SELECT m.image_id, m.s3_id, m.account_id, m.type, m.hash, m.result, m.result_dat
        f.score
 FROM fused f
 JOIN meme m ON m.image_id = f.image_id
-WHERE (CAST(@after_score AS float8) IS NULL OR (f.score, f.image_id) < (CAST(@after_score AS float8), CAST(@after_id AS uuid)))
 ORDER BY f.score DESC, f.image_id DESC
+OFFSET @offset
 LIMIT @limit`
 
 const pgDeleteByIdSql = `
@@ -319,8 +323,8 @@ type memeRow struct {
 	Score                *float64  `gorm:"column:score"`
 }
 
-func (r *memeRow) toEntity() (*entity.ElasticImageMetaData, error) {
-	m := &entity.ElasticImageMetaData{
+func (r *memeRow) toEntity() (*entity.MemeMetadata, error) {
+	m := &entity.MemeMetadata{
 		ImageId:    r.ImageId,
 		S3Id:       r.S3Id,
 		AccountId:  r.AccountId,
@@ -397,12 +401,12 @@ func (p *PostgresMetadataStorageServiceImpl) Migrate(ctx context.Context) error 
 	return nil
 }
 
-func (p *PostgresMetadataStorageServiceImpl) Save(ctx context.Context, file *entity.ElasticImageMetaData) error {
+func (p *PostgresMetadataStorageServiceImpl) Save(ctx context.Context, file *entity.MemeMetadata) error {
 	file.Updated = time.Now().UnixMicro()
 	return p.save(ctx, file, false)
 }
 
-func (p *PostgresMetadataStorageServiceImpl) SaveIfUnchanged(ctx context.Context, file *entity.ElasticImageMetaData) error {
+func (p *PostgresMetadataStorageServiceImpl) SaveIfUnchanged(ctx context.Context, file *entity.MemeMetadata) error {
 	if file.Version == nil {
 		return fmt.Errorf("save if unchanged: id=%s was not read with its version", file.ImageId)
 	}
@@ -410,13 +414,7 @@ func (p *PostgresMetadataStorageServiceImpl) SaveIfUnchanged(ctx context.Context
 	return p.save(ctx, file, true)
 }
 
-// Import saves a meme copied from another backend as it is, keeping its
-// Updated. It is an upsert, so a copy can be run again.
-func (p *PostgresMetadataStorageServiceImpl) Import(ctx context.Context, file *entity.ElasticImageMetaData) error {
-	return p.save(ctx, file, false)
-}
-
-func (p *PostgresMetadataStorageServiceImpl) save(ctx context.Context, file *entity.ElasticImageMetaData, ifUnchanged bool) error {
+func (p *PostgresMetadataStorageServiceImpl) save(ctx context.Context, file *entity.MemeMetadata, ifUnchanged bool) error {
 	if err := checkEmbeddingVectors(file); err != nil {
 		return err
 	}
@@ -470,7 +468,7 @@ func (p *PostgresMetadataStorageServiceImpl) save(ctx context.Context, file *ent
 	return nil
 }
 
-func memeArgs(file *entity.ElasticImageMetaData) (map[string]any, error) {
+func memeArgs(file *entity.MemeMetadata) (map[string]any, error) {
 	encode := func(name string, v any) (string, error) {
 		b, err := json.Marshal(v)
 		if err != nil {
@@ -506,7 +504,7 @@ func memeArgs(file *entity.ElasticImageMetaData) (map[string]any, error) {
 	return args, nil
 }
 
-func (p *PostgresMetadataStorageServiceImpl) GetById(ctx context.Context, accountIds []uuid.UUID, id uuid.UUID) (*entity.ElasticImageMetaData, error) {
+func (p *PostgresMetadataStorageServiceImpl) GetById(ctx context.Context, accountIds []uuid.UUID, id uuid.UUID) (*entity.MemeMetadata, error) {
 	results, err := p.query(ctx, p.db, pgGetByIdSql, map[string]any{argId: id, argAccounts: pgUuidArray(accountIds)})
 	if err != nil {
 		return nil, fmt.Errorf("GetById failed: id: %s error: %w", id, err)
@@ -519,12 +517,12 @@ func (p *PostgresMetadataStorageServiceImpl) GetById(ctx context.Context, accoun
 
 func (p *PostgresMetadataStorageServiceImpl) GetAll(
 	ctx context.Context,
-	sortKey entity.ElasticSortKey,
+	after entity.Cursor,
 	pageSize int,
-) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
-	results, err := p.query(ctx, p.db, pgGetAllSql, map[string]any{argAfter: cursorId(sortKey, 0), argLimit: pageSize})
+) ([]*entity.MemeMetadata, entity.Cursor, error) {
+	results, err := p.query(ctx, p.db, pgGetAllSql, map[string]any{argAfter: cursorId(after), argLimit: pageSize})
 	if err != nil {
-		return nil, nil, fmt.Errorf("GetAll query failed: %w", err)
+		return nil, "", fmt.Errorf("GetAll query failed: %w", err)
 	}
 	return results, idCursor(results), nil
 }
@@ -532,9 +530,9 @@ func (p *PostgresMetadataStorageServiceImpl) GetAll(
 func (p *PostgresMetadataStorageServiceImpl) List(
 	ctx context.Context,
 	filter entity.ListFilter,
-	sortKey entity.ElasticSortKey,
+	after entity.Cursor,
 	pageSize int,
-) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
+) ([]*entity.MemeMetadata, entity.Cursor, error) {
 	var account any
 	if filter.AccountId != nil {
 		account = *filter.AccountId
@@ -543,11 +541,11 @@ func (p *PostgresMetadataStorageServiceImpl) List(
 		argType:    typeArg(filter.Type),
 		"account":  account,
 		"untagged": filter.Untagged,
-		argAfter:   cursorId(sortKey, 0),
+		argAfter:   cursorId(after),
 		argLimit:   pageSize,
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("List query failed: %w", err)
+		return nil, "", fmt.Errorf("List query failed: %w", err)
 	}
 	return results, idCursor(results), nil
 }
@@ -556,16 +554,16 @@ func (p *PostgresMetadataStorageServiceImpl) GetByAccountIdOrderByCreated(
 	ctx context.Context,
 	accountIds []uuid.UUID,
 	filter entity.SearchFilter,
-	sortKey entity.ElasticSortKey,
+	after entity.Cursor,
 	pageSize int,
-) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
-	// The cursor is [created, image_id]; anything else starts over.
+) ([]*entity.MemeMetadata, entity.Cursor, error) {
+	// The cursor is "<created>:<image id>"; anything else starts over.
 	var afterCreated, afterId any
-	if len(sortKey) == 2 {
-		created, errCreated := strconv.ParseInt(sortKey[0], 10, 64)
-		id, errId := uuid.Parse(sortKey[1])
+	if created, id, ok := strings.Cut(string(after), ":"); ok {
+		c, errCreated := strconv.ParseInt(created, 10, 64)
+		i, errId := uuid.Parse(id)
 		if errCreated == nil && errId == nil {
-			afterCreated, afterId = created, id
+			afterCreated, afterId = c, i
 		}
 	}
 	results, err := p.query(ctx, p.db, pgByAccountOrderByCreatedSql, map[string]any{
@@ -577,12 +575,12 @@ func (p *PostgresMetadataStorageServiceImpl) GetByAccountIdOrderByCreated(
 		argLimit:        pageSize,
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("search by account id failed: accountIds=%v sortKey=%v: %w", accountIds, sortKey, err)
+		return nil, "", fmt.Errorf("search by account id failed: accountIds=%v cursor=%q: %w", accountIds, after, err)
 	}
-	var next entity.ElasticSortKey
+	var next entity.Cursor
 	if n := len(results); n > 0 {
 		last := results[n-1]
-		next = entity.ElasticSortKey{strconv.FormatInt(last.Created, 10), last.ImageId.String()}
+		next = entity.Cursor(strconv.FormatInt(last.Created, 10) + ":" + last.ImageId.String())
 	}
 	return results, next, nil
 }
@@ -592,25 +590,22 @@ func (p *PostgresMetadataStorageServiceImpl) GetDuplicatesByHash(
 	accountIds []uuid.UUID,
 	hash string,
 	excludeIds []uuid.UUID,
-	sortKey entity.ElasticSortKey,
-	pageSize int,
-) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
-	// Elasticsearch matches nothing for an empty hash; "hash = ''" would
-	// match every meme without one.
+	limit int,
+) ([]*entity.MemeMetadata, error) {
+	// "hash = ''" would match every meme without a hash.
 	if hash == "" {
-		return []*entity.ElasticImageMetaData{}, nil, nil
+		return []*entity.MemeMetadata{}, nil
 	}
 	results, err := p.query(ctx, p.db, pgDuplicatesByHashSql, map[string]any{
 		argAccounts: pgUuidArray(accountIds),
 		"hash":      hash,
 		"exclude":   pgUuidArray(excludeIds),
-		argAfter:    cursorId(sortKey, 0),
-		argLimit:    pageSize,
+		argLimit:    limit,
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("GetDuplicatesByHash failed: hash: %s error: %w", hash, err)
+		return nil, fmt.Errorf("GetDuplicatesByHash failed: hash: %s error: %w", hash, err)
 	}
-	return results, idCursor(results), nil
+	return results, nil
 }
 
 func (p *PostgresMetadataStorageServiceImpl) GetDuplicatesByEmbeddingOrderByImageId(
@@ -620,14 +615,13 @@ func (p *PostgresMetadataStorageServiceImpl) GetDuplicatesByEmbeddingOrderByImag
 	embedding entity.EmbeddingItem,
 	excludeIds []uuid.UUID,
 	threshold float64,
-	sortKey entity.ElasticSortKey,
-	pageSize int,
-) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
+	limit int,
+) ([]*entity.MemeMetadata, error) {
 	q, err := vectorArg(embedding)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	var results []*entity.ElasticImageMetaData
+	var results []*entity.MemeMetadata
 	err = p.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := setKnnScan(tx); err != nil {
 			return err
@@ -638,17 +632,16 @@ func (p *PostgresMetadataStorageServiceImpl) GetDuplicatesByEmbeddingOrderByImag
 			argType:      string(memeType),
 			"exclude":    pgUuidArray(excludeIds),
 			"candidates": pgKnnCandidates,
-			"k":          pageSize,
+			"k":          limit,
 			"threshold":  threshold,
-			argAfter:     cursorId(sortKey, 0),
 		})
 		return err
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("GetDuplicatesByEmbeddingOrderByImageId query failed: %w", err)
+		return nil, fmt.Errorf("GetDuplicatesByEmbeddingOrderByImageId query failed: %w", err)
 	}
 	p.slogger.InfoContext(ctx, "GetDuplicatesByEmbeddingOrderByImageId done", "count", len(results))
-	return results, idCursor(results), nil
+	return results, nil
 }
 
 func (p *PostgresMetadataStorageServiceImpl) SearchHybridOrderByScore(
@@ -656,25 +649,20 @@ func (p *PostgresMetadataStorageServiceImpl) SearchHybridOrderByScore(
 	accountIds []uuid.UUID,
 	query string,
 	embedding entity.EmbeddingItem,
-	_ string,
-	_ float32,
 	filter entity.SearchFilter,
-	sortKey entity.ElasticSortKey,
+	after entity.Cursor,
 	pageSize int,
-) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
+) ([]*entity.MemeMetadata, entity.Cursor, error) {
 	p.slogger.InfoContext(ctx, "SearchHybridOrderByScore start", "query", query, "tags", filter.Tags, "pageSize", pageSize)
 	q, err := vectorArg(embedding)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", err
 	}
-	// The cursor is [score, image_id]; anything else starts over.
-	var afterScore, afterId any
-	if len(sortKey) == 2 {
-		score, errScore := strconv.ParseFloat(sortKey[0], 64)
-		id, errId := uuid.Parse(sortKey[1])
-		if errScore == nil && errId == nil {
-			afterScore, afterId = score, id
-		}
+	// The cursor is the number of rows already returned; anything else
+	// starts over.
+	offset, err := strconv.Atoi(string(after))
+	if err != nil || offset < 0 {
+		offset = 0
 	}
 
 	var rows []memeRow
@@ -683,31 +671,30 @@ func (p *PostgresMetadataStorageServiceImpl) SearchHybridOrderByScore(
 			return err
 		}
 		return tx.Raw(pgHybridSearchSql, map[string]any{
-			"query":       query,
-			"q":           q,
-			argAccounts:   pgUuidArray(accountIds),
-			argType:       typeArg(filter.Type),
-			argTags:       tagsArg(filter.Tags),
-			"k":           hybridKnnK,
-			"candidates":  pgKnnCandidates,
-			"rrf":         rrfConstant,
-			"after_score": afterScore,
-			"after_id":    afterId,
-			argLimit:      pageSize,
+			"query":      query,
+			"q":          q,
+			argAccounts:  pgUuidArray(accountIds),
+			argType:      typeArg(filter.Type),
+			argTags:      tagsArg(filter.Tags),
+			"k":          hybridKnnK,
+			"candidates": pgKnnCandidates,
+			"rrf":        rrfConstant,
+			"offset":     offset,
+			argLimit:     pageSize,
 		}).Scan(&rows).Error
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("SearchHybridOrderByScore query failed: %w", err)
+		return nil, "", fmt.Errorf("SearchHybridOrderByScore query failed: %w", err)
 	}
 	results, err := p.toEntities(rows)
 	if err != nil {
-		return nil, nil, fmt.Errorf("SearchHybridOrderByScore: %w", err)
+		return nil, "", fmt.Errorf("SearchHybridOrderByScore: %w", err)
 	}
-	var next entity.ElasticSortKey
-	if n := len(rows); n > 0 && rows[n-1].Score != nil {
-		next = entity.ElasticSortKey{strconv.FormatFloat(*rows[n-1].Score, 'g', -1, 64), rows[n-1].ImageId.String()}
+	var next entity.Cursor
+	if len(results) > 0 {
+		next = entity.Cursor(strconv.Itoa(offset + len(results)))
 	}
-	p.slogger.InfoContext(ctx, "SearchHybridOrderByScore done", "count", len(results))
+	p.slogger.InfoContext(ctx, "SearchHybridOrderByScore done", "count", len(results), "next", next)
 	return results, next, nil
 }
 
@@ -733,7 +720,7 @@ func (p *PostgresMetadataStorageServiceImpl) GetRandom(
 	ctx context.Context,
 	accountIds []uuid.UUID,
 	metadataType *entity.MetadataType,
-) (*entity.ElasticImageMetaData, error) {
+) (*entity.MemeMetadata, error) {
 	args := map[string]any{argAccounts: pgUuidArray(accountIds), argType: typeArg(metadataType)}
 	var total int64
 	if err := p.db.WithContext(ctx).Raw(pgCountRandomSql, args).Scan(&total).Error; err != nil {
@@ -773,7 +760,7 @@ func (p *PostgresMetadataStorageServiceImpl) RemoveTag(ctx context.Context, name
 	return nil
 }
 
-func (p *PostgresMetadataStorageServiceImpl) query(ctx context.Context, db *gorm.DB, sql string, args map[string]any) ([]*entity.ElasticImageMetaData, error) {
+func (p *PostgresMetadataStorageServiceImpl) query(ctx context.Context, db *gorm.DB, sql string, args map[string]any) ([]*entity.MemeMetadata, error) {
 	var rows []memeRow
 	if err := db.WithContext(ctx).Raw(sql, args).Scan(&rows).Error; err != nil {
 		return nil, err
@@ -781,8 +768,8 @@ func (p *PostgresMetadataStorageServiceImpl) query(ctx context.Context, db *gorm
 	return p.toEntities(rows)
 }
 
-func (p *PostgresMetadataStorageServiceImpl) toEntities(rows []memeRow) ([]*entity.ElasticImageMetaData, error) {
-	results := make([]*entity.ElasticImageMetaData, 0, len(rows))
+func (p *PostgresMetadataStorageServiceImpl) toEntities(rows []memeRow) ([]*entity.MemeMetadata, error) {
+	results := make([]*entity.MemeMetadata, 0, len(rows))
 	for i := range rows {
 		item, err := rows[i].toEntity()
 		if err != nil {
@@ -835,22 +822,20 @@ func tagsArg(tags []string) pgTextArray {
 	return out
 }
 
-// cursorId is the image id at index i of a cursor, or nil (start over) if
-// the cursor has none.
-func cursorId(sortKey entity.ElasticSortKey, i int) any {
-	if len(sortKey) != i+1 {
-		return nil
-	}
-	id, err := uuid.Parse(sortKey[i])
+// cursorId is the image id of an id cursor, or nil (start over) if it is
+// empty or not an id.
+func cursorId(after entity.Cursor) any {
+	id, err := uuid.Parse(string(after))
 	if err != nil {
 		return nil
 	}
 	return id
 }
 
-func idCursor(results []*entity.ElasticImageMetaData) entity.ElasticSortKey {
+// idCursor is the cursor after the last of results, by id.
+func idCursor(results []*entity.MemeMetadata) entity.Cursor {
 	if len(results) == 0 {
-		return nil
+		return ""
 	}
-	return entity.ElasticSortKey{results[len(results)-1].ImageId.String()}
+	return entity.Cursor(results[len(results)-1].ImageId.String())
 }

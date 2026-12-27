@@ -8,7 +8,6 @@ import (
 	"os"
 	"testing"
 
-	elasticsearch8 "github.com/elastic/go-elasticsearch/v8"
 	commonconfig "github.com/fikohc/memelo/common/config"
 	"github.com/fikohc/memelo/storage-service/conf"
 	"github.com/fikohc/memelo/storage-service/service/job"
@@ -16,30 +15,16 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
-	"github.com/testcontainers/testcontainers-go"
-	tcElastic "github.com/testcontainers/testcontainers-go/modules/elasticsearch"
 	tcMinio "github.com/testcontainers/testcontainers-go/modules/minio"
 	tcPostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
 const (
-	testMediaBucket     = "test-media"
-	testTempBucket      = "test-temp"
-	testEsMetadataIndex = "metadata-db-test"
+	testMediaBucket = "test-media"
+	testTempBucket  = "test-temp"
 	// testParadeDbImage has pg_search and pgvector, which the migrations need.
 	testParadeDbImage = "paradedb/paradedb:0.28.4-pg17"
 )
-
-// testMetadataBackend is the metadata backend under test: TEST_METADATA_BACKEND
-// (elastic | postgres), postgres by default. Run the suite once per backend
-// while both exist. TEST_ES_IMAGE overrides the Elasticsearch image, e.g. a
-// 9.x one, which leaves vectors out of _source by default.
-var testMetadataBackend = func() string {
-	if b := os.Getenv("TEST_METADATA_BACKEND"); b != "" {
-		return b
-	}
-	return conf.MetadataBackendPostgres
-}()
 
 var (
 	testFfmpeg      = &localFfmpegSender{}
@@ -55,40 +40,12 @@ var (
 	testStop        func()
 	testMockEx      *MockLlmExtractor
 	testMockEmb     *MockEmbeddingExtractor
-	testEsClient    *elasticsearch8.Client
 	testMinioClient *minio.Client
 	testCfg         *conf.Config
 )
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
-
-	// Start Elasticsearch, only for its backend
-	var esAddress string
-	if testMetadataBackend == conf.MetadataBackendElastic {
-		esImage := os.Getenv("TEST_ES_IMAGE")
-		if esImage == "" {
-			esImage = "docker.elastic.co/elasticsearch/elasticsearch:8.16.2"
-		}
-		esContainer, err := tcElastic.Run(ctx, esImage,
-			testcontainers.WithEnv(map[string]string{
-				"xpack.security.enabled": "false",
-			}),
-		)
-		if err != nil {
-			log.Fatalf("start elasticsearch: %v", err)
-		}
-		defer func() { _ = esContainer.Terminate(ctx) }()
-
-		esAddress = esContainer.Settings.Address
-
-		testEsClient, err = elasticsearch8.NewClient(elasticsearch8.Config{
-			Addresses: []string{esAddress},
-		})
-		if err != nil {
-			log.Fatalf("create es client: %v", err)
-		}
-	}
 
 	// Start MinIO
 	minioContainer, err := tcMinio.Run(ctx, "cgr.dev/chainguard/minio:latest")
@@ -132,9 +89,8 @@ func TestMain(m *testing.M) {
 	}
 	defer testDb.Close()
 
-	cfg := buildTestConfig(esAddress, minioEndpoint, minioContainer.Username, minioContainer.Password)
+	cfg := buildTestConfig(minioEndpoint, minioContainer.Username, minioContainer.Password)
 	cfg.Postgres = &conf.PostgresConfig{Dsn: pgDsn}
-	cfg.MetadataDb.Backend = testMetadataBackend
 	testCfg = cfg
 
 	testMockEx = &MockLlmExtractor{}
@@ -149,7 +105,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func buildTestConfig(esAddr, minioEndpoint, minioUser, minioPass string) *conf.Config {
+func buildTestConfig(minioEndpoint, minioUser, minioPass string) *conf.Config {
 	storageConfig := func(bucket string) *commonconfig.MediaStorageConfig {
 		return &commonconfig.MediaStorageConfig{
 			Endpoint:  minioEndpoint,
@@ -167,16 +123,10 @@ func buildTestConfig(esAddr, minioEndpoint, minioUser, minioPass string) *conf.C
 			SemanticDuplicateThreshold:        0.95,
 			PercentageDuplicatePartsThreshold: 0.7,
 			SemanticTextSearchThreshold:       0.7,
-			Fuzziness:                         "AUTO",
 		},
 		Extracting: &conf.CommonExtractingConfig{
 			EmbeddingDimensions:   mockEmbeddingDimensions,
 			VideoSliceIntervalSec: 15,
-		},
-		MetadataDb: &conf.MetadataDbConfig{
-			Elastic:                &elasticsearch8.Config{Addresses: []string{esAddr}},
-			Index:                  testEsMetadataIndex,
-			EmbeddingMatchTreshold: 0.9,
 		},
 		MediaStorage:   storageConfig(testMediaBucket),
 		TempStorage:    storageConfig(testTempBucket),
@@ -206,11 +156,7 @@ func resetState(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
 
-	if testMetadataBackend == conf.MetadataBackendElastic {
-		if err := clearElastic(ctx, testEsClient, testEsMetadataIndex); err != nil {
-			t.Logf("clearElastic: %v", err)
-		}
-	} else if _, err := testDb.ExecContext(ctx, "TRUNCATE meme CASCADE"); err != nil {
+	if _, err := testDb.ExecContext(ctx, "TRUNCATE meme CASCADE"); err != nil {
 		t.Logf("truncate meme: %v", err)
 	}
 	for _, bucket := range []string{testMediaBucket, testTempBucket} {

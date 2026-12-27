@@ -12,8 +12,6 @@ search:
   SemanticDuplicateThreshold: 0.955
   PercentageDuplicatePartsThreshold: 0.7
   SemanticTextSearchThreshold: 0.5
-  Fuzziness: "AUTO:4,8"
-  TagBoost: 2
 
 
 media-storage:
@@ -32,16 +30,6 @@ temp-storage:
   Secure:
   PublicEndpoint: ""
 
-
-metadata-db:
-  Backend: elastic
-  Elastic:
-    Addresses:
-    Username:
-    Password:
-    CloudID:
-    ApiKey:
-  Index:
 
 image-converter:
   ThumbSize: 360

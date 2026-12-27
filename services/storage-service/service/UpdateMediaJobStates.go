@@ -55,7 +55,7 @@ func (s *updateNewState) Run(ctx context.Context, jc *job.JobContext) (job.Outco
 }
 
 // loadTarget loads the meme of an update_media job; a missing one fails it.
-func loadTarget(ctx context.Context, metadata storage.MetadataStorageService, j *entity.Job) (*entity.ElasticImageMetaData, error) {
+func loadTarget(ctx context.Context, metadata storage.MetadataStorageService, j *entity.Job) (*entity.MemeMetadata, error) {
 	p := j.Params.UpdateMedia
 	if p == nil {
 		return nil, job.Permanentf("update without params")
