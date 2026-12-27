@@ -644,14 +644,6 @@ func (e *ElasticMetadataStorageServiceImpl) save(ctx context.Context, file *enti
 	return err
 }
 
-func (e *ElasticMetadataStorageServiceImpl) embeddingV1KnnAllQuery(
-	img entity.EmbeddingItem,
-	accountIdQuery *types.Query,
-	count int,
-) *types.KnnSearch {
-	return e.embeddingV1KnnAllQueryWithFilters(img, []types.Query{*accountIdQuery}, count)
-}
-
 func (e *ElasticMetadataStorageServiceImpl) embeddingV1KnnAllQueryWithFilters(
 	img entity.EmbeddingItem,
 	filters []types.Query,
