@@ -3,10 +3,10 @@ package functional_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
-	"github.com/fikohc/memelo/storage-service/conf"
 	"github.com/fikohc/memelo/storage-service/entity"
 	"github.com/fikohc/memelo/storage-service/storage"
 	"github.com/google/uuid"
@@ -26,19 +26,19 @@ func embeddingOf(v []float32) entity.EmbeddingItem {
 	return entity.EmbeddingItem{Data: v, Model: "test", Type: "image"}
 }
 
-type memeOpt func(m *entity.ElasticImageMetaData)
+type memeOpt func(m *entity.MemeMetadata)
 
-func withText(s string) memeOpt { return func(m *entity.ElasticImageMetaData) { m.Result = s } }
+func withText(s string) memeOpt { return func(m *entity.MemeMetadata) { m.Result = s } }
 func withTags(tags ...string) memeOpt {
-	return func(m *entity.ElasticImageMetaData) { m.Tags = tags }
+	return func(m *entity.MemeMetadata) { m.Tags = tags }
 }
 func withType(t entity.MetadataType) memeOpt {
-	return func(m *entity.ElasticImageMetaData) { m.Type = t }
+	return func(m *entity.MemeMetadata) { m.Type = t }
 }
-func withCreated(c int64) memeOpt { return func(m *entity.ElasticImageMetaData) { m.Created = c } }
-func withHash(h string) memeOpt   { return func(m *entity.ElasticImageMetaData) { m.Hash = h } }
+func withCreated(c int64) memeOpt { return func(m *entity.MemeMetadata) { m.Created = c } }
+func withHash(h string) memeOpt   { return func(m *entity.MemeMetadata) { m.Hash = h } }
 func withEmbeddings(vs ...[]float32) memeOpt {
-	return func(m *entity.ElasticImageMetaData) {
+	return func(m *entity.MemeMetadata) {
 		m.EmbeddingList = nil
 		for _, v := range vs {
 			m.EmbeddingList = append(m.EmbeddingList, embeddingOf(v))
@@ -47,9 +47,9 @@ func withEmbeddings(vs ...[]float32) memeOpt {
 }
 
 // saveMeme saves a meme of the account straight into the metadata storage.
-func saveMeme(t *testing.T, acct string, i int, opts ...memeOpt) *entity.ElasticImageMetaData {
+func saveMeme(t *testing.T, acct string, i int, opts ...memeOpt) *entity.MemeMetadata {
 	t.Helper()
-	m := &entity.ElasticImageMetaData{
+	m := &entity.MemeMetadata{
 		ImageId:       uuid.New(),
 		S3Id:          uuid.New(),
 		AccountId:     uuid.MustParse(acct),
@@ -67,7 +67,7 @@ func saveMeme(t *testing.T, acct string, i int, opts ...memeOpt) *entity.Elastic
 	return m
 }
 
-func ids(ms []*entity.ElasticImageMetaData) []uuid.UUID {
+func ids(ms []*entity.MemeMetadata) []uuid.UUID {
 	out := make([]uuid.UUID, len(ms))
 	for i, m := range ms {
 		out[i] = m.ImageId
@@ -75,10 +75,10 @@ func ids(ms []*entity.ElasticImageMetaData) []uuid.UUID {
 	return out
 }
 
-func hybrid(t *testing.T, acct, query string, q []float32, filter entity.SearchFilter, sortKey entity.ElasticSortKey, size int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey) {
+func hybrid(t *testing.T, acct, query string, q []float32, filter entity.SearchFilter, after entity.Cursor, size int) ([]*entity.MemeMetadata, entity.Cursor) {
 	t.Helper()
 	res, next, err := testMetadata.SearchHybridOrderByScore(context.Background(), []uuid.UUID{uuid.MustParse(acct)},
-		query, embeddingOf(q), "AUTO", 2, filter, sortKey, size)
+		query, embeddingOf(q), filter, after, size)
 	if err != nil {
 		t.Fatalf("hybrid search %q: %v", query, err)
 	}
@@ -101,7 +101,7 @@ func TestMetadata_HybridSearch_PagesReturnEachHitOnce(t *testing.T) {
 	saveMeme(t, other, 99, withText("a cat sitting"))
 
 	var got []uuid.UUID
-	var key entity.ElasticSortKey
+	var key entity.Cursor
 	for page := 0; page < 10; page++ {
 		res, next := hybrid(t, acct, "cat", unitVector(1), entity.SearchFilter{}, key, 5)
 		got = append(got, ids(res)...)
@@ -127,7 +127,7 @@ func TestMetadata_HybridSearch_FuzzyTextMatchFirst(t *testing.T) {
 	}
 	match := saveMeme(t, acct, 500, withText("a kitten sleeping on a keyboard"))
 
-	res, _ := hybrid(t, acct, "sleping", unitVector(10), entity.SearchFilter{}, nil, 10)
+	res, _ := hybrid(t, acct, "sleping", unitVector(10), entity.SearchFilter{}, "", 10)
 	if len(res) == 0 || res[0].ImageId != match.ImageId {
 		t.Fatalf("first hit = %v, want the text match %s", ids(res), match.ImageId)
 	}
@@ -142,18 +142,18 @@ func TestMetadata_Filters_TagsAndType(t *testing.T) {
 	video := saveMeme(t, acct, 3, withText("cat"), withTags("cat", "funny"), withType(entity.VideoMetadataType))
 	saveMeme(t, acct, 4, withText("dog"))
 
-	res, _ := hybrid(t, acct, "cat", unitVector(1), entity.SearchFilter{Tags: []string{"Funny", "cat"}}, nil, 10)
+	res, _ := hybrid(t, acct, "cat", unitVector(1), entity.SearchFilter{Tags: []string{"Funny", "cat"}}, "", 10)
 	if got := ids(res); len(got) != 2 || !slices.Contains(got, both.ImageId) || !slices.Contains(got, video.ImageId) {
 		t.Fatalf("tag filter: got %v", got)
 	}
 	img := entity.ImageMetadataType
-	res, _ = hybrid(t, acct, "cat", unitVector(1), entity.SearchFilter{Type: &img, Tags: []string{"funny"}}, nil, 10)
+	res, _ = hybrid(t, acct, "cat", unitVector(1), entity.SearchFilter{Type: &img, Tags: []string{"funny"}}, "", 10)
 	if got := ids(res); len(got) != 1 || got[0] != both.ImageId {
 		t.Fatalf("tag and type filter: got %v", got)
 	}
 
 	listed, _, err := testMetadata.GetByAccountIdOrderByCreated(context.Background(), []uuid.UUID{uuid.MustParse(acct)},
-		entity.SearchFilter{Tags: []string{"funny"}}, nil, 10)
+		entity.SearchFilter{Tags: []string{"funny"}}, "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,11 +163,8 @@ func TestMetadata_Filters_TagsAndType(t *testing.T) {
 }
 
 // The listing by creation time pages through memes created at the same time
-// without skipping or repeating one (Postgres: the id breaks ties).
+// without skipping or repeating one: the id breaks ties.
 func TestMetadata_ListByCreated_SameCreatedPagesOnce(t *testing.T) {
-	if testMetadataBackend != conf.MetadataBackendPostgres {
-		t.Skip("Elasticsearch pages by Created alone")
-	}
 	resetState(t)
 	acct := accountID("ad005")
 	var want []uuid.UUID
@@ -175,7 +172,7 @@ func TestMetadata_ListByCreated_SameCreatedPagesOnce(t *testing.T) {
 		want = append(want, saveMeme(t, acct, i, withCreated(42)).ImageId)
 	}
 	var got []uuid.UUID
-	var key entity.ElasticSortKey
+	var key entity.Cursor
 	for range 5 {
 		res, next, err := testMetadata.GetByAccountIdOrderByCreated(context.Background(), []uuid.UUID{uuid.MustParse(acct)},
 			entity.SearchFilter{}, key, 3)
@@ -208,8 +205,8 @@ func TestMetadata_DuplicatesByEmbedding(t *testing.T) {
 	video := saveMeme(t, acct, 3, withType(entity.VideoMetadataType), withEmbeddings(unitVector(3), unitVector(1)))
 
 	find := func(memeType entity.MetadataType, threshold float64, exclude []uuid.UUID, k int) []uuid.UUID {
-		res, _, err := testMetadata.GetDuplicatesByEmbeddingOrderByImageId(context.Background(), accounts,
-			memeType, embeddingOf(unitVector(1)), exclude, threshold, nil, k)
+		res, err := testMetadata.GetDuplicatesByEmbeddingOrderByImageId(context.Background(), accounts,
+			memeType, embeddingOf(unitVector(1)), exclude, threshold, k)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -240,11 +237,11 @@ func TestMetadata_DuplicatesByHash_EmptyHashMatchesNothing(t *testing.T) {
 	a := saveMeme(t, acct, 1, withHash("abc"))
 	saveMeme(t, acct, 2)
 
-	res, _, err := testMetadata.GetDuplicatesByHash(context.Background(), accounts, "", nil, nil, 10)
+	res, err := testMetadata.GetDuplicatesByHash(context.Background(), accounts, "", nil, 10)
 	if err != nil || len(res) != 0 {
 		t.Fatalf("empty hash: got %v, %v", ids(res), err)
 	}
-	res, _, err = testMetadata.GetDuplicatesByHash(context.Background(), accounts, "abc", nil, nil, 10)
+	res, err = testMetadata.GetDuplicatesByHash(context.Background(), accounts, "abc", nil, 10)
 	if err != nil || len(res) != 1 || res[0].ImageId != a.ImageId {
 		t.Fatalf("hash abc: got %v, %v", ids(res), err)
 	}
@@ -287,7 +284,7 @@ func TestMetadata_ListUntagged_RandomAndDeleteByAccount(t *testing.T) {
 	video := saveMeme(t, acct, 3, withTags("x"), withType(entity.VideoMetadataType))
 
 	account := uuid.MustParse(acct)
-	listed, _, err := testMetadata.List(ctx, entity.ListFilter{AccountId: &account, Untagged: true}, nil, 10)
+	listed, _, err := testMetadata.List(ctx, entity.ListFilter{AccountId: &account, Untagged: true}, "", 10)
 	if err != nil || len(listed) != 1 || listed[0].ImageId != untagged.ImageId {
 		t.Fatalf("untagged: got %v, %v", ids(listed), err)
 	}
@@ -309,9 +306,7 @@ func TestMetadata_ListUntagged_RandomAndDeleteByAccount(t *testing.T) {
 	}
 }
 
-// A meme read, saved back and renamed a tag of keeps its vectors: on
-// Elasticsearch 9 a read without them and a save would drop them
-// (TEST_ES_IMAGE=…:9.x for that backend).
+// A meme read, saved back and renamed a tag of keeps its vectors.
 func TestMetadata_ReadAndSaveBack_KeepsVectors(t *testing.T) {
 	resetState(t)
 	ctx := context.Background()
@@ -343,8 +338,8 @@ func TestMetadata_ReadAndSaveBack_KeepsVectors(t *testing.T) {
 			t.Fatalf("after save: embedding %d has %d values, want %d", i, len(e.Data), mockEmbeddingDimensions)
 		}
 	}
-	dups, _, err := testMetadata.GetDuplicatesByEmbeddingOrderByImageId(ctx, accounts, entity.VideoMetadataType,
-		embeddingOf(unitVector(8)), nil, 0.95, nil, 5)
+	dups, err := testMetadata.GetDuplicatesByEmbeddingOrderByImageId(ctx, accounts, entity.VideoMetadataType,
+		embeddingOf(unitVector(8)), nil, 0.95, 5)
 	if err != nil || len(dups) != 1 || dups[0].ImageId != m.ImageId {
 		t.Fatalf("vector search after save: got %v, %v", ids(dups), err)
 	}
@@ -363,5 +358,55 @@ func TestMetadata_Save_EmbeddingWithoutVector_Refused(t *testing.T) {
 	}
 	if got := memeDoc(t, acct, m.ImageId.String()); len(got.EmbeddingList) != 1 || len(got.EmbeddingList[0].Data) == 0 {
 		t.Fatalf("stored meme changed: %+v", got.EmbeddingList)
+	}
+}
+
+// Hybrid search pages by position: the cursor is the number of hits already
+// returned, an offset past the end gives an empty page without a cursor, and a
+// cursor it can't read starts over.
+func TestMetadata_HybridSearch_OffsetCursor(t *testing.T) {
+	resetState(t)
+	acct := accountID("ad00c")
+	for i := range 7 {
+		saveMeme(t, acct, i, withText("a cat sitting"))
+	}
+
+	first, next := hybrid(t, acct, "cat", unitVector(1), entity.SearchFilter{}, "", 3)
+	if len(first) != 3 || next != "3" {
+		t.Fatalf("first page: %d hits, cursor %q; want 3 and \"3\"", len(first), next)
+	}
+	second, next := hybrid(t, acct, "cat", unitVector(1), entity.SearchFilter{}, next, 3)
+	if len(second) != 3 || next != "6" {
+		t.Fatalf("second page: %d hits, cursor %q; want 3 and \"6\"", len(second), next)
+	}
+	for _, id := range ids(second) {
+		if slices.Contains(ids(first), id) {
+			t.Fatalf("meme %s on both pages", id)
+		}
+	}
+	if past, next := hybrid(t, acct, "cat", unitVector(1), entity.SearchFilter{}, "1000", 3); len(past) != 0 || next != "" {
+		t.Fatalf("past the end: %d hits, cursor %q; want none", len(past), next)
+	}
+	for _, bad := range []entity.Cursor{"-5", "0.0083:1dc30e6d-2ff7-400a-83b9-b876478134ba", "x"} {
+		if again, _ := hybrid(t, acct, "cat", unitVector(1), entity.SearchFilter{}, bad, 3); !slices.Equal(ids(again), ids(first)) {
+			t.Fatalf("cursor %q: got %v, want the first page %v", bad, ids(again), ids(first))
+		}
+	}
+}
+
+// The newest-first listing's cursor is "<created>:<image id>" of the last
+// meme of the page.
+func TestMetadata_ListByCreated_CursorFormat(t *testing.T) {
+	resetState(t)
+	acct := accountID("ad00d")
+	saveMeme(t, acct, 1)
+	older := saveMeme(t, acct, 0)
+	res, next, err := testMetadata.GetByAccountIdOrderByCreated(context.Background(), []uuid.UUID{uuid.MustParse(acct)},
+		entity.SearchFilter{}, "", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := entity.Cursor(fmt.Sprintf("%d:%s", older.Created, older.ImageId)); len(res) != 2 || next != want {
+		t.Fatalf("cursor %q, want %q", next, want)
 	}
 }

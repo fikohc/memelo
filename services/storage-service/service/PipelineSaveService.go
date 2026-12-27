@@ -22,7 +22,7 @@ type PipelineSaveConfig struct {
 }
 
 type PipelineSaveService interface {
-	Save(ctx context.Context, target *entity.ElasticImageMetaData, pipelineResult *MetadataPipelineContext, config PipelineSaveConfig) error
+	Save(ctx context.Context, target *entity.MemeMetadata, pipelineResult *MetadataPipelineContext, config PipelineSaveConfig) error
 }
 
 type PipelineSaveServiceImpl struct {
@@ -31,7 +31,7 @@ type PipelineSaveServiceImpl struct {
 	slogger                *slog.Logger
 }
 
-func (p *PipelineSaveServiceImpl) Save(ctx context.Context, target *entity.ElasticImageMetaData, pipelineResult *MetadataPipelineContext, config PipelineSaveConfig) error {
+func (p *PipelineSaveServiceImpl) Save(ctx context.Context, target *entity.MemeMetadata, pipelineResult *MetadataPipelineContext, config PipelineSaveConfig) error {
 	if config.SaveHash {
 		target.Hash = pipelineResult.Hash
 	}

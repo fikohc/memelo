@@ -69,8 +69,8 @@ func (s *StorageConnectorImpl) ProcessSearchQuery(
 	}
 	if params.Pagination != nil {
 		req.AfterId = &v1.PipelinePagination{
-			Searcher:     params.Pagination.Searcher,
-			SortingAfter: params.Pagination.SortingAfter,
+			Searcher: params.Pagination.Searcher,
+			Cursor:   params.Pagination.Cursor,
 		}
 	}
 
@@ -104,8 +104,8 @@ func (s *StorageConnectorImpl) ProcessSearchQuery(
 	qr := &entity.SearchQueryResult{Results: results}
 	if last := response.GetLastId(); last != nil {
 		qr.Pagination = &entity.PaginationOffset{
-			Searcher:     last.GetSearcher(),
-			SortingAfter: last.GetSortingAfter(),
+			Searcher: last.GetSearcher(),
+			Cursor:   last.GetCursor(),
 		}
 	}
 	return qr, nil

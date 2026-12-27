@@ -2,12 +2,6 @@ s3:
   mediaBucket: melo-prod-media
   tempBucket: melo-prod-temp
 
-elastic:
-  metadataIndex: melo-prod-media-metadata
-  tagIndex: melo-prod-tag-metadata
-
-metadataBackend: postgres
-
 postgres:
   authDb: "melo-prod-auth"
   telegramDb: "melo-prod-telegram"

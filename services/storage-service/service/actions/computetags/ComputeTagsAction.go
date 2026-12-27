@@ -7,8 +7,8 @@ package computetags
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/fikohc/memelo/storage-service/entity"
 	"github.com/fikohc/memelo/storage-service/ocr"
@@ -52,11 +52,18 @@ func (a *computeTags) Next(ctx context.Context, raw json.RawMessage, cursor stri
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, "", fmt.Errorf("compute-tags: params: %w", err)
 	}
-	var after entity.ElasticSortKey
-	if cursor != "" {
-		if err := json.Unmarshal([]byte(cursor), &after); err != nil {
+	// The action's cursor is the storage cursor. A cursor stored before it was
+	// a string is a JSON list holding the last id.
+	after := entity.Cursor(cursor)
+	if strings.HasPrefix(cursor, "[") {
+		var old []string
+		if err := json.Unmarshal([]byte(cursor), &old); err != nil {
 			return nil, "", fmt.Errorf("compute-tags: cursor %q: %w", cursor, err)
 		}
+		if len(old) != 1 {
+			return nil, "", fmt.Errorf("compute-tags: cursor %q: want one id", cursor)
+		}
+		after = entity.Cursor(old[0])
 	}
 
 	image := entity.ImageMetadataType
@@ -81,14 +88,10 @@ func (a *computeTags) Next(ctx context.Context, raw json.RawMessage, cursor stri
 			},
 		})
 	}
-	if len(memes) < limit || len(last) == 0 {
+	if len(memes) < limit || last == "" {
 		return children, "", nil
 	}
-	next, err := json.Marshal(last)
-	if err != nil {
-		return nil, "", errors.Join(errors.New("compute-tags: cursor"), err)
-	}
-	return children, string(next), nil
+	return children, string(last), nil
 }
 
 func New(metadata storage.MetadataStorageService, tagger ocr.LlmTagger) action.Action {

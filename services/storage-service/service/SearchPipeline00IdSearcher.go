@@ -16,31 +16,31 @@ type IdSearcher struct {
 	metadata storage.MetadataStorageService
 }
 
-func (s IdSearcher) Search(ctx context.Context, accountIds []uuid.UUID, query string, _ entity.SearchFilter, sortKey entity.ElasticSortKey, size int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
-	if query == "" || sortKey != nil {
-		return []*entity.ElasticImageMetaData{}, nil, nil
+func (s IdSearcher) Search(ctx context.Context, accountIds []uuid.UUID, query string, _ entity.SearchFilter, after entity.Cursor, size int) ([]*entity.MemeMetadata, entity.Cursor, error) {
+	if query == "" || after != "" {
+		return []*entity.MemeMetadata{}, "", nil
 	}
-	s.slogger.InfoContext(ctx, "search", "query", query, "sortKey", sortKey, "size", size)
+	s.slogger.InfoContext(ctx, "search", "query", query, "after", after, "size", size)
 
 	idUuid, err := uuid.Parse(query)
 	if err != nil {
-		return []*entity.ElasticImageMetaData{}, nil, nil
+		return []*entity.MemeMetadata{}, "", nil
 	}
 
 	result, err := s.metadata.GetById(ctx, accountIds, idUuid)
 	if err != nil {
-		return nil, nil, fmt.Errorf("searcher %s failed: %w", s.GetName(), err)
+		return nil, "", fmt.Errorf("searcher %s failed: %w", s.GetName(), err)
 	}
 
 	if result == nil {
-		return []*entity.ElasticImageMetaData{}, nil, nil
+		return []*entity.MemeMetadata{}, "", nil
 	}
 
-	return []*entity.ElasticImageMetaData{result}, nil, nil
+	return []*entity.MemeMetadata{result}, "", nil
 }
 
 func NewIdSearcher(m storage.MetadataStorageService) SearchPipelineStep {
-	name := "id_searcher"
+	name := "id"
 	return &IdSearcher{
 		SearcherBase: SearcherBase{Name: name, Index: 0, slogger: slog.With("service", name)},
 		metadata:     m,

@@ -7,7 +7,9 @@ type MetadataType string
 const ImageMetadataType MetadataType = "image"
 const VideoMetadataType MetadataType = "video"
 
-type ElasticImageMetaData struct {
+// MemeMetadata is a meme as the metadata storage keeps it: the row of the
+// meme table with its embeddings.
+type MemeMetadata struct {
 	ImageId   uuid.UUID `validator:"required"`
 	S3Id      uuid.UUID `validator:"required"`
 	AccountId uuid.UUID `validator:"required"`
@@ -35,11 +37,6 @@ type ElasticImageMetaData struct {
 	// unless a recompute includes manually edited memes.
 	TagsEdited bool
 
-	// SeqNo and PrimaryTerm are the document's version as GetById read it,
-	// for SaveIfUnchanged; not stored.
-	SeqNo       *int64 `json:"-"`
-	PrimaryTerm *int64 `json:"-"`
-	// Version is the row's version as the Postgres backend's GetById read
-	// it, for SaveIfUnchanged; not stored in the document.
+	// Version is the row's version as GetById read it, for SaveIfUnchanged.
 	Version *int64 `json:"-"`
 }

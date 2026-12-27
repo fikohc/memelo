@@ -77,14 +77,7 @@ func Module() fx.Option {
 		fx.Provide(audd.NewAuddRecognizer),
 
 		fx.Provide(storage2.NewMetadataStorageService),
-		fx.Provide(
-			fx.Annotate(
-				func(s storage2.MetadataStorageService) storage2.ElasticMigrating {
-					return s.(storage2.ElasticMigrating)
-				},
-				fx.ResultTags(`group:"migrators"`),
-			),
-		),
+		fx.Provide(func(s *storage2.PostgresMetadataStorageServiceImpl) storage2.MetadataStorageService { return s }),
 
 		fx.Provide(storage2.NewMediaStorageServiceS3Adapter),
 		fx.Provide(storage2.NewMediaStorageService),
@@ -155,10 +148,10 @@ func Module() fx.Option {
 			return net.Listen("tcp", c.Server.ListenAddress)
 		}),
 
-		// Postgres first: the Postgres metadata backend checks its schema in
-		// the migrators group.
+		// The migrations first: the metadata storage then checks the schema
+		// they made against the config.
 		fx.Invoke(storage2.RunPostgresMigrations),
-		fx.Invoke(fx.Annotate(storage2.RunMigrations, fx.ParamTags(`group:"migrators"`))),
+		fx.Invoke(func(s *storage2.PostgresMetadataStorageServiceImpl) error { return s.Migrate(context.Background()) }),
 		fx.Invoke(startup),
 		fx.Invoke(job.StartJobScheduler),
 	)

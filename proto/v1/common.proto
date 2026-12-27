@@ -36,9 +36,13 @@ message MemeDto {
   // tags_edited: the tags were edited by hand; automatic tagging keeps them.
   bool tags_edited = 14;
 }
+// PipelinePagination is where a search goes on: the searcher that returned
+// the page, and its cursor (opaque, read only by that searcher).
 message PipelinePagination {
+  reserved 2;
+  reserved "sorting_after";
   string searcher = 1;
-  repeated string sorting_after = 2;
+  string cursor = 3;
 }
 
 message DeleteAllRequest {

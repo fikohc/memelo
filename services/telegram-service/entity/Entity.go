@@ -6,9 +6,11 @@ import (
 	"github.com/google/uuid"
 )
 
+// PaginationOffset is where a search goes on: storage-service's searcher and
+// its opaque cursor.
 type PaginationOffset struct {
-	Searcher     string   `json:"searcher"`
-	SortingAfter []string `json:"sorting_after"`
+	Searcher string `json:"searcher"`
+	Cursor   string `json:"cursor"`
 }
 
 type SearchParams struct {

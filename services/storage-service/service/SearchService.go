@@ -12,7 +12,7 @@ import (
 
 type SearchServiceResponse struct {
 	AfterID *PipelineAfterID
-	Result  []*entity.ElasticImageMetaData
+	Result  []*entity.MemeMetadata
 }
 
 type SearchService interface {
@@ -34,12 +34,12 @@ func (m *SearchServiceImpl) Search(
 ) (*SearchServiceResponse, error) {
 	var encounteredLastSearcher = true
 	var skipUntilName string
-	var resumeSortKey entity.ElasticSortKey
+	var resumeCursor entity.Cursor
 
 	if afterId != nil {
 		encounteredLastSearcher = false
 		skipUntilName = afterId.SearcherName
-		resumeSortKey = afterId.SortKey
+		resumeCursor = afterId.Cursor
 	}
 
 	for _, searcher := range m.searchers {
@@ -49,16 +49,16 @@ func (m *SearchServiceImpl) Search(
 			continue
 		}
 
-		var sortKey entity.ElasticSortKey
+		var cursor entity.Cursor
 		if !encounteredLastSearcher && searcherName == skipUntilName {
-			sortKey = resumeSortKey
+			cursor = resumeCursor
 			encounteredLastSearcher = true
 		}
 
 		m.slogger.DebugContext(ctx, "Start searcher",
 			"searcher", searcherName)
 
-		data, returnedKey, err := searcher.Search(ctx, accountIds, query, filter, sortKey, size)
+		data, returnedKey, err := searcher.Search(ctx, accountIds, query, filter, cursor, size)
 
 		m.slogger.DebugContext(ctx, "End searcher",
 			"searcher", searcherName,
@@ -70,10 +70,10 @@ func (m *SearchServiceImpl) Search(
 
 		if len(data) > 0 {
 			var nextAfterID *PipelineAfterID
-			if returnedKey != nil {
+			if returnedKey != "" {
 				nextAfterID = &PipelineAfterID{
 					SearcherName: searcherName,
-					SortKey:      returnedKey,
+					Cursor:       returnedKey,
 				}
 			}
 			return &SearchServiceResponse{
@@ -85,7 +85,7 @@ func (m *SearchServiceImpl) Search(
 
 	return &SearchServiceResponse{
 		AfterID: nil,
-		Result:  make([]*entity.ElasticImageMetaData, 0),
+		Result:  make([]*entity.MemeMetadata, 0),
 	}, nil
 }
 

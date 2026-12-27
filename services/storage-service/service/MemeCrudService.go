@@ -18,7 +18,7 @@ var ErrMemeNotFound = errors.New("meme not found")
 var ErrUnknownTag = errors.New("unknown tag")
 
 type MetadataWithUrls struct {
-	Metadata    *entity.ElasticImageMetaData
+	Metadata    *entity.MemeMetadata
 	UrlThumb    string
 	UrlOriginal string
 }
@@ -60,19 +60,19 @@ type MemeCrudServiceImpl struct {
 }
 
 func (m *MemeCrudServiceImpl) SearchMeme(ctx context.Context, accountIds []uuid.UUID, query string, filter entity.SearchFilter, afterId *PipelineAfterID, size int) (*SearchResult, error) {
-	elasticData, err := m.searchService.Search(ctx, accountIds, query, filter, afterId, size)
+	found, err := m.searchService.Search(ctx, accountIds, query, filter, afterId, size)
 	if err != nil {
 		return nil, fmt.Errorf("search_pipeline service failed: %w", err)
 	}
 
-	results, err := m.constructMetadataWithUrls(ctx, elasticData.Result)
+	results, err := m.constructMetadataWithUrls(ctx, found.Result)
 	if err != nil {
 		return nil, err
 	}
 
 	return &SearchResult{
 		Result:  results,
-		AfterID: elasticData.AfterID,
+		AfterID: found.AfterID,
 	}, nil
 }
 
@@ -130,9 +130,9 @@ func (m *MemeCrudServiceImpl) UpdateMeme(ctx context.Context, input UpdateMemeIn
 		return nil, fmt.Errorf("save metadata failed: %w", err)
 	}
 
-	results, err := m.constructMetadataWithUrls(ctx, []*entity.ElasticImageMetaData{existing})
+	results, err := m.constructMetadataWithUrls(ctx, []*entity.MemeMetadata{existing})
 	if err != nil {
-		return nil, fmt.Errorf("add urls to elastic entities failed: %w", err)
+		return nil, fmt.Errorf("add urls to memes failed: %w", err)
 	}
 	return results[0], nil
 }
@@ -145,7 +145,7 @@ func (m *MemeCrudServiceImpl) GetMeme(ctx context.Context, accountId uuid.UUID, 
 	if existing == nil {
 		return nil, ErrMemeNotFound
 	}
-	results, err := m.constructMetadataWithUrls(ctx, []*entity.ElasticImageMetaData{existing})
+	results, err := m.constructMetadataWithUrls(ctx, []*entity.MemeMetadata{existing})
 	if err != nil {
 		return nil, fmt.Errorf("add urls failed: %w", err)
 	}
@@ -164,7 +164,7 @@ func (m *MemeCrudServiceImpl) GetRandomMeme(ctx context.Context, accountIds []uu
 	if result == nil {
 		return nil, ErrMemeNotFound
 	}
-	results, err := m.constructMetadataWithUrls(ctx, []*entity.ElasticImageMetaData{result})
+	results, err := m.constructMetadataWithUrls(ctx, []*entity.MemeMetadata{result})
 	if err != nil {
 		return nil, fmt.Errorf("GetRandomMeme: add urls failed: %w", err)
 	}
@@ -195,7 +195,7 @@ func (m *MemeCrudServiceImpl) DeleteMeme(ctx context.Context, accountId uuid.UUI
 
 func (m *MemeCrudServiceImpl) DeleteAll(ctx context.Context, accountId uuid.UUID) error {
 	const pageSize = 100
-	var sortKey entity.ElasticSortKey
+	var sortKey entity.Cursor
 	accountIds := []uuid.UUID{accountId}
 
 	for {
@@ -216,9 +216,9 @@ func (m *MemeCrudServiceImpl) DeleteAll(ctx context.Context, accountId uuid.UUID
 				m.slogger.WarnContext(ctx, "delete s3 image failed", "s3Id", meta.S3Id, "error", errMinioThumb)
 			}
 
-			errElastic := m.metadataStorageService.DeleteById(ctx, accountIds, meta.ImageId)
-			if errElastic != nil {
-				m.slogger.WarnContext(ctx, "delete elastic failed", "imageId", meta.ImageId, "error", errElastic)
+			errMeta := m.metadataStorageService.DeleteById(ctx, accountIds, meta.ImageId)
+			if errMeta != nil {
+				m.slogger.WarnContext(ctx, "delete metadata failed", "imageId", meta.ImageId, "error", errMeta)
 			}
 		}
 
@@ -231,23 +231,23 @@ func (m *MemeCrudServiceImpl) DeleteAll(ctx context.Context, accountId uuid.UUID
 	return nil
 }
 
-func (m *MemeCrudServiceImpl) constructMetadataWithUrls(ctx context.Context, elasticData []*entity.ElasticImageMetaData) ([]*MetadataWithUrls, error) {
-	results := make([]*MetadataWithUrls, len(elasticData))
+func (m *MemeCrudServiceImpl) constructMetadataWithUrls(ctx context.Context, found []*entity.MemeMetadata) ([]*MetadataWithUrls, error) {
+	results := make([]*MetadataWithUrls, len(found))
 
-	for i, elasticDataObject := range elasticData {
+	for i, meta := range found {
 
-		urlOriginal, err := m.imageStorageService.GetUrl(ctx, elasticDataObject.S3Id, storageMediaType(elasticDataObject.Type, SavedOriginal))
+		urlOriginal, err := m.imageStorageService.GetUrl(ctx, meta.S3Id, storageMediaType(meta.Type, SavedOriginal))
 		if err != nil {
-			return nil, fmt.Errorf("get original url by %s failed: %w", elasticDataObject.ImageId, err)
+			return nil, fmt.Errorf("get original url by %s failed: %w", meta.ImageId, err)
 		}
 
-		urlThumb, err := m.imageStorageService.GetUrl(ctx, elasticDataObject.S3Id, storageMediaType(elasticDataObject.Type, SavedThumb))
+		urlThumb, err := m.imageStorageService.GetUrl(ctx, meta.S3Id, storageMediaType(meta.Type, SavedThumb))
 		if err != nil {
-			return nil, fmt.Errorf("get thumbnail url by %s failed: %w", elasticDataObject.ImageId, err)
+			return nil, fmt.Errorf("get thumbnail url by %s failed: %w", meta.ImageId, err)
 		}
 
 		results[i] = &MetadataWithUrls{
-			Metadata:    elasticDataObject,
+			Metadata:    meta,
 			UrlThumb:    urlThumb,
 			UrlOriginal: urlOriginal,
 		}

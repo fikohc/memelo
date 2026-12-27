@@ -36,9 +36,10 @@ export async function listTags(): Promise<Tag[]> {
   return body.tags ?? []
 }
 
+// Pagination is where the next page starts; the cursor is opaque.
 export interface Pagination {
   searcher: string
-  sorting_after: string[]
+  cursor: string
 }
 
 export interface SearchResponse {
@@ -58,7 +59,7 @@ export async function searchMemes(
   tags.forEach(t => params.append('tag', t))
   if (page) {
     params.set('after_searcher', page.searcher)
-    page.sorting_after.forEach(v => params.append('after_sorting', v))
+    params.set('after_cursor', page.cursor)
   }
   const res = await fetch(`${BASE}api/memes?${params}`, { signal })
   if (!res.ok) throw new Error(`search failed: ${res.status}`)

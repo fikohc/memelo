@@ -311,10 +311,12 @@ func (x *MemeDto) GetTagsEdited() bool {
 	return false
 }
 
+// PipelinePagination is where a search goes on: the searcher that returned
+// the page, and its cursor (opaque, read only by that searcher).
 type PipelinePagination struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Searcher      string                 `protobuf:"bytes,1,opt,name=searcher,proto3" json:"searcher,omitempty"`
-	SortingAfter  []string               `protobuf:"bytes,2,rep,name=sorting_after,json=sortingAfter,proto3" json:"sorting_after,omitempty"`
+	Cursor        string                 `protobuf:"bytes,3,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -356,11 +358,11 @@ func (x *PipelinePagination) GetSearcher() string {
 	return ""
 }
 
-func (x *PipelinePagination) GetSortingAfter() []string {
+func (x *PipelinePagination) GetCursor() string {
 	if x != nil {
-		return x.SortingAfter
+		return x.Cursor
 	}
-	return nil
+	return ""
 }
 
 type DeleteAllRequest struct {
@@ -477,10 +479,10 @@ const file_proto_v1_common_proto_rawDesc = "" +
 	"\x06edited\x18\v \x01(\bR\x06edited\x12\x12\n" +
 	"\x04tags\x18\r \x03(\tR\x04tags\x12\x1f\n" +
 	"\vtags_edited\x18\x0e \x01(\bR\n" +
-	"tagsEdited\"U\n" +
+	"tagsEdited\"]\n" +
 	"\x12PipelinePagination\x12\x1a\n" +
-	"\bsearcher\x18\x01 \x01(\tR\bsearcher\x12#\n" +
-	"\rsorting_after\x18\x02 \x03(\tR\fsortingAfter\"1\n" +
+	"\bsearcher\x18\x01 \x01(\tR\bsearcher\x12\x16\n" +
+	"\x06cursor\x18\x03 \x01(\tR\x06cursorJ\x04\b\x02\x10\x03R\rsorting_after\"1\n" +
 	"\x10DeleteAllRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\"\x13\n" +

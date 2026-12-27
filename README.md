@@ -18,7 +18,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-This starts everything locally: Elasticsearch, MinIO, Postgres, and all services below. No Google Cloud account needed by default.
+This starts everything locally: MinIO, Postgres, Kafka, and all services below. No Google Cloud account needed by default.
 
 Two services need extra credentials to actually do anything (both start fine without them, they just won't work):
 - `telegram-service` needs a real `TELEGRAM_TOKEN` and a **public** `TELEGRAM_WEBHOOK_EXTERNALURL` (see [Telegram webhook](#telegram-webhook))
@@ -32,9 +32,8 @@ Two services need extra credentials to actually do anything (both start fine wit
 | `youtube-service` | 7004 | YouTube link → video download |
 | `ffmpeg-service` | 7005 | Video conversion/thumbnail/slicing worker |
 | `auth-service` | 7006 | User/permission/integration-identity authorization |
-| `elasticsearch` | 9200 | Meme metadata + vector search while `METADATA_DB_BACKEND=elastic` (the default during the move to Postgres) |
 | `minio` | 9000 | S3-compatible media storage |
-| `postgres` | 5432 | `auth-service` user/permission data (`auth` database), `youtube-service` download jobs (`youtube` database), `ffmpeg-service` jobs (`ffmpeg` database); a ParadeDB image (pg_search + pgvector), which also holds storage-service's meme metadata and search with `METADATA_DB_BACKEND=postgres` |
+| `postgres` | 5432 | `auth-service` user/permission data (`auth` database), `youtube-service` download jobs (`youtube` database), `ffmpeg-service` jobs (`ffmpeg` database); a ParadeDB image (pg_search + pgvector), which also holds storage-service's meme metadata and search (BM25 + vectors) |
 
 ### Modules
 
@@ -82,7 +81,7 @@ This is unrelated to the OpenRouter/Gemini choice above — the bot just forward
 
 Start just the infra:
 ```sh
-docker compose up elasticsearch minio postgres -d
+docker compose up minio postgres kafka -d
 ```
 
 Then run a service directly, e.g.:

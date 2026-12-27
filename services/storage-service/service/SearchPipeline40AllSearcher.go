@@ -16,22 +16,22 @@ type AllSearcher struct {
 	metadata storage.MetadataStorageService
 }
 
-func (a AllSearcher) Search(ctx context.Context, accountIds []uuid.UUID, query string, filter entity.SearchFilter, sortKey entity.ElasticSortKey, size int) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
+func (a AllSearcher) Search(ctx context.Context, accountIds []uuid.UUID, query string, filter entity.SearchFilter, after entity.Cursor, size int) ([]*entity.MemeMetadata, entity.Cursor, error) {
 	if query != "" {
-		return []*entity.ElasticImageMetaData{}, nil, nil
+		return []*entity.MemeMetadata{}, "", nil
 	}
-	a.slogger.InfoContext(ctx, "search", "query", query, "sortKey", sortKey, "size", size)
+	a.slogger.InfoContext(ctx, "search", "query", query, "after", after, "size", size)
 
-	results, nextKey, err := a.metadata.GetByAccountIdOrderByCreated(ctx, accountIds, filter, sortKey, size)
+	results, nextKey, err := a.metadata.GetByAccountIdOrderByCreated(ctx, accountIds, filter, after, size)
 	if err != nil {
-		return nil, nil, fmt.Errorf("searcher %s failed: %w", a.GetName(), err)
+		return nil, "", fmt.Errorf("searcher %s failed: %w", a.GetName(), err)
 	}
 
 	return results, nextKey, nil
 }
 
 func NewAllSearcher(m storage.MetadataStorageService) SearchPipelineStep {
-	name := "all_searcher"
+	name := "all"
 	return &AllSearcher{
 		SearcherBase: SearcherBase{Name: name, Index: 20, slogger: slog.With("service", name)},
 		metadata:     m,

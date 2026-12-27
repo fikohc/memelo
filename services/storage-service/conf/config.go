@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"time"
 
-	elasticsearch8 "github.com/elastic/go-elasticsearch/v8"
 	commonconfig "github.com/fikohc/memelo/common/config"
 	"github.com/spf13/viper"
 
@@ -20,41 +19,6 @@ type SearchConfig struct {
 	SemanticDuplicateThreshold        float64
 	PercentageDuplicatePartsThreshold float64
 	SemanticTextSearchThreshold       float64
-	Fuzziness                         string
-	// TagBoost weighs a query word matching a tag of a meme against a match
-	// of its text; 0 means 2.
-	TagBoost float32
-}
-
-// TagBoostOrDefault is TagBoost or its default.
-func (c *SearchConfig) TagBoostOrDefault() float32 {
-	if c == nil || c.TagBoost <= 0 {
-		return 2
-	}
-	return c.TagBoost
-}
-
-// Metadata backends: where the meme metadata is stored and searched.
-const (
-	MetadataBackendElastic  = "elastic"
-	MetadataBackendPostgres = "postgres"
-)
-
-type MetadataDbConfig struct {
-	// Backend is elastic (the default) or postgres (ParadeDB, in the
-	// postgres.Dsn database). Kept only while the metadata moves to Postgres.
-	Backend                string
-	Elastic                *elasticsearch8.Config
-	Index                  string
-	EmbeddingMatchTreshold float64
-}
-
-// BackendOrDefault is Backend or elastic.
-func (c *MetadataDbConfig) BackendOrDefault() string {
-	if c == nil || c.Backend == "" {
-		return MetadataBackendElastic
-	}
-	return c.Backend
 }
 
 type ImageConverterConfig struct {
@@ -517,7 +481,6 @@ type Config struct {
 	Extracting     *CommonExtractingConfig          `mapstructure:"extracting"`
 	MediaStorage   *commonconfig.MediaStorageConfig `mapstructure:"media-storage"`
 	TempStorage    *commonconfig.MediaStorageConfig `mapstructure:"temp-storage"`
-	MetadataDb     *MetadataDbConfig                `mapstructure:"metadata-db"`
 	ImageConverter *ImageConverterConfig            `mapstructure:"image-converter"`
 	FfmpegService  *FfmpegServiceConfig             `mapstructure:"ffmpeg-service"`
 	Extractor      *ExtractorConfig                 `mapstructure:"extractor"`
@@ -547,9 +510,6 @@ func (c *Config) Validate() error {
 	}
 	if c.Job == nil {
 		return fmt.Errorf("the job section is required")
-	}
-	if b := c.MetadataDb.BackendOrDefault(); b != MetadataBackendElastic && b != MetadataBackendPostgres {
-		return fmt.Errorf("metadata-db.Backend %q must be %s or %s", b, MetadataBackendElastic, MetadataBackendPostgres)
 	}
 	if c.FfmpegService == nil {
 		return fmt.Errorf("the ffmpeg-service section is required")

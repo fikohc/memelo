@@ -82,7 +82,7 @@ type MetadataPipelineContext struct {
 	// Tags found by tagging: nil if it did not run.
 	Tags             []string
 	StorageArtifacts []MetadataStorageArtifact
-	Duplicate        *entity.ElasticImageMetaData
+	Duplicate        *entity.MemeMetadata
 
 	ImageOriginalJpeg temp.S3BackedData
 	VideoMp4          temp.S3BackedData

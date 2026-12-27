@@ -35,14 +35,13 @@ func (s *CheckDuplicateByEmbeddingVideoPipelineStep) Do(ctx context.Context, inp
 		}
 		s.slogger.InfoContext(ctx, "Checking slice embedding", "i", i)
 
-		items, _, err := s.metadata.GetDuplicatesByEmbeddingOrderByImageId(
+		items, err := s.metadata.GetDuplicatesByEmbeddingOrderByImageId(
 			ctx,
 			[]uuid.UUID{inputContext.AccountId},
 			entity.VideoMetadataType,
 			pCtx.Embedding[i],
 			excludeIds,
 			s.searchConfig.SemanticDuplicateThreshold,
-			nil,
 			30)
 		if err != nil {
 			return fmt.Errorf("error getting items by embedding: %w", err)

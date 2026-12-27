@@ -9,7 +9,7 @@ cd services/<service> && go test ./tests/functional_test/
 | service | containers | tests |
 |---|---|---|
 | [auth-service](#auth-service) | Postgres | 6 |
-| [storage-service](#storage-service) | Postgres (ParadeDB), MinIO, Elasticsearch | 69 |
+| [storage-service](#storage-service) | Postgres (ParadeDB), MinIO | 99 |
 | [telegram-service](#telegram-service) | Postgres, MinIO | 16 |
 | [ffmpeg-service](#ffmpeg-service) | Postgres | 18 |
 | [youtube-service](#youtube-service) | Postgres | 17 |
@@ -28,31 +28,24 @@ cd services/<service> && go test ./tests/functional_test/
 
 ## storage-service
 
-The suite runs against one meme metadata backend: Postgres (ParadeDB) by default, or Elasticsearch with `TEST_METADATA_BACKEND=elastic`. Elasticsearch is started only for that run. Run both while the two backends exist:
-
-```bash
-cd services/storage-service
-go test ./tests/functional_test/
-TEST_METADATA_BACKEND=elastic go test ./tests/functional_test/
-# Elasticsearch 9 leaves vectors out of _source by default:
-TEST_METADATA_BACKEND=elastic TEST_ES_IMAGE=elasticsearch:9.3.0 go test ./tests/functional_test/
-```
+The meme metadata is in Postgres (ParadeDB), the same container as the job tables.
 
 ### Metadata storage
 
 | test | summary |
 |---|---|
 | `TestMetadata_HybridSearch_PagesReturnEachHitOnce` | Paging through a hybrid search returns every hit once, and only the account's memes. |
+| `TestMetadata_HybridSearch_OffsetCursor` | Hybrid search pages by position: the cursor is the number of hits returned, an offset past the end gives an empty page, an unreadable cursor starts over. |
 | `TestMetadata_HybridSearch_FuzzyTextMatchFirst` | A text match with a typo ranks before the memes that are only near the query vector. |
 | `TestMetadata_Filters_TagsAndType` | Tag (AND) and type filters apply to text hits, vector hits and the listing by creation time. |
-| `TestMetadata_ListByCreated_SameCreatedPagesOnce` | Memes created at the same time are paged without one skipped or repeated (Postgres only: Elasticsearch pages by `Created` alone). |
+| `TestMetadata_ListByCreated_SameCreatedPagesOnce` | Memes created at the same time are paged without one skipped or repeated: the id breaks ties. |
+| `TestMetadata_ListByCreated_CursorFormat` | The newest-first listing's cursor is `<created>:<image id>` of the page's last meme. |
 | `TestMetadata_DuplicatesByEmbedding` | The duplicate threshold is on the `(1+cos)/2` scale, a video matches on its best slice, excluded ids and the page size are kept. |
 | `TestMetadata_DuplicatesByHash_EmptyHashMatchesNothing` | An empty hash finds no duplicates; a hash finds the meme that has it. |
 | `TestMetadata_RenameAndRemoveTag` | Renaming a tag into one a meme already has keeps it once; removing a tag takes it out of every meme. |
 | `TestMetadata_ListUntagged_RandomAndDeleteByAccount` | The untagged listing, a random meme of a type (with its embeddings) and deleting an account's memes. |
-| `TestMetadata_ReadAndSaveBack_KeepsVectors` | A meme read, saved back and renamed a tag of keeps its vectors and is still found by vector search (on Elasticsearch 9 a read without them would drop them). |
+| `TestMetadata_ReadAndSaveBack_KeepsVectors` | A meme read, saved back and renamed a tag of keeps its vectors and is still found by vector search. |
 | `TestMetadata_Save_EmbeddingWithoutVector_Refused` | Saving an embedding without its vector is refused and leaves the stored meme as it was. |
-| `TestMetadataCopy_ElasticToPostgres` | The one-off copy keeps every field of every meme and can run twice (Elasticsearch run only). |
 
 ### Meme jobs (state machine)
 

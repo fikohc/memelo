@@ -60,7 +60,7 @@ func recomputeMeme(t *testing.T, acct, memeId string, opts *v1.RecomputeOptions)
 	return waitForRecompute(t, context.Background(), testClient(), startRecompute(t, acct, memeId, opts), 30*time.Second)
 }
 
-func memeDoc(t *testing.T, acct, id string) *entity.ElasticImageMetaData {
+func memeDoc(t *testing.T, acct, id string) *entity.MemeMetadata {
 	t.Helper()
 	doc, err := testMetadata.GetById(context.Background(), []uuid.UUID{uuid.MustParse(acct)}, uuid.MustParse(id))
 	if err != nil {
@@ -71,7 +71,7 @@ func memeDoc(t *testing.T, acct, id string) *entity.ElasticImageMetaData {
 
 // patchMeme changes a stored meme document directly, e.g. to make two memes
 // duplicates of each other.
-func patchMeme(t *testing.T, acct, id string, change func(*entity.ElasticImageMetaData)) {
+func patchMeme(t *testing.T, acct, id string, change func(*entity.MemeMetadata)) {
 	t.Helper()
 	doc := memeDoc(t, acct, id)
 	if doc == nil {
@@ -279,7 +279,7 @@ func TestRecompute_HashDuplicate_DeletesOlder(t *testing.T) {
 			older := createImage(t, acct, minimalJPEG(1))
 			newer := createImage(t, acct, minimalJPEG(2))
 			hash := memeDoc(t, acct, older).Hash
-			patchMeme(t, acct, newer, func(d *entity.ElasticImageMetaData) { d.Hash = hash })
+			patchMeme(t, acct, newer, func(d *entity.MemeMetadata) { d.Hash = hash })
 
 			target := newer
 			if recomputeOlder {
@@ -332,7 +332,7 @@ func TestRecompute_EmbeddingDuplicate_ResolutionThenAge(t *testing.T) {
 				createImage(t, acct, jpegOfSize(2, tc.secSize, tc.secSize)),
 			}
 			emb := memeDoc(t, acct, ids[0]).EmbeddingList
-			patchMeme(t, acct, ids[1], func(d *entity.ElasticImageMetaData) { d.EmbeddingList = emb })
+			patchMeme(t, acct, ids[1], func(d *entity.MemeMetadata) { d.EmbeddingList = emb })
 			testMockEx.SetCheckDuplicateResult(true)
 
 			target := 1
@@ -365,7 +365,7 @@ func TestRecompute_VideoDuplicate_ProbedLargerKept(t *testing.T) {
 	larger := createVideo(t, acct, mp4OfSize(t, 1, 16, 16))
 	smaller := createVideo(t, acct, mp4OfSize(t, 2, 8, 8))
 	emb := memeDoc(t, acct, larger).EmbeddingList
-	patchMeme(t, acct, smaller, func(d *entity.ElasticImageMetaData) { d.EmbeddingList = emb })
+	patchMeme(t, acct, smaller, func(d *entity.MemeMetadata) { d.EmbeddingList = emb })
 	testFfmpeg.Reset()
 
 	// The larger one is recomputed, and the smaller one goes.
@@ -389,7 +389,7 @@ func TestRecompute_EditedDuplicate_Kept(t *testing.T) {
 	acct := accountID("ec009")
 	older := createImage(t, acct, minimalJPEG(1))
 	newer := createImage(t, acct, minimalJPEG(2))
-	patchMeme(t, acct, newer, func(d *entity.ElasticImageMetaData) { d.Hash = memeDoc(t, acct, older).Hash })
+	patchMeme(t, acct, newer, func(d *entity.MemeMetadata) { d.Hash = memeDoc(t, acct, older).Hash })
 	editCaption(t, acct, older, "mine")
 
 	st := recomputeMeme(t, acct, newer, &v1.RecomputeOptions{CheckDuplicates: true})
@@ -415,7 +415,7 @@ func TestRecompute_PairAtOnce_DeletesOne(t *testing.T) {
 	acct := accountID("ec00a")
 	older := createImage(t, acct, minimalJPEG(1))
 	newer := createImage(t, acct, minimalJPEG(2))
-	patchMeme(t, acct, newer, func(d *entity.ElasticImageMetaData) { d.Hash = memeDoc(t, acct, older).Hash })
+	patchMeme(t, acct, newer, func(d *entity.MemeMetadata) { d.Hash = memeDoc(t, acct, older).Hash })
 
 	jobs := []string{
 		startRecompute(t, acct, older, &v1.RecomputeOptions{CheckDuplicates: true}),
@@ -486,7 +486,7 @@ func TestRecompute_CheckDuplicates_WithoutEmbedding(t *testing.T) {
 	resetState(t)
 	acct := accountID("ec00c")
 	id := createImage(t, acct, minimalJPEG(1))
-	patchMeme(t, acct, id, func(d *entity.ElasticImageMetaData) { d.EmbeddingList = nil })
+	patchMeme(t, acct, id, func(d *entity.MemeMetadata) { d.EmbeddingList = nil })
 	testMockEmb.Reset()
 
 	wantState(t, recomputeMeme(t, acct, id, &v1.RecomputeOptions{CheckDuplicates: true}), v1.RecomputeJobStatus_STATE_DONE)
