@@ -36,6 +36,7 @@ func (s *CheckDuplicateByEmbeddingImgPipelineStep) Do(ctx context.Context, input
 	items, _, err := s.metadata.GetDuplicatesByEmbeddingOrderByImageId(
 		ctx,
 		[]uuid.UUID{inputContext.AccountId},
+		entity.ImageMetadataType,
 		pCtx.Embedding[0],
 		excludeIds,
 		s.searchConfig.SemanticDuplicateThreshold,

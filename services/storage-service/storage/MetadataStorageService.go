@@ -163,9 +163,12 @@ type MetadataStorageService interface {
 		pageSize int,
 	) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error)
 
+	// GetDuplicatesByEmbeddingOrderByImageId finds memes of memeType only: an
+	// image is never a duplicate of a video, nor a video of an image.
 	GetDuplicatesByEmbeddingOrderByImageId(
 		ctx context.Context,
 		accountIds []uuid.UUID,
+		memeType entity.MetadataType,
 		embedding entity.EmbeddingItem,
 		excludeIds []uuid.UUID,
 		threshold float64,
@@ -345,16 +348,17 @@ func (e *ElasticMetadataStorageServiceImpl) List(
 func (e *ElasticMetadataStorageServiceImpl) GetDuplicatesByEmbeddingOrderByImageId(
 	ctx context.Context,
 	accountIds []uuid.UUID,
+	memeType entity.MetadataType,
 	embedding entity.EmbeddingItem,
 	excludeIds []uuid.UUID,
 	threshold float64,
 	sortKey entity.ElasticSortKey,
 	pageSize int,
 ) ([]*entity.ElasticImageMetaData, entity.ElasticSortKey, error) {
-	e.slogger.InfoContext(ctx, "GetDuplicatesByEmbeddingOrderByImageId start", "pageSize", pageSize)
+	e.slogger.InfoContext(ctx, "GetDuplicatesByEmbeddingOrderByImageId start", "pageSize", pageSize, "type", memeType)
 
-	accountIdsFilter := e.accountIdsQuery(accountIds)
-	knnQuery := e.embeddingV1KnnAllQuery(embedding, accountIdsFilter, pageSize)
+	knnQuery := e.embeddingV1KnnAllQueryWithFilters(embedding,
+		[]types.Query{*e.accountIdsQuery(accountIds), *e.typeQuery(&memeType)}, pageSize)
 	if len(excludeIds) > 0 {
 		excludeQ := types.NewQuery()
 		excludeQ.Ids = types.NewIdsQuery()
