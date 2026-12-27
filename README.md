@@ -33,28 +33,33 @@ Two services need extra credentials to actually do anything (both start fine wit
 | `ffmpeg-service` | 7005 | Video conversion/thumbnail/slicing worker |
 | `auth-service` | 7006 | User/permission/integration-identity authorization |
 | `minio` | 9000 | S3-compatible media storage |
-| `postgres` | 5432 | `auth-service` user/permission data (`auth` database), `youtube-service` download jobs (`youtube` database), `ffmpeg-service` jobs (`ffmpeg` database); a ParadeDB image (pg_search + pgvector), which also holds storage-service's meme metadata and search (BM25 + vectors) |
+| `postgres` | 5432 | ParadeDB (Postgres with pg_search + pgvector), one database per service: `storage` (meme metadata, BM25 + vector search, jobs, tags), `telegram` (bot jobs), `webapp` (upload jobs), `auth` (users, permissions), `youtube` (download jobs), `ffmpeg` (conversion jobs) |
+| `kafka` | 9094 | Job requests and results between services (containers use `kafka:9092`) |
 
 ### Modules
 
 | Path | Description |
 |---|---|
-| `storage-service` | Core service — media processing, OCR/captioning, embeddings, search, export |
-| `telegram-service` | Telegram bot frontend |
-| `webapp-service` | Web UI backend + frontend (Vite/React) |
-| `youtube-service` | Downloads YouTube videos for ingestion |
-| `ffmpeg-service` | Ffmpeg-backed video conversion worker |
-| `auth-service` | Users, permissions, and per-integration identities (Telegram, webapp login) |
-| `common` | Shared config, logging, and helper utilities |
-| `gen` | Generated protobuf/Connect RPC code (do not edit) |
+| `services/storage-service` | Core service — media processing, OCR/captioning, embeddings, tagging, duplicates, search |
+| `services/telegram-service` | Telegram bot frontend |
+| `services/webapp-service` | Web UI backend + frontend (Vite/React) |
+| `services/youtube-service` | Downloads YouTube videos for ingestion |
+| `services/ffmpeg-service` | Ffmpeg-backed video conversion worker |
+| `services/auth-service` | Users, permissions, and per-integration identities (Telegram, webapp login) |
+| `services/common` | Shared config, logging, S3/temp data, job-object ledger and helper utilities |
+| `services/common/kafka` | Shared Kafka client setup (TLS, SASL, topics) |
+| `services/gen` | Generated protobuf/Connect RPC code (do not edit; regenerate with `buf generate` from the repo root) |
 | `proto` | Protocol buffer source definitions |
+| `deploy/helm` | Helm chart and per-environment values/secrets |
+
+Uploads, media replacements and recomputes run as persistent jobs: services send each other requests over Kafka and keep each job's state in their own Postgres database.
 
 ### Gemini vs OpenRouter
 
 `storage-service` picks its LLM backend per config — `extractor.provider` (captions/OCR), `embedder.provider` (search vectors) and `tagger.provider` (image tags) can each independently be `gemini` or `openrouter`. Each block has a `gemini-config` and an `openrouter-config` (API key, endpoint, models); the extractor's and tagger's prompts are shared by both providers (`prompts`).
 
-- **Video embeddings**: Gemini embeds the whole video natively in one call. OpenRouter has no video embedding API — it grabs a single frame (via `ffmpeg-service`) and embeds that image instead. Gemini gives better video search quality; OpenRouter is simpler to set up.
-- **API keys**: env vars `GEMINI_API_KEY` / `OPENROUTER_API_KEY` (root `.env`) feed both the extractor and embedder for that provider. No Vertex AI project or Google ADC file is required — both providers authenticate with a plain API key.
+- **Video embeddings**: Gemini embeds the whole video natively in one call. OpenRouter has no video embedding API — it grabs one frame per video slice (via `ffmpeg-service`) and embeds those images instead. Gemini gives better video search quality; OpenRouter is simpler to set up.
+- **API keys**: env vars `GEMINI_API_KEY` / `OPENROUTER_API_KEY` (root `.env`) feed the extractor, embedder and tagger for that provider. No Vertex AI project or Google ADC file is required — both providers authenticate with a plain API key.
 - Default is `openrouter` for local startup, since it needs nothing but a key.
 
 ### YouTube downloads
@@ -67,7 +72,7 @@ Config: `YOUTUBE_PROVIDER_APIKEY` (API key, root `.env`), `YOUTUBE_MAX_CONCURREN
 
 ## FFmpeg conversion
 
-`ffmpeg-service` wraps three operations: convert-to-MP4, extract-thumbnail-frame, and slice-video-with-overlap (slicing uses `ffprobe` to get duration, then stream-copies segments — no re-encode).
+`ffmpeg-service` runs jobs that other services request over Kafka: convert to MP4, extract a thumbnail frame, slice a video with overlap (`ffprobe` for the duration, then stream-copied segments — no re-encode), extract the audio as mp3 (for music recognition), and probe a file's size and duration.
 
 Config (root `.env`): `FFMPEG_BINARY` / `FFMPEG_CPULIMIT` / `FFMPEG_THREADSLIMIT`. If `CPULIMIT` > 0, ffmpeg runs wrapped in the `cpulimit` binary (caps CPU % - vps provider often shutdown VM on CPU peak); `THREADSLIMIT` > 0 adds ffmpeg's `-threads N`. Both are optional — 0 means unlimited.
 
@@ -93,6 +98,19 @@ go run .
 
 **Prerequisite for `storage-service`/`telegram-service`:** libvips must be installed (`vips-dev` / `vips` package).
 
+### Tests
+
+Unit tests run with `go test ./...` in each module. Functional tests run each service against real Postgres/ParadeDB and MinIO started with testcontainers (Docker needed), with LLMs and other services faked:
+
+```sh
+cd services/storage-service && go test ./tests/functional_test/
+```
+
+See [docs/functional-tests.md](docs/functional-tests.md) for the list per service.
+
 ### Deployment
 
-`deploy/` holds the Ansible playbooks, role templates, and inventories used to deploy to the `test` and `production` environments.
+The services run on Kubernetes, deployed with the Helm chart in `deploy/helm/memelo` into `memelo-test` and `memelo-production`. Each environment has its own values (`values-<env>.yaml`) and SOPS-encrypted secrets (`secrets/<env>.enc.yaml`). One-time cluster setup (ingress-nginx, cert-manager) is in [deploy/helm/cluster](deploy/helm/cluster/README.md).
+
+- Pushing a `v*` tag makes CI build the images (`ghcr.io/fikohc/<service>-service:<tag>`).
+- The `CD Helm` workflow (run by hand with a `TAG`) deploys that tag: a tag ending in `-dev` goes to test only, any other to test and then production.
