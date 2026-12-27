@@ -65,7 +65,7 @@ s3:
 
 # Where storage-service keeps the meme metadata: elastic, or postgres
 # (ParadeDB, in the storage database). Switched once the copy is done.
-metadataBackend: elastic
+metadataBackend: postgres
 
 elastic:
   metadataIndex: ""
@@ -88,7 +88,7 @@ postgres:
 kafka:
   tls: false
   # "", plain, scram-sha-256 or scram-sha-512
-  saslMechanism: "plain"
+  saslMechanism: "scram-sha-256"
   topics:
     storageRequest: storage.job.request
     storageResponse: storage.job.response
