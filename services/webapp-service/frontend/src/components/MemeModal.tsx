@@ -318,6 +318,7 @@ export default function MemeModal({ index, onClose, onTagClick, onPrev, onNext, 
   const mediaHeight = useMemo(() => meme ? computeMediaHeight(meme) : null, [meme?.id, viewport]) // eslint-disable-line react-hooks/exhaustive-deps
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
     if (!dropdownOpen) return
@@ -336,13 +337,25 @@ export default function MemeModal({ index, onClose, onTagClick, onPrev, onNext, 
     const handler = (e: KeyboardEvent) => {
       // Arrows move the cursor while typing in a field.
       const el = e.target as HTMLElement | null
-      if (el?.closest('input, textarea, [contenteditable="true"]')) return
+      if (el?.closest('input, textarea, select, [contenteditable="true"]')) return
       if (e.key === 'ArrowLeft') onPrev?.()
       if (e.key === 'ArrowRight') onNext?.()
+      if (e.key === ' ' || e.code === 'Space') {
+        // Space activates the control that has focus (Close, prev/next, a menu
+        // item); on the opened video it toggles play/pause.
+        if (el?.closest('button, a, [role="button"]')) return
+        if (!isVideo) return
+        const video = videoRef.current
+        if (!video) return
+        e.preventDefault()
+        if (e.repeat) return
+        if (video.paused || video.ended) void video.play()
+        else video.pause()
+      }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [onPrev, onNext])
+  }, [onPrev, onNext, isVideo])
 
   if (!meme) return null
 
@@ -403,6 +416,7 @@ export default function MemeModal({ index, onClose, onTagClick, onPrev, onNext, 
           {isVideo ? (
             <video
               key={meme.id}
+              ref={videoRef}
               src={meme.original_url}
               controls
               autoPlay
