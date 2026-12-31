@@ -1,4 +1,4 @@
-import { useEffect, ReactNode } from 'react'
+import { useEffect, useRef, ReactNode } from 'react'
 
 interface Props {
   onClose: () => void
@@ -7,6 +7,8 @@ interface Props {
 }
 
 export default function Modal({ onClose, canClose = true, children }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null)
+
   useEffect(() => {
     const html = document.documentElement
     const scrollbarWidth = window.innerWidth - html.clientWidth
@@ -20,6 +22,21 @@ export default function Modal({ onClose, canClose = true, children }: Props) {
     }
   }, [])
 
+  // Take focus into the dialog so keys (Space, Enter) do not press the control
+  // that opened it (a card button stays under the overlay), and put focus back
+  // on that control when the dialog closes.
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const previous = document.activeElement as HTMLElement | null
+    if (!previous || !container.contains(previous)) {
+      container.focus({ preventScroll: true })
+    }
+    return () => {
+      if (previous && previous.isConnected) previous.focus({ preventScroll: true })
+    }
+  }, [])
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && canClose) onClose()
@@ -30,7 +47,9 @@ export default function Modal({ onClose, canClose = true, children }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center sm:p-4"
+      ref={containerRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center sm:p-4 focus:outline-none"
       onClick={() => { if (canClose) onClose() }}
     >
       {children}
